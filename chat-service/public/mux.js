@@ -2000,6 +2000,17 @@
       .catch(() => {});
   }
 
+  // The Editor link: hidden on an install without the editor, whose route would 404.
+  const editorLink = $('#mux-editor');
+  if (editorLink) {
+    api('/api/features')
+      .then(async (res) => {
+        const body = res.ok ? await res.json() : {};
+        editorLink.hidden = body.features?.editor === false;
+      })
+      .catch(() => { editorLink.hidden = false; });
+  }
+
   // --- boot -----------------------------------------------------------------
   load();
   paintAlerts();
