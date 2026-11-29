@@ -255,7 +255,24 @@ mount -a
 # Projects and Claude Code session history both live on the persistent volume.
 mkdir -p "$DATA_MNT/projects" "$DATA_MNT/claude" "$DATA_MNT/code-server-data" \
          "$DATA_MNT/code-server-ext"
-chown -R "$USER_NAME:$USER_NAME" "$DATA_MNT"
+
+# chown -R over a tree that is in use. This script re-runs on a live box (every
+# app-only deploy and every update), where the sessions working under the volume
+# create and delete files while chown walks it. A file removed between chown
+# listing a directory and reaching the file is "No such file or directory", which
+# under `set -e` failed the whole reprovision: the updater rolled a good commit
+# back on 2026-11-29 because a session deleted two logs mid-walk. A file that is
+# gone needs no owner, so that one error is dropped; any other still fails.
+chown_live() {
+  local err
+  err="$(chown -R "$USER_NAME:$USER_NAME" "$1" 2>&1)" && return 0
+  err="$(printf '%s\n' "$err" | grep -v 'No such file or directory' || true)"
+  [ -z "$err" ] && return 0
+  printf '%s\n' "$err" >&2
+  return 1
+}
+
+chown_live "$DATA_MNT"
 
 # Symlink ~/.claude to the volume so `--resume` finds sessions after a rebuild.
 sudo -u "$USER_NAME" bash -euxo pipefail <<VOLLINK
@@ -897,7 +914,7 @@ with open(target, 'w') as fh:
 print(f"settings merged: {len(defaults)} defaults, {len(current)} existing")
 MERGE
 rm -f /tmp/mobile-defaults.json
-chown -R "$USER_NAME:$USER_NAME" "$DATA_MNT/code-server-data/User"
+chown_live "$DATA_MNT/code-server-data/User"
 
 # The CLI reads its own settings file (separate from VS Code settings). Write the
 # deployment's answers there too — permission mode, effort and model — so terminal
@@ -937,7 +954,7 @@ with open(target, 'w') as fh:
     json.dump(current, fh, indent=2)
 print(f'claude settings: defaultMode={permission_mode} effortLevel={effort} model={model}')
 CLAUDESETTINGS
-chown -R "$USER_NAME:$USER_NAME" "$DATA_MNT/claude"
+chown_live "$DATA_MNT/claude"
 
 # ---------------------------------------------------------------------------
 # nginx: chat at /chat/, VS Code at /editor/
