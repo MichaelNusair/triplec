@@ -77,8 +77,11 @@ await chmod(join(bin, 'tmux'), 0o755);
 // through the socket, the relay and a pty can be seen end to end.
 await writeFile(join(bin, 'cc'), `#!/bin/bash
 stty -echo 2>/dev/null
+# The size is read before the marker is printed: the test resizes as soon as it sees
+# the marker, so a size read after it could be the new one on a busy machine.
+size="$(stty size)"
 echo "FAKE-CC:$1 IN:$(pwd)"
-stty size
+echo "$size"
 while IFS= read -r line; do echo "TYPED:$line"; stty size; done
 `);
 await chmod(join(bin, 'cc'), 0o755);
