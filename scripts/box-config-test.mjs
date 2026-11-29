@@ -96,6 +96,14 @@ console.log('refusals');
   check('B6: a list stays a list', /allowedCidrs: must be a list/.test(refuse({ allowedCidrs: '0.0.0.0/0' })));
   check('B7: a box key bootstrap writes as root takes no shell metacharacters',
     /gitUserName: may not contain/.test(refuse({ gitUserName: "Ada'; reboot; '" })));
+  for (const p of ['stackName', 'region', 'landing.stackName', 'security.stackName']) {
+    check(`B7b: ${p} is the deployment's identity and is refused`, new RegExp(`${p.replace('.', '\\.')}: is which deployment`).test(refuse({ [p]: 'Elsewhere' })));
+  }
+  {
+    const stale = { values: { stackName: 'PersonalTripleC' }, base: { stackName: JSON.stringify(resolved.stackName) }, savedAt: {} };
+    const { config, applied, superseded } = layer(resolved, stale);
+    check('B7b: a stackName already in a store does not apply', config.stackName === resolved.stackName && !applied.length && !superseded.length);
+  }
   check('B7: in a list either', /oidc.allowedEmails: may not contain/.test(refuse({ 'oidc.allowedEmails': ['a@b.c', '$(id)@x'] })));
 }
 
@@ -135,6 +143,7 @@ console.log('saving, with each platform\'s validation');
   const d = await deployment(['--aws']);
   await save(d, { defaultModel: 'opus', instanceType: 't4g.2xlarge' });
   const st = statusOf(d, readStore(storeFile));
+  check('B9: the page does not offer the stack name or region', !st.fields.some((f) => ['stackName', 'region'].includes(f.path)));
   check('B9: a save is kept on the box', readStore(storeFile).values.defaultModel === 'opus');
   check('B9: status lists every key with its file value and what applies',
     st.fields.find((f) => f.path === 'defaultModel')?.value === 'opus' && st.fields.find((f) => f.path === 'defaultModel')?.file === 'sonnet'

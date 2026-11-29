@@ -88,6 +88,20 @@ export function leaves(view, prefix = '') {
   return out;
 }
 
+// --- what the page may not change -----------------------------------------------------
+
+/*
+ * A deployment's identity: which stacks it is, and where. CloudFormation renames
+ * nothing, so a new stackName or region is not this deployment changed but a second
+ * one built beside it — another instance, load balancer and volume, both answering.
+ * That is a decision for the config file, not a field on a page. They were editable
+ * here once: a stackName saved on the box page on 2026-11-25 sent every later
+ * deploy.sh at a stack that did not exist ("No InstanceId in stack outputs"), and a
+ * full deploy would have created it. So the page does not show them, a save that
+ * names one is refused, and a value already in a store is ignored.
+ */
+export const IDENTITY_KEYS = ['stackName', 'region', 'landing.stackName', 'security.stackName'];
+
 // --- where each key takes effect ------------------------------------------------------
 
 /** On AWS, the keys the box applies to itself, and the bootstrap.sh variable each feeds. */
@@ -162,6 +176,7 @@ export function layer(view, store, onto = view) {
   const applied = [];
   const superseded = [];
   for (const [p, value] of Object.entries(store?.values || {})) {
+    if (IDENTITY_KEYS.includes(p)) continue;
     if (store.base[p] !== json(getPath(view, p))) {
       superseded.push(p);
       continue;
@@ -183,6 +198,10 @@ export function withChanges(view, store, changes, { allowed, platform, now = Dat
   const next = { values: { ...store.values }, base: { ...store.base }, savedAt: { ...store.savedAt } };
   const errors = [];
   for (const [p, value] of Object.entries(changes)) {
+    if (IDENTITY_KEYS.includes(p)) {
+      errors.push(`${p}: is which deployment this is, so a new value builds a second one rather than changing this; set it in the config file`);
+      continue;
+    }
     if (allowed && !allowed.includes(p)) {
       errors.push(`${p}: not a key of this deployment's config`);
       continue;
@@ -305,7 +324,7 @@ export function readDeployed(file) {
 export function statusOf(d, store) {
   const { config, applied, superseded } = layer(d.view, store, d.view);
   const deployed = readDeployed(d.file);
-  const fields = leaves(d.view).map((p) => ({
+  const fields = leaves(d.view).filter((p) => !IDENTITY_KEYS.includes(p)).map((p) => ({
     path: p,
     value: getPath(config, p),
     file: getPath(d.view, p),
