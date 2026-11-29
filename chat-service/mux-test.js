@@ -337,14 +337,23 @@ console.log('mux page');
   check('focusing another pane hands it the screen', mux.state.full === mux.state.panes[1]
     && mux.state.panes[1].el.classList.contains('full') && !pane0.el.classList.contains('full'));
   mux.focusPane(0);
+  // jsdom runs a history traversal as a task of its own, later by however long the
+  // machine is busy: a fixed 20 ms wait failed whenever the suites ran side by side.
+  // So wait for the popstate it ends in, then a turn for mux.js's own listener.
+  const popped = () => new Promise((r) => {
+    const timer = setTimeout(r, 5000);
+    w.addEventListener('popstate', () => { clearTimeout(timer); setTimeout(r, 0); }, { once: true });
+  });
+  let traversed = popped();
   back.click();
-  await new Promise((r) => setTimeout(r, 20));
+  await traversed;
   check('Back returns to the grid', !pane0.el.classList.contains('full') && !doc.body.classList.contains('pane-full')
     && mux.state.full === null && full.hidden === false && back.hidden);
   check('…and takes back its history entry', w.history.state?.muxFull !== true);
   full.click();
+  traversed = popped();
   w.history.back();
-  await new Promise((r) => setTimeout(r, 20));
+  await traversed;
   check("the browser's Back closes full screen too", mux.state.full === null && !doc.body.classList.contains('pane-full'));
   mux.state.panes[1].el.querySelector('[data-act="full"]').click();
   mux.closePane(1);
