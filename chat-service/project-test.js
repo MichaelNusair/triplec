@@ -468,6 +468,32 @@ console.log('\nForce is an override, not a shortcut:');
   check('the result says it was forced', result.forced === true);
 }
 
+console.log('\nDiscard deletes without committing or pushing:');
+{
+  const remote = await makeRemote('discarded');
+  const path = await makeProject('discarded', { remote });
+  const pushedBefore = (await git(remote, 'rev-parse', 'main')).stdout.trim();
+  await writeFile(join(path, 'file.txt'), 'local edit\n');
+  await git(path, 'commit', '-am', 'local only');
+  await writeFile(join(path, 'loose.txt'), 'uncommitted\n');
+  await writeFile(join(path, 'stashed.txt'), 'stash me\n');
+  await git(path, 'stash', 'push', '-u', '-m', 'kept-here', '--', 'stashed.txt');
+
+  const plain = await attemptRemove('discarded');
+  check('without discard the stash still refuses', Boolean(plain.error?.blocked) && await exists(path));
+
+  const result = await manager.removeProject('discarded', { discard: true });
+  check('discard removes a project with unpushed work', result.removed === true && result.discarded === true);
+  check('the directory is gone', !(await exists(path)));
+  check('it is not reported as forced', result.forced === false);
+  const pushedAfter = (await git(remote, 'rev-parse', 'main')).stdout.trim();
+  check('nothing was pushed to the remote', pushedAfter === pushedBefore, `${pushedBefore} -> ${pushedAfter}`);
+
+  await makeProject('discarded-plain', { repo: false });
+  const loose = await manager.removeProject('discarded-plain', { discard: true });
+  check('discard removes a folder that is not a repository', loose.removed && !(await exists(join(root, 'discarded-plain'))));
+}
+
 console.log('\nCloning refuses what it should before touching the network:');
 {
   await makeProject('taken', { repo: false });

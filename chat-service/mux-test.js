@@ -552,6 +552,29 @@ console.log('mux: managing projects');
   check('the override forces it', second.length === 2 && second[1].body.force === true);
   check('the removed project leaves the sidebar, and its panes close',
     !doc.querySelector('.mux-project[data-project="demo"]') && !mux.state.panes[0].cwd);
+
+  // Delete without pushing: a second button, and a second press before anything goes.
+  projects = [{ name: 'demo', path: '/workspace/projects/demo', sessions: [] }];
+  await mux.openProjectSheet(projects[0]);
+  const discard = doc.querySelector('#mux-project-discard');
+  check('the sheet offers deleting without pushing', !discard.classList.contains('hidden'));
+  const before = calls.filter((c) => c.url === '/api/projects/remove').length;
+  discard.click();
+  await tick();
+  check('the first press only says what would be lost',
+    calls.filter((c) => c.url === '/api/projects/remove').length === before
+      && /loses 1 stash/.test(doc.querySelector('#mux-project-body').textContent)
+      && doc.querySelector('#mux-project-remove').classList.contains('hidden'),
+    doc.querySelector('#mux-project-body').textContent);
+  discard.click();
+  await tick();
+  await tick();
+  const discarded = calls.filter((c) => c.url === '/api/projects/remove').slice(before);
+  check('the second press deletes with discard, not force',
+    discarded.length === 1 && discarded[0].body.discard === true && discarded[0].body.force === false,
+    JSON.stringify(discarded));
+  check('and the toast says nothing was pushed', /without pushing/.test(doc.querySelector('#toast').textContent),
+    doc.querySelector('#toast').textContent);
   check('no page errors while managing projects', errors.length === 0, errors.join('; '));
   w.close();
 }

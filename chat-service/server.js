@@ -691,7 +691,10 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       try {
-        json(res, 200, await manager.removeProject(body.name, { force: body.force === true }));
+        json(res, 200, await manager.removeProject(body.name, {
+          force: body.force === true,
+          discard: body.discard === true,
+        }));
       } catch (err) {
         if (!err.blocked) throw err;
         console.warn(`refused to remove ${body.name}: ${err.message}`);
