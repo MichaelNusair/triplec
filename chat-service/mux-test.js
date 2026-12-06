@@ -579,6 +579,40 @@ console.log('mux: managing projects');
   w.close();
 }
 
+console.log('mux: an install without retire');
+{
+  // retire off means the server has no delete route; a button would only answer 404.
+  const html = readFileSync(join(here, 'public', 'mux.html'), 'utf8');
+  const js = readFileSync(join(here, 'public', 'mux.js'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://claude.example.com/chat/mux' });
+  const w = dom.window;
+  const project = { name: 'demo', path: '/workspace/projects/demo', sessions: [] };
+  w.fetch = (url) => {
+    const u = String(url);
+    const reply = (body) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    if (u === '/api/features') return reply({ features: { mux: true, editor: false, retire: false } });
+    if (u.startsWith('/api/project-status')) {
+      return reply({ status: { repos: [{ dir: '', hasCommits: true, branch: 'main', remote: 'https://github.com/me/demo.git', dirty: 0, unpushed: 0, stashes: 0, ignored: [] }], live: [], transcripts: 0 } });
+    }
+    if (u.startsWith('/api/projects')) return reply({ projects: [project] });
+    if (u.startsWith('/api/slots')) return reply({ name: 'x', path: '/x', enabled: false, slots: [] });
+    if (u.startsWith('/api/live')) return reply({ sessions: [] });
+    return reply({});
+  };
+  w.Notification = undefined;
+  w.eval(js);
+  await new Promise((r) => setTimeout(r, 50));
+  const doc = w.document;
+  await w.__muxForTest.openProjectSheet(project);
+  check('neither delete button is offered',
+    doc.querySelector('#mux-project-remove').classList.contains('hidden')
+      && doc.querySelector('#mux-project-discard').classList.contains('hidden'));
+  check('the sheet says where deleting is switched on',
+    /features\.retire/.test(doc.querySelector('#mux-project-body').textContent),
+    doc.querySelector('#mux-project-body').textContent);
+  w.close();
+}
+
 console.log('mux, on a phone');
 {
   const html = readFileSync(join(here, 'public', 'mux.html'), 'utf8');

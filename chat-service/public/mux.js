@@ -1556,6 +1556,13 @@
     $('#mux-project-body').innerHTML = body;
     $('#mux-form-add-repo').addEventListener('submit', addRepoToProject);
     $('#mux-form-workspace')?.addEventListener('submit', createWorkspace);
+    // Without retire the server has no delete route, so a button would only ever
+    // answer "not found". Say where it is switched on instead.
+    if (installFeatures?.retire === false) {
+      $('#mux-project-body').insertAdjacentHTML('beforeend', '<p class="hint">Deleting projects is off on this '
+        + 'machine. Turn on <code>features.retire</code> in the TripleC config to delete from here.</p>');
+      return;
+    }
     const btn = $('#mux-project-remove');
     btn.textContent = 'Push & delete from this machine';
     btn.onclick = () => removeProject(false);
@@ -1570,6 +1577,9 @@
    * What only this machine holds, in one line, for the confirmation before a
    * delete that pushes nothing. Empty when nothing would be lost but ignored files.
    */
+  /** From /api/features once it answers; null until then, which shows everything. */
+  let installFeatures = null;
+
   function localOnly(status) {
     const parts = [];
     const sum = (key) => (status.repos || []).reduce((n, r) => n + (r[key] || 0), 0);
@@ -2049,16 +2059,16 @@
       .catch(() => {});
   }
 
-  // The Editor link: hidden on an install without the editor, whose route would 404.
+  // What this install has. A feature that is off has no routes, so its controls
+  // are hidden rather than left to answer 404: the Editor link, and project delete.
   const editorLink = $('#mux-editor');
-  if (editorLink) {
-    api('/api/features')
-      .then(async (res) => {
-        const body = res.ok ? await res.json() : {};
-        editorLink.hidden = body.features?.editor === false;
-      })
-      .catch(() => { editorLink.hidden = false; });
-  }
+  api('/api/features')
+    .then(async (res) => {
+      const body = res.ok ? await res.json() : {};
+      installFeatures = body.features || null;
+      if (editorLink) editorLink.hidden = installFeatures?.editor === false;
+    })
+    .catch(() => { if (editorLink) editorLink.hidden = false; });
 
   // --- boot -----------------------------------------------------------------
   load();
