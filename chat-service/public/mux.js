@@ -1478,6 +1478,9 @@
     const btn = $('#mux-project-remove');
     btn.classList.add('hidden');
     btn.disabled = false;
+    const discard = $('#mux-project-discard');
+    discard.classList.add('hidden');
+    discard.disabled = false;
     projectSheet.classList.remove('hidden');
     try {
       const res = await api(`/api/project-status?name=${encodeURIComponent(project.name)}`);
@@ -1557,6 +1560,47 @@
     btn.textContent = 'Push & delete from this machine';
     btn.onclick = () => removeProject(false);
     btn.classList.remove('hidden');
+    const discard = $('#mux-project-discard');
+    discard.textContent = 'Delete without pushing';
+    discard.onclick = () => confirmDiscard(status);
+    discard.classList.remove('hidden');
+  }
+
+  /**
+   * What only this machine holds, in one line, for the confirmation before a
+   * delete that pushes nothing. Empty when nothing would be lost but ignored files.
+   */
+  function localOnly(status) {
+    const parts = [];
+    const sum = (key) => (status.repos || []).reduce((n, r) => n + (r[key] || 0), 0);
+    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    const unpushed = sum('unpushed');
+    const dirty = sum('dirty') + (status.worktrees || []).reduce((n, w) => n + w.dirty, 0);
+    const stashes = sum('stashes');
+    if (unpushed) parts.push(plural(unpushed, 'unpushed commit'));
+    if (dirty) parts.push(plural(dirty, 'uncommitted change'));
+    if (stashes) parts.push(plural(stashes, 'stash'));
+    if (!(status.repos || []).length) parts.push('every file — it is not a git repository');
+    return parts.join(', ');
+  }
+
+  /**
+   * Delete without pushing is a second, deliberate press: the first one only says
+   * what goes with the folder. It never falls out of a failed push — that path
+   * keeps its own "Delete anyway" — so choosing to lose work is always a choice.
+   */
+  function confirmDiscard(status) {
+    const discard = $('#mux-project-discard');
+    const lost = localOnly(status);
+    $('#mux-project-remove').classList.add('hidden');
+    $('#mux-project-body').innerHTML = `<p style="color:var(--accent);margin:0 0 12px">${
+      lost ? `This loses ${escapeHtml(lost)}.` : 'Nothing here is unpushed.'}</p>`
+      + '<p class="hint" style="margin:0">Nothing is committed or pushed. The folder and its slots are '
+      + 'deleted from this machine; GitHub keeps whatever it already has. Chat history stays.</p>';
+    discard.textContent = lost ? 'Delete, losing that work' : 'Delete from this machine';
+    discard.classList.remove('subtle');
+    discard.classList.add('danger');
+    discard.onclick = () => removeProject(false, { discard: true });
   }
 
   async function addRepoToProject(e) {
@@ -1619,19 +1663,21 @@
     }
   }
 
-  async function removeProject(force) {
+  async function removeProject(force, { discard = false } = {}) {
     const project = sheetProject;
     if (!project) return;
-    const btn = $('#mux-project-remove');
+    const btn = $(discard ? '#mux-project-discard' : '#mux-project-remove');
+    const other = $(discard ? '#mux-project-remove' : '#mux-project-discard');
     const body = $('#mux-project-body');
     const previous = btn.textContent;
     btn.disabled = true;
-    btn.textContent = force ? 'Deleting…' : 'Committing, pushing, verifying…';
+    other.classList.add('hidden');
+    btn.textContent = force || discard ? 'Deleting…' : 'Committing, pushing, verifying…';
     try {
       const res = await api('/api/projects/remove', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: project.name, force }),
+        body: JSON.stringify({ name: project.name, force, discard }),
       });
       const data = await res.json();
       // 409 is a refusal: something exists only on this machine. Say what, and make
@@ -1642,14 +1688,16 @@
           + 'this project, or override — the folder goes away either way.</p>';
         btn.disabled = false;
         btn.textContent = 'Delete anyway, losing that work';
-        btn.onclick = () => removeProject(true);
+        btn.onclick = () => removeProject(true, { discard });
         return;
       }
       if (!res.ok) throw new Error(data.error || 'could not remove the project');
       closeProjectSheet();
-      toast(force
-        ? `Deleted "${project.name}" — forced, so check GitHub before relying on it.`
-        : `Pushed and deleted "${project.name}".`, 5000);
+      toast(discard
+        ? `Deleted "${project.name}" from this machine without pushing.`
+        : force
+          ? `Deleted "${project.name}" — forced, so check GitHub before relying on it.`
+          : `Pushed and deleted "${project.name}".`, 5000);
       // Panes in the project or its slots now point at a folder that is gone.
       const inside = (cwd) => cwd === project.path || cwd?.startsWith(`${project.path}/`);
       state.panes.forEach((pane, i) => {
@@ -1663,6 +1711,7 @@
     } catch (err) {
       btn.disabled = false;
       btn.textContent = previous;
+      if (!discard) other.classList.remove('hidden');
       toast(err.message, 5000);
     }
   }

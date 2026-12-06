@@ -1625,8 +1625,15 @@ export class SessionManager {
    * outer repo cannot stand in for the inner one: `git add -A` records an
    * embedded repository as a gitlink, so pushing the outer repo sends a *pointer*
    * to a commit that then gets deleted along with the only repository that has it.
+   *
+   * `discard` is the other way out: delete without committing or pushing anything,
+   * for a project whose work is already merged or no longer wanted (a workspace
+   * cloned for one feature, say). It skips every git step on purpose, so it is only
+   * ever an explicit choice the client confirms. A chat still working in the
+   * directory still refuses it, unless `force` too — that is not git state, it is
+   * a process about to lose its working directory.
    */
-  async removeProject(name, { force = false } = {}) {
+  async removeProject(name, { force = false, discard = false } = {}) {
     // The route is not there when retire is off; this is the same refusal one layer
     // down, so nothing that calls the manager directly can delete a project either.
     if (!feature('retire')) throw new Error('removing projects is not enabled on this machine');
@@ -1641,6 +1648,11 @@ export class SessionManager {
       if (status.live.some((c) => c.busy)) {
         block('a chat in this project is still working — stop it first, or force the removal');
       }
+    }
+
+    // Everything below protects work from being deleted unsaved, which is exactly
+    // what `discard` asked for.
+    if (!force && !discard) {
       if (!status.repos.length) {
         block(`"${name}" is not a git repository, so there is nowhere to push it — deleting it would lose the files outright`);
       }
@@ -1739,10 +1751,14 @@ export class SessionManager {
       }
     };
 
-    // Deepest first. An embedded repo has to reach its own remote before the repo
-    // containing it commits the gitlink pointing at it, or the outer repo's
-    // history references a commit that only this disk has.
-    for (const repo of [...status.repos].reverse()) await save(repo);
+    if (discard) {
+      steps.push({ step: 'push', ok: true, note: 'skipped — deleted without pushing' });
+    } else {
+      // Deepest first. An embedded repo has to reach its own remote before the repo
+      // containing it commits the gitlink pointing at it, or the outer repo's
+      // history references a commit that only this disk has.
+      for (const repo of [...status.repos].reverse()) await save(repo);
+    }
 
     // Stop the processes before the directory goes away: a `claude` whose cwd has
     // been deleted keeps running against a working directory that no longer
@@ -1755,7 +1771,7 @@ export class SessionManager {
     await rm(path, { recursive: true, force: true });
     steps.push({ step: 'delete', ok: true });
 
-    return { name, removed: true, steps, transcriptsKept: status.transcripts, forced: force };
+    return { name, removed: true, steps, transcriptsKept: status.transcripts, forced: force, discarded: discard };
   }
 
   /**

@@ -629,6 +629,7 @@ html, body {
 
 .danger { background: var(--error); }
 .subtle { background: var(--bg-input); color: var(--text); }
+.subtle.danger-text { color: var(--error); }
 
 /* --- admin (/chat/admin) --- */
 /* Same variables, same row shape, same bar: this is a screen of the app, not a

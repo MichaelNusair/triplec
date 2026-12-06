@@ -750,6 +750,14 @@ question with `force` as the answer. If you add a new way for work to be
 local-only, add a check for it *and* a case to `project-test.js`. `force` must
 never become the default, and must never be inferred.
 
+`discard: true` is the deliberate other way out, behind **Delete without pushing**
+in the same sheet: no commit, no push, no verification, just `rm -rf`. It exists for
+the folder whose work is already merged — a workspace cloned for one feature, ten
+slots and all — where pushing is pointless and the user wants the disk back. The
+client asks first and names what goes with it (unpushed commits, uncommitted
+changes, stashes). A chat still working there still refuses it without `force`.
+Like `force`, it is never inferred, and a failed push never turns into one.
+
 Chat transcripts under `CLAUDE_HOME` are deliberately left behind. They are small,
 they are the record of what was done, and keeping them means re-cloning the repo
 later lands next to its own history.
