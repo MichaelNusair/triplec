@@ -143,6 +143,14 @@ signed in as it — sign in once, in the pane, and every start after that (a res
 reboot, closing the last window) comes back to it. Restarting
 the unit closes every open tab; the profile, and so every login, survives it.
 
+**A busy box.** The chat unit carries `MemoryLow=1G`: when agents' builds and test
+runs fill memory and the VM starts swapping, the kernel takes their pages before the
+first gigabyte of the chat service's, so the server, and the `git` calls behind the
+project list and the slots, answer in seconds rather than waiting on swap. A load
+average far above the core count with requests stuck pending is usually that, not CPU:
+`cat /sys/fs/cgroup/system.slice/triplec-chat.service/{cpu,io,memory}.pressure` says
+which.
+
 **Logs.** Both units log to the journal (`journalctl -u triplec-chat`). Audit
 events are single JSON lines starting `{"audit":"triplec"`; a log agent that ships
 the journal or syslog ships them with no further configuration.

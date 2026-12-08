@@ -803,6 +803,12 @@ StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=triplec-chat
 $chat_weight
+# The first gigabyte of this service's memory is not reclaimed while other units
+# have memory the kernel can take instead. When agents' test runs fill RAM and the
+# box swaps, the server and the git calls behind /api/projects and /api/slots keep
+# their pages, so the page answers in seconds instead of waiting minutes on swap.
+# CPU is not what starves them; memory pressure is.
+MemoryLow=1G
 
 [Install]
 WantedBy=multi-user.target

@@ -1645,6 +1645,9 @@ ExecStart=/usr/bin/node server.js
 Restart=always
 RestartSec=5
 $CHAT_CPU_WEIGHT
+# Kept in memory when agents' test runs fill RAM and the box swaps, so the page's
+# own requests stay quick; see the same line in deploy/host/install.sh.
+MemoryLow=1G
 
 [Install]
 WantedBy=multi-user.target
