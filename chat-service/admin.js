@@ -372,10 +372,11 @@ async function brokerSessions(deps, table, brokerPid) {
 }
 
 /**
- * The tmux surface. `cc` names its sessions `claude-<project>`, and anything else
- * on this server is someone's own shell — shown, because a stray session holding
- * memory is exactly the sort of thing this page is for, but never offered as a
- * Claude session.
+ * The tmux surface. `cc` names its sessions `claude-<project>`, and a Mux shell
+ * pane names its own `shell-<project>` (see terminal.js); both are this app's, and
+ * both can be ended here. Anything else on this server is someone's own shell —
+ * shown, because a stray session holding memory is exactly the sort of thing this
+ * page is for, but never offered for ending.
  */
 async function tmuxSessions(deps, table, tmuxServerPid) {
   const res = await deps.run('tmux', [
@@ -398,8 +399,10 @@ async function tmuxSessions(deps, table, tmuxServerPid) {
     sessions.push({
       kind: 'tmux',
       name,
-      project: name.startsWith('claude-') ? name.slice('claude-'.length) : null,
+      project: name.startsWith('claude-') ? name.slice('claude-'.length)
+        : name.startsWith('shell-') ? name.slice('shell-'.length) : null,
       isClaudeSession: name.startsWith('claude-'),
+      isShell: name.startsWith('shell-'),
       attachedClients: Number(attached) || 0,
       createdAt: Number(created) * 1000 || null,
       pid: Number.isFinite(pid) ? pid : null,
@@ -710,8 +713,9 @@ export function createAdmin({ manager, deps: overrides = {} } = {}) {
       if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)?$/.test(name)) {
         throw new AdminBlocked('not a session name', { target });
       }
-      if (!name.startsWith('claude-')) {
-        throw new AdminBlocked('only sessions started by `cc` can be stopped here', { target });
+      // `shell-` is a Mux shell pane's (terminal.js); anything else is someone's own.
+      if (!name.startsWith('claude-') && !name.startsWith('shell-')) {
+        throw new AdminBlocked('only sessions started by `cc` or a Mux shell can be stopped here', { target });
       }
       if (!force) {
         throw new AdminBlocked(
