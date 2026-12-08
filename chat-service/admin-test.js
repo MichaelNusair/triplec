@@ -413,7 +413,8 @@ const overview = await admin.overview();
   check('sums the pane tree, not just the shell', demo.rssKb === 4_000 + 206_000, String(demo.rssKb));
   check('sees the claude inside the pane', demo.hasClaude);
   check('counts attached clients', demo.attachedClients === 1);
-  check('someone\'s own shell is shown but not claimed', tmux.find((s) => s.name === 'work').isClaudeSession === false);
+  check('someone\'s own shell is shown but not claimed', tmux.find((s) => s.name === 'work').isClaudeSession === false
+    && tmux.find((s) => s.name === 'work').isShell === false);
   check('reports the tmux server\'s cgroup', demo.serverInOwnUnit === false);
   // The question the chat and editor rows always answered and these never did.
   check('asks about the claude in the pane, not the shell around it',
@@ -642,6 +643,11 @@ console.log('\nTreats a tmux session as unrecoverable, because it is:');
   // A worktree slot's terminal, as `cc` and the mux name it.
   await a.kill({ kind: 'tmux', target: 'claude-demo/slot-3', force: true });
   check('a slot\'s session can be ended too', s.killedSessions.at(-1) === '=claude-demo/slot-3', s.killedSessions.join(','));
+  // A Mux shell pane's session (terminal.js), beside its slot's Claude.
+  await a.kill({ kind: 'tmux', target: 'shell-demo/slot-3', force: true });
+  check('a Mux shell can be ended too', s.killedSessions.at(-1) === '=shell-demo/slot-3', s.killedSessions.join(','));
+  check('and a shell still needs force',
+    (await refusal(a.kill({ kind: 'tmux', target: 'shell-demo' })))?.message.includes('cannot be undone'));
   check('but not a name with two slashes',
     (await refusal(a.kill({ kind: 'tmux', target: 'claude-demo/slot-3/x', force: true })))?.message.includes('not a session name'));
 

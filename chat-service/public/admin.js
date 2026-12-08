@@ -229,9 +229,10 @@ const SURFACES = {
     noun: 'terminal session',
     verb: 'End',
     risk: 'scrollback cannot come back',
-    // Only what `cc` started, matching the row buttons: the server refuses the
-    // rest, and a bulk action must not quietly try things that cannot work.
-    targets: (list) => list.filter((s) => s.isClaudeSession).map((s) => ({
+    // Only what `cc` or a Mux shell pane started, matching the row buttons: the
+    // server refuses the rest, and a bulk action must not quietly try things that
+    // cannot work.
+    targets: (list) => list.filter((s) => s.isClaudeSession || s.isShell).map((s) => ({
       target: s.name,
       group: groupKey(s),
       live: s.awaiting
@@ -894,17 +895,23 @@ function renderTmux(sessions) {
     // attached client used to wear it, which made every open terminal look busy.
     if (s.attachedClients) badges.push(badge(`${s.attachedClients} attached`));
     if (s.hasClaude) badges.push(badge('claude'));
+    // A shell's title is its project, the same as the Claude beside it, so this is
+    // what tells the two rows apart.
+    if (s.isShell) badges.push(badge('shell'));
     if (s.serverInOwnUnit === false) badges.push(badge('wrong cgroup', 'warn'));
     el.appendChild(
       row({
         title: s.project || s.name,
         sub: `${rss(s.rssKb)} · ${s.createdAt ? duration((Date.now() - s.createdAt) / 1000) : '—'} old`,
         badges,
-        // Only what `cc` started. Someone's own shell on this server is shown
-        // because memory is memory, but the server refuses to kill it and there is
-        // no reason to offer a button that cannot work.
-        action: s.isClaudeSession
-          ? { label: 'End', onClick: () => kill('tmux', s.name, `the ${s.project} session`) }
+        // Only what `cc` or a Mux shell pane started. Someone's own session on
+        // this server is shown because memory is memory, but the server refuses to
+        // kill it and there is no reason to offer a button that cannot work.
+        action: s.isClaudeSession || s.isShell
+          ? {
+            label: 'End',
+            onClick: () => kill('tmux', s.name, `the ${s.project} ${s.isShell ? 'shell' : 'session'}`),
+          }
           : null,
       }),
     );
