@@ -155,7 +155,8 @@ holds, cloning another repository into it, making a workspace, and **push & dele
   transcripts, so a Codex pane has none of them yet.
 - **a shell** (`$` on a slot row, or **$ Shell** in a pane's header): a plain
   `bash -l` in a tmux session of its own beside the slot's Claude, so you can run
-  the tests while it works. **Claude** in the header switches back.
+  the tests while it works. **Claude** in the header switches back, or **Codex** when no
+  agent is running in the slot yet.
 - **your own command line** (**❯…**): restarts the slot's terminal with a line you
   give it, such as an environment variable or `claude --resume <id>`, without
   resetting the slot. The line is split into arguments with quotes honoured and

@@ -69,6 +69,8 @@
       .filter(([n]) => Number(n) <= PANES),
   );
   const KINDS = ['chat', 'terminal', 'shell'];
+  // What a + may open. A chat pane still loads from a saved layout, but none is offered.
+  const NEW_KINDS = ['terminal', 'shell'];
   // Both are the terminal page; a shell is the same page asking for `bash` instead.
   const TERM_KINDS = ['terminal', 'shell'];
   const isTerm = (kind) => TERM_KINDS.includes(kind);
@@ -199,7 +201,7 @@
     state.first = firstFor(Number(mine?.first) || 0);
     state.expanded = new Set(Array.isArray(saved?.expanded) ? saved.expanded : []);
     state.alerts = Boolean(saved?.alerts) && 'Notification' in window && Notification.permission === 'granted';
-    state.newKind = KINDS.includes(saved?.newKind) ? saved.newKind : 'terminal';
+    state.newKind = NEW_KINDS.includes(saved?.newKind) ? saved.newKind : 'terminal';
     state.newAgent = agentOf(saved?.newAgent);
     const panes = Array.isArray(saved?.panes) ? saved.panes : [];
     state.panes = [];
@@ -501,6 +503,12 @@
    */
   const CHAT_DEPRECATED = 'Chat panes are deprecated. Use a terminal: the real Claude Code CLI, in the same slot.';
 
+  /** The agent running in a pane's slot session, or null when none is. */
+  function runningAgent(pane) {
+    const place = placesOf(pane.project).find((p) => p.cwd === pane.cwd);
+    return place?.terminal ? agentOf(place.agent) : null;
+  }
+
   function placesOf(name) {
     const project = projectByName(name);
     if (!project) return [];
@@ -723,7 +731,7 @@
    * question and no refresh, because joining is what a tmux session is for. Anything
    * else that would put a second agent into a checkout already holding one asks.
    */
-  async function startIn(index, name, place, kind = state.newKind) {
+  async function startIn(index, name, place, kind = state.newKind, agent = state.newAgent) {
     const mainNote = !place.n && slotsOn(name) ? MAIN_TERMINAL_NOTE : '';
     // A shell is not an agent: it takes any place, asks nothing, and refreshes
     // nothing — the server makes a slot that does not exist yet.
@@ -732,7 +740,7 @@
       return;
     }
     if (kind === 'terminal' && place.terminal) {
-      openIn(index, { kind, project: name, slot: place.n, cwd: place.cwd, note: mainNote, agent: place.agent });
+      openIn(index, { kind, project: name, slot: place.n, cwd: place.cwd, note: mainNote, agent: place.agent || agent });
       return;
     }
     // No chat starts in a project's own checkout once it has slots; a terminal can,
@@ -783,7 +791,7 @@
       loadSlots(name);
     }
     hideToast();
-    openIn(index, { kind, project: name, slot: place.n, cwd, sessionId: null, title: '', note: note || (kind === 'terminal' ? mainNote : '') });
+    openIn(index, { kind, project: name, slot: place.n, cwd, sessionId: null, title: '', note: note || (kind === 'terminal' ? mainNote : ''), agent });
   }
 
   function openIn(index, { kind = 'chat', project, slot, cwd, sessionId = null, title = '', note = '', agent = state.newAgent }) {
@@ -830,11 +838,11 @@
    * Neither is stopped by the switch — the one left keeps running, and the sidebar
    * still has it.
    */
-  function switchKind(pane) {
+  function switchKind(pane, agent = pane.agent) {
     const index = state.panes.indexOf(pane);
     const place = placesOf(pane.project).find((p) => p.cwd === pane.cwd) || { n: pane.slot || 0, cwd: pane.cwd };
     if (pane.kind === 'chat' || pane.kind === 'shell') {
-      startIn(index, pane.project, place, 'terminal');
+      startIn(index, pane.project, place, 'terminal', agentOf(agent));
       return;
     }
     const latest = latestSession(pane.project, pane.cwd);
@@ -1005,6 +1013,7 @@
         <span class="mux-pane-title"></span>
         <span class="mux-pane-sub"></span>
         <button type="button" class="mux-pane-btn mux-pane-kind" data-act="kind"></button>
+        <button type="button" class="mux-pane-btn mux-pane-kind" data-act="codex" title="Start Codex in this slot's terminal here instead — the shell keeps running">Codex</button>
         <button type="button" class="mux-pane-btn" data-act="shell" title="Show a bare shell in this slot here instead — Claude keeps running">$ Shell</button>
         <button type="button" class="mux-pane-btn" data-act="listen" title="What Claude last said here — read it aloud, or talk it over">🔊</button>
         <button type="button" class="mux-pane-btn" data-act="new" title="New chat in this slot">+</button>
@@ -1031,8 +1040,15 @@
       e.stopPropagation();
       askSwap(pane);
     });
+    // A shell's way back is the slot's agent: whichever is running there, or, with
+    // none, the one asked for — Claude here, Codex on the button beside it.
     el.querySelector('[data-act="kind"]').addEventListener('click', () => {
-      if (pane.project) switchKind(pane);
+      if (!pane.project) return;
+      if (pane.kind === 'shell') switchKind(pane, runningAgent(pane) || 'claude');
+      else if (pane.kind === 'chat') switchKind(pane);
+    });
+    el.querySelector('[data-act="codex"]').addEventListener('click', () => {
+      if (pane.project && pane.kind === 'shell') switchKind(pane, 'codex');
     });
     el.querySelector('[data-act="to-terminal"]').addEventListener('click', () => {
       if (pane.project && pane.kind === 'chat') switchKind(pane);
@@ -1205,8 +1221,8 @@
     $('.mux-pane-title', el).textContent = pane.title || (pane.cwd ? untitled : '');
     $('.mux-pane-sub', el).textContent = pane.sub || '';
     for (const b of el.querySelectorAll('.mux-pane-btn')) b.hidden = !pane.cwd;
-    // A terminal is one session per slot; "new" is a chat's.
-    $('[data-act="new"]', el).hidden = !pane.cwd || pane.kind !== 'chat';
+    // "New" was a chat's, and no new chat is offered.
+    $('[data-act="new"]', el).hidden = true;
     // A shell has no Claude to listen to or replace; its way back is the kind button.
     $('[data-act="shell"]', el).hidden = !pane.cwd || pane.kind !== 'terminal';
     $('[data-act="listen"]', el).hidden = !pane.cwd || pane.kind === 'shell';
@@ -1224,13 +1240,21 @@
     el.classList.toggle('full', full);
     $('[data-act="back"]', el).hidden = !full;
     $('[data-act="full"]', el).hidden = !pane.cwd || full;
+    // No way from a terminal to a chat: the chat is deprecated. A chat pane left in a
+    // saved layout keeps its way out; a shell offers the slot's agent.
     const kind = $('[data-act="kind"]', el);
-    kind.textContent = { terminal: 'Chat', shell: 'Claude', chat: 'Terminal' }[pane.kind];
+    const running = pane.kind === 'shell' ? runningAgent(pane) : null;
+    const back = running || 'claude';
+    kind.textContent = { shell: AGENTS[back], chat: 'Terminal' }[pane.kind] || '';
     kind.title = {
-      terminal: 'Show this slot\'s chat here instead — the terminal keeps running',
-      shell: 'Show this slot\'s Claude terminal here instead — the shell keeps running',
+      shell: running
+        ? `Show this slot's ${AGENTS[back]} terminal here instead — the shell keeps running`
+        : 'Start Claude in this slot\'s terminal here instead — the shell keeps running',
       chat: 'Show this slot\'s terminal here instead — the chat keeps running',
-    }[pane.kind];
+    }[pane.kind] || '';
+    if (pane.kind === 'terminal') kind.hidden = true;
+    // Two agents cannot share a slot's session, so Codex is offered only when none runs.
+    $('[data-act="codex"]', el).hidden = !pane.cwd || pane.kind !== 'shell' || Boolean(running);
     const note = $('.mux-pane-note', el);
     note.textContent = pane.note;
     note.classList.toggle('hidden', !pane.note);
@@ -1980,9 +2004,8 @@
 
   for (const button of document.querySelectorAll('[data-kind]')) {
     button.addEventListener('click', () => {
-      state.newKind = KINDS.includes(button.dataset.kind) ? button.dataset.kind : 'terminal';
+      state.newKind = NEW_KINDS.includes(button.dataset.kind) ? button.dataset.kind : 'terminal';
       if (state.newKind === 'terminal') state.newAgent = agentOf(button.dataset.agent);
-      if (state.newKind === 'chat') toast(CHAT_DEPRECATED, 6000);
       save();
       renderGrid();
       renderSidebar();

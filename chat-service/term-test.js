@@ -920,21 +920,13 @@ console.log('terminal page, on its own: the pane header\'s controls');
   {
     const { w, act, calls, errors } = boot('project=demo&slot=3');
     check('the page on its own boots without an error', errors.length === 0, errors.join('; '));
-    const shown = ['kind', 'shell', 'listen', 'attach', 'run'].filter((n) => act(n) && !act(n).hidden);
-    check('on its own, the bar has the pane header\'s Chat, $ Shell, 🔊, 📎 and ❯…',
-      shown.length === 5 && act('kind').textContent === 'Chat', shown.join(','));
+    const shown = ['kind', 'codex', 'shell', 'listen', 'attach', 'run'].filter((n) => act(n) && !act(n).hidden);
+    check('on its own, the bar has the pane header\'s $ Shell, 🔊, 📎 and ❯…, and no way to a chat',
+      shown.join(',') === 'shell,listen,attach,run', shown.join(','));
     const shell = new URL(act('shell').href);
     check('$ Shell links to this slot\'s shell', shell.pathname === '/chat/term'
       && shell.searchParams.get('project') === 'demo' && shell.searchParams.get('slot') === '3'
       && shell.searchParams.get('kind') === 'shell', act('shell').href);
-
-    act('kind').dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
-    await sleep(20);
-    const chat = new URL(act('kind').href);
-    check('Chat goes to the slot\'s newest conversation since its reset, in the chat',
-      chat.pathname === '/chat/' && chat.searchParams.get('session') === 'NEW'
-        && chat.searchParams.get('cwd') === '/w/demo'
-        && chat.searchParams.get('sessionCwd') === '/w/demo/.claude/worktrees/slot-3', act('kind').href);
 
     w.prompt = () => 'CLAUDE_X=1 claude --resume NEW';
     act('run').click();
@@ -954,11 +946,15 @@ console.log('terminal page, on its own: the pane header\'s controls');
   }
   {
     const { act, w } = boot('project=demo&slot=3&kind=shell');
-    const shown = ['kind', 'shell', 'listen', 'attach', 'run'].filter((n) => !act(n).hidden);
+    const shown = ['kind', 'codex', 'shell', 'listen', 'attach', 'run'].filter((n) => !act(n).hidden);
     const back = new URL(act('kind').href);
-    check('a shell\'s bar has Claude to go back and 📎, nothing that needs a Claude',
-      shown.join(',') === 'kind,attach' && act('kind').textContent === 'Claude'
-        && back.pathname === '/chat/term' && !back.searchParams.has('kind'), `${shown.join(',')} ${act('kind').href}`);
+    const codex = new URL(act('codex').href);
+    check('a shell\'s bar has Claude and Codex to go back and 📎, nothing that needs an agent',
+      shown.join(',') === 'kind,codex,attach' && act('kind').textContent === 'Claude' && act('codex').textContent === 'Codex'
+        && back.pathname === '/chat/term' && !back.searchParams.has('kind') && !back.searchParams.has('agent'),
+      `${shown.join(',')} ${act('kind').href}`);
+    check('…and Codex goes to the slot\'s terminal asking for Codex',
+      codex.pathname === '/chat/term' && !codex.searchParams.has('kind') && codex.searchParams.get('agent') === 'codex', act('codex').href);
     w.close();
   }
   const muxCss = readFileSync(join(here, 'public', 'mux.css'), 'utf8');
@@ -1104,8 +1100,9 @@ console.log('terminal panes in the mux');
       && shellSrc.searchParams.get('slot') === '2', pane0.frame.src);
   check('…without preparing the slot or asking about the Claude in it',
     !calls.slice(beforeShell).some((c) => c.url === '/api/slots/prepare'));
-  check("…and its header offers Claude, not a chat, and nothing that is Claude's",
+  check("…and its header offers the Claude running there, not a chat, and nothing that is Claude's",
     pane0.el.querySelector('[data-act="kind"]').textContent === 'Claude'
+      && pane0.el.querySelector('[data-act="codex"]').hidden
       && pane0.el.querySelector('[data-act="run"]').hidden && pane0.el.querySelector('[data-act="listen"]').hidden
       && pane0.el.querySelector('[data-act="shell"]').hidden);
   check('…but a shell still takes a file', !pane0.el.querySelector('[data-act="attach"]').hidden);
@@ -1116,6 +1113,19 @@ console.log('terminal panes in the mux');
   pane0.el.querySelector('[data-act="shell"]').click();
   await sleep(20);
   check("a terminal pane's $ Shell puts the slot's shell in it", pane0.kind === 'shell' && pane0.slot === 2);
+
+  // A shell where no agent runs offers both, and Codex starts Codex.
+  doc.querySelector(`.mux-slot[data-cwd="${slotCwd(5)}"] .mux-shell`).click();
+  await sleep(20);
+  check('a shell in a slot with no agent offers Claude and Codex',
+    pane0.kind === 'shell' && pane0.slot === 5 && pane0.el.querySelector('[data-act="kind"]').textContent === 'Claude'
+      && !pane0.el.querySelector('[data-act="kind"]').hidden && !pane0.el.querySelector('[data-act="codex"]').hidden);
+  pane0.el.querySelector('[data-act="codex"]').click();
+  await sleep(20);
+  check("…and its Codex puts the slot's terminal back, starting Codex",
+    pane0.kind === 'terminal' && pane0.agent === 'codex' && new URL(pane0.frame.src).searchParams.get('agent') === 'codex', pane0.frame?.src);
+  check('a terminal pane has no way to a chat', pane0.el.querySelector('[data-act="kind"]').hidden
+    && pane0.el.querySelector('[data-act="codex"]').hidden && pane0.el.querySelector('[data-act="new"]').hidden);
   w.close();
 }
 

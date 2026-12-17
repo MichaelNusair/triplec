@@ -977,59 +977,37 @@
   if (!EMBED) {
     const act = (name) => document.querySelector(`.term-acts [data-act="${name}"]`);
     const kindBtn = act('kind');
-    kindBtn.textContent = SHELL ? AGENT_NAMES[wantedAgent] : 'Chat';
-    kindBtn.title = SHELL
-      ? `Show this slot's ${AGENT_NAMES[wantedAgent]} terminal instead — the shell keeps running`
-      : 'Open this slot\'s chat — the terminal keeps running';
+    // No way to a chat from here: the chat is deprecated. A shell's way back is the
+    // slot's agent: Claude, or Codex beside it. Either rejoins a session already
+    // running there as whatever it runs, because a slot holds one.
+    kindBtn.textContent = SHELL ? AGENT_NAMES[wantedAgent] : '';
+    kindBtn.title = `Show this slot's ${AGENT_NAMES[wantedAgent]} terminal instead — the shell keeps running`;
+    kindBtn.hidden = !SHELL;
     // A shell has no Claude to listen to or replace; its way back is the kind button.
     act('shell').hidden = SHELL;
     act('listen').hidden = SHELL;
     act('run').hidden = SHELL;
 
-    const termHref = (shell) => {
+    const termHref = (shell, agent = state.agent) => {
       const q = new URLSearchParams({ project, slot: String(slot) });
       if (shell) q.set('kind', 'shell');
       // Carried both ways, so a shell opened from a Codex terminal comes back to Codex.
-      if (state.agent === 'codex') q.set('agent', 'codex');
+      if (agent === 'codex') q.set('agent', 'codex');
       return `/chat/term?${q}`;
     };
     // Links, not buttons: the other kind is another page, and a phone's long press
     // on a link is how it opens one in a new tab.
     act('shell').href = termHref(true);
-    if (SHELL) kindBtn.href = termHref(false);
+    if (SHELL) {
+      kindBtn.href = termHref(false);
+      const other = wantedAgent === 'codex' ? 'claude' : 'codex';
+      const codexBtn = act('codex');
+      codexBtn.textContent = AGENT_NAMES[other];
+      codexBtn.title = `Start ${AGENT_NAMES[other]} in this slot's terminal instead — the shell keeps running; a running agent is rejoined as it is`;
+      codexBtn.href = termHref(false, other);
+      codexBtn.hidden = false;
+    }
     act('attach').addEventListener('click', pickFile);
-
-    // Chat: the slot's newest conversation since its last reset — what the mux's
-    // Chat opens — found when asked, then followed.
-    kindBtn.addEventListener('click', async (e) => {
-      if (SHELL) return;
-      e.preventDefault();
-      try {
-        const [pr, sl] = await Promise.all([
-          fetch('/api/projects', { credentials: 'same-origin' }),
-          fetch(`/api/slots?project=${encodeURIComponent(project)}`, { credentials: 'same-origin' }),
-        ]);
-        if (!pr.ok) throw new Error(`server returned ${pr.status}`);
-        const proj = ((await pr.json()).projects || []).find((p) => p.name === project);
-        if (!proj) throw new Error(`no project called ${project}`);
-        const slots = sl.ok ? (await sl.json()).slots || [] : [];
-        const dir = state.dir || slots.find((s) => s.n === slot)?.cwd || (slot ? '' : proj.path);
-        const since = slots.find((s) => s.cwd === dir)?.resetAt || 0;
-        const latest = (proj.sessions || [])
-          .filter((s) => (s.cwd || proj.path) === dir && (!since || (s.mtime || 0) > since))
-          .sort((a, b) => b.mtime - a.mtime)[0];
-        if (!latest) {
-          toast('No chat has run in this slot yet — start one from the mux.', 3000);
-          return;
-        }
-        const q = new URLSearchParams({ cwd: proj.path, sessionCwd: dir, session: latest.sessionId, project });
-        if (latest.title) q.set('title', latest.title);
-        kindBtn.href = `/chat/?${q}`;
-        window.location.assign(kindBtn.href);
-      } catch (err) {
-        toast(`Couldn't find this slot's chat: ${err.message}`, 3000);
-      }
-    });
 
     // ❯…: the mux's own prompt, and the line it remembered last.
     act('run').addEventListener('click', async () => {
