@@ -612,7 +612,7 @@
         + (waiting ? `<span class="mux-count attention">${waiting}</span>` : '')
         + (working ? `<span class="mux-count working">${working}</span>` : '');
       $('.mux-pname', toggle).textContent = ws ? ws.name : project.name;
-      if (ws) toggle.title = `${ws.parent}'s workspace "${ws.name}" — its own clone${ws.branch ? `, on ${ws.branch}` : ''}, with its own slots`;
+      if (ws) toggle.title = `${ws.parent}'s feature "${ws.name}" — its own clone${ws.branch ? `, on ${ws.branch}` : ''}, with its own slots`;
       toggle.addEventListener('click', () => {
         if (state.expanded.has(project.name)) state.expanded.delete(project.name);
         else {
@@ -1407,7 +1407,7 @@
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'could not list repositories');
       if (!data.repos?.length) {
-        picker.innerHTML = '<div class="empty">No repositories visible to this workspace token.</div>';
+        picker.innerHTML = '<div class="empty">No repositories visible to this GitHub token.</div>';
         return;
       }
       picker.innerHTML = '';
@@ -1424,7 +1424,7 @@
         row.addEventListener('click', () => {
           // Cloning over an existing folder is refused server-side; this saves the trip.
           if (repo.present) {
-            toast(`"${repo.name}" is already in the workspace.`);
+            toast(`"${repo.name}" is already a project here.`);
             return;
           }
           $('#mux-input-clone').value = repo.slug;
@@ -1540,11 +1540,11 @@
       + '<p class="hint" id="mux-add-repo-status">Clones it into this project, beside what is already here.</p>';
     const ws = sheetProject?.workspace;
     if (ws) {
-      body += `<p class="hint">A workspace of ${escapeHtml(ws.parent)}: its own clone${
+      body += `<p class="hint">A feature of ${escapeHtml(ws.parent)}: its own clone${
         ws.branch ? ` on ${escapeHtml(ws.branch)}` : ''}, with its own slots. Deleting it leaves ${escapeHtml(ws.parent)} as it is.</p>`;
     } else {
       const have = state.projects.filter((p) => p.workspace?.parent === sheetProject?.name).length;
-      body += '<h3 class="repo-heading">New workspace</h3>'
+      body += '<h3 class="repo-heading">New feature</h3>'
         + '<form id="mux-form-workspace" class="inline-form mux-workspace-form">'
         + '<input id="mux-input-workspace" type="text" placeholder="Feature A" maxlength="40" autocomplete="off" required>'
         + '<input id="mux-input-workspace-branch" type="text" placeholder="branch (optional)" autocomplete="off" '
@@ -1660,9 +1660,9 @@
         body: JSON.stringify({ project: project.name, name, branch }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'could not make the workspace');
+      if (!res.ok) throw new Error(data.error || 'could not make the feature');
       const failed = (data.project.steps || []).filter((s) => !s.ok).map((s) => `${s.step}: ${s.error}`);
-      toast(`Workspace "${name}" is ready${failed.length ? ` — but ${failed.join('; ')}` : ''}.`, failed.length ? 8000 : 4000);
+      toast(`Feature "${name}" is ready${failed.length ? ` — but ${failed.join('; ')}` : ''}.`, failed.length ? 8000 : 4000);
       state.expanded.add(data.project.name);
       save();
       closeProjectSheet();

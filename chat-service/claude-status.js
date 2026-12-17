@@ -953,7 +953,7 @@ export async function lastExchange(file, windows = TAIL_WINDOWS) {
  * Sidechains are skipped whatever they claim: a subagent's prompt is written into
  * the same file as a `user` entry, and it is not something the user sent.
  */
-export async function firstPrompt(file, windows = HEAD_WINDOWS) {
+export async function firstPrompt(file, windows = HEAD_WINDOWS, { sidechain = false } = {}) {
   for (const bytes of windows) {
     let head;
     try {
@@ -970,7 +970,7 @@ export async function firstPrompt(file, windows = HEAD_WINDOWS) {
       } catch {
         continue; // a bookkeeping entry is not JSON's problem; the tail fragment is
       }
-      if (entry.type !== 'user' || entry.isSidechain) continue;
+      if (entry.type !== 'user' || (entry.isSidechain && !sidechain)) continue;
 
       const kind = entry.origin?.kind;
       if (kind && kind !== 'human') continue;
@@ -1019,7 +1019,7 @@ const RECENT_WINDOWS = [1024 * 1024, 4 * 1024 * 1024];
  * behind the window; the second window is the cap, so a 12MB transcript is never
  * read whole for this either.
  */
-export async function recentMessages(file, { limit = RECENT_LIMIT, windows = RECENT_WINDOWS } = {}) {
+export async function recentMessages(file, { limit = RECENT_LIMIT, windows = RECENT_WINDOWS, sidechain = false } = {}) {
   let found = [];
   for (const bytes of windows) {
     let tail;
@@ -1038,7 +1038,7 @@ export async function recentMessages(file, { limit = RECENT_LIMIT, windows = REC
       } catch {
         continue; // the leading fragment, or a partially written line
       }
-      if (entry.type !== 'assistant' || entry.isSidechain) continue;
+      if (entry.type !== 'assistant' || (entry.isSidechain && !sidechain)) continue;
       const text = textOf(entry.message).trim();
       if (!text || NO_ANSWER.has(text)) continue;
       found.push({ id: entry.uuid || null, text, at: entry.timestamp || null });
@@ -1049,14 +1049,18 @@ export async function recentMessages(file, { limit = RECENT_LIMIT, windows = REC
 }
 
 /** `recentMessages`, addressed the way a request addresses it. See firstPromptFor. */
-export async function recentMessagesFor(cwd, sessionId) {
+export async function recentMessagesFor(cwd, sessionId, agentId = null) {
   if (!isUnderProjects(cwd)) {
     throw new Error('cwd must be inside the projects root');
   }
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(sessionId || ''))) {
     throw new Error('sessionId is not a session id');
   }
+  checkAgentId(agentId);
   const file = await transcriptOf(await projectPlaces(cwd), sessionId);
+  if (agentId) {
+    return { cwd, sessionId, agentId, messages: await recentMessages(agentFile(file, agentId), { sidechain: true }) };
+  }
   return { cwd, sessionId, messages: await recentMessages(file) };
 }
 
@@ -1068,7 +1072,7 @@ export async function recentMessagesFor(cwd, sessionId) {
  * conversation opened by another session's message, or one with nothing but
  * machinery in its first megabyte — and is not the same as a route that failed.
  */
-export async function firstPromptFor(cwd, sessionId) {
+export async function firstPromptFor(cwd, sessionId, agentId = null) {
   if (!isUnderProjects(cwd)) {
     throw new Error('cwd must be inside the projects root');
   }
@@ -1079,16 +1083,107 @@ export async function firstPromptFor(cwd, sessionId) {
   // Found by id across the project's directories rather than assumed to be in the
   // project's own: a client addresses a conversation by the project it is in, and
   // the conversation may be recorded in one of its worktrees. See projectPlaces.
+  checkAgentId(agentId);
   const file = await transcriptOf(await projectPlaces(cwd), sessionId);
-  const found = await firstPrompt(file);
+  // A sub-agent's first message is the prompt it was launched with.
+  const found = agentId
+    ? await firstPrompt(agentFile(file, agentId), HEAD_WINDOWS, { sidechain: true })
+    : await firstPrompt(file);
   return {
     cwd,
     sessionId,
+    ...(agentId ? { agentId } : {}),
     text: found?.text || null,
     at: found?.at || null,
     // How long it is, so a client can say so without measuring what it was given.
     chars: found?.text ? found.text.length : 0,
   };
+}
+
+/*
+ * Sub-agents.
+ *
+ * Claude Code writes each agent a conversation starts into a directory beside that
+ * conversation's transcript: `<session>/subagents/agent-<id>.jsonl`, every entry
+ * marked `isSidechain`, and a small `agent-<id>.meta.json` holding what it was
+ * launched as — its description, its type, the agent that launched it when it was
+ * launched by another agent (`parentAgentId`), and `finished` once it reported back.
+ * That is everything a tree of them needs, so nothing here tracks agents itself.
+ *
+ * A meta file is a few hundred bytes and there are rarely more than a few dozen per
+ * conversation, so they are read whole; the transcripts are only `stat`ed.
+ */
+const AGENT_LIMIT = 100;
+// No meta and no write for this long: an agent that is not running any more (killed,
+// or its conversation's process gone) rather than one still at work.
+const AGENT_QUIET_MS = 2 * 60 * 1000;
+
+function checkAgentId(agentId) {
+  if (agentId != null && !/^[A-Za-z0-9_-]{1,64}$/.test(String(agentId))) {
+    throw new Error('agentId is not an agent id');
+  }
+}
+
+/** The transcript of one sub-agent of the conversation recorded in `file`. */
+function agentFile(file, agentId) {
+  return join(file.replace(/\.jsonl$/, ''), 'subagents', `agent-${agentId}.jsonl`);
+}
+
+/**
+ * Every sub-agent of the conversation recorded in `file`, newest first, nested ones
+ * included (a client builds the tree from `parentAgentId`). Empty when it has none.
+ */
+export async function subagentsOf(file) {
+  const dir = join(file.replace(/\.jsonl$/, ''), 'subagents');
+  let names;
+  try {
+    names = await readdir(dir);
+  } catch {
+    return [];
+  }
+  const ids = names
+    .map((n) => /^agent-([A-Za-z0-9_-]{1,64})\.jsonl$/.exec(n)?.[1])
+    .filter(Boolean);
+  const now = Date.now();
+  const found = await Promise.all(ids.map(async (agentId) => {
+    let info;
+    try {
+      info = await stat(join(dir, `agent-${agentId}.jsonl`));
+    } catch {
+      return null; // vanished mid-scan
+    }
+    let meta = {};
+    try {
+      meta = JSON.parse(await readFile(join(dir, `agent-${agentId}.meta.json`), 'utf8')) || {};
+    } catch {
+      /* an older CLI wrote no meta: the agent is still listed, by id */
+    }
+    const finished = meta.finished === true;
+    return {
+      agentId,
+      description: typeof meta.description === 'string' ? meta.description.slice(0, 200) : null,
+      agentType: typeof meta.agentType === 'string' ? meta.agentType : null,
+      parentAgentId: typeof meta.parentAgentId === 'string' ? meta.parentAgentId : null,
+      // finished: reported back. working: not finished and still writing. stopped:
+      // neither — killed, or its conversation's process went away.
+      state: finished ? 'finished' : now - info.mtimeMs < AGENT_QUIET_MS ? 'working' : 'stopped',
+      at: info.mtimeMs,
+      bytes: info.size,
+    };
+  }));
+  return found.filter(Boolean).sort((a, b) => b.at - a.at).slice(0, AGENT_LIMIT);
+}
+
+/** `subagentsOf`, addressed the way a request addresses it. See firstPromptFor. */
+export async function subagentsFor(cwd, sessionId) {
+  if (!isUnderProjects(cwd)) {
+    throw new Error('cwd must be inside the projects root');
+  }
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(sessionId || ''))) {
+    throw new Error('sessionId is not a session id');
+  }
+  const file = await transcriptOf(await projectPlaces(cwd), sessionId);
+  return { cwd, sessionId, agents: await subagentsOf(file) };
 }
 
 /**
@@ -1193,13 +1288,14 @@ function guessConversation(candidates) {
  * answer is subject to the same transcript tests as any other live process. See
  * resumingSessions.
  */
-export async function claudeStatus(cwd, { sessionId: asked = null } = {}) {
+export async function claudeStatus(cwd, { sessionId: asked = null, agentId = null } = {}) {
   // `cwd` arrives from a browser and ends up in a filesystem path. Reaching this
   // needs a valid session, and anyone with one already has a shell here, so this
   // is hygiene rather than a boundary — but the same hygiene as loadTranscript.
   if (!isUnderProjects(cwd)) {
     throw new Error('cwd must be inside the projects root');
   }
+  checkAgentId(agentId);
 
   // Everywhere this project's conversations are: itself, and any worktree a
   // session has moved into. See projectPlaces — before this, a conversation that
@@ -1343,7 +1439,13 @@ export async function claudeStatus(cwd, { sessionId: asked = null } = {}) {
     source = 'transcript';
   }
 
-  return {
+  // This conversation's sub-agents, for the sheet's tree. Read every poll: a few
+  // hundred bytes each, and a new one appearing is exactly what a poll is for.
+  const subagents = sessionId
+    ? await subagentsOf(file?.path || (await transcriptOf(places, sessionId)))
+    : [];
+
+  const answer = {
     cwd,
     sessionId,
     /*
@@ -1414,7 +1516,37 @@ export async function claudeStatus(cwd, { sessionId: asked = null } = {}) {
     // checked rather than taken on trust — and so that switching conversations
     // does not mean waiting out the panel again to find out where you are.
     conversations: await summarise(listed, { liveFor, live, sessionId }),
+    subagents,
+    agent: null,
     at: Date.now(),
+  };
+  if (!agentId || !sessionId) return answer;
+
+  /*
+   * Asked about one of its sub-agents: the same answer about the conversation — its
+   * place, its list, its siblings — with the message and the state the sub-agent's
+   * own. An agent asks nothing of the person (it cannot), is not cut off in the sense
+   * NO_ANSWER means, and has no process of its own to ask a broker about, so its
+   * state is the one its meta and its file give: see subagentsOf.
+   */
+  const agent = subagents.find((a) => a.agentId === agentId) || null;
+  const path = agentFile(file?.path || (await transcriptOf(places, sessionId)), agentId);
+  const told = await lastExchange(path);
+  const agentState = agent?.state || 'stopped';
+  return {
+    ...answer,
+    title: agent?.description || answer.title,
+    // The conversation it belongs to, which `title` no longer names.
+    parentTitle: answer.title,
+    state: agentState === 'working' ? 'working' : 'idle',
+    source: 'transcript',
+    agents: [],
+    last: told?.last || null,
+    cutOff: null,
+    question: null,
+    transcriptAt: told?.mtimeMs || null,
+    bytes: told?.size || null,
+    agent: agent || { agentId, description: null, agentType: null, parentAgentId: null, state: 'stopped', at: null, bytes: null },
   };
 }
 

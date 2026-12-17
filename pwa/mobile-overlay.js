@@ -57,6 +57,13 @@
    * pane — and the bar is only on screen while there is something to Stop.
    */
   const HOST = window.cmoHost && typeof window.cmoHost === 'object' ? window.cmoHost : null;
+  /*
+   * A folder picked in the status sheet's tree (openTree), which then overrides the
+   * window's or the pane's own until that is asked for again: a pane's button, or
+   * "Back to this …" at the top of the tree. Null means "where this sheet was opened".
+   * Up here because folder() reads it, and folder() runs while this file is loading.
+   */
+  let browsedCwd = null;
   const MUX = HOST?.name === 'mux';
 
   /*
@@ -544,6 +551,20 @@
   .cmo-convo-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cmo-convo-meta { grid-column: 2; color: #a8a49b; font-size: 12px; }
   .cmo-convo-back { grid-template-columns: 1fr; color: #a8a49b; }
+  /* Where the sheet is, and the way to the tree (openTree). */
+  .cmo-where {
+    display: block; width: 100%; margin: 0 0 6px; padding: 6px 0; border: none;
+    background: none; color: #a8a49b; text-align: left; cursor: pointer;
+    font: 12px/1.4 inherit; overflow-wrap: anywhere;
+  }
+  .cmo-where:hover { color: #f5f4ef; }
+  .cmo-tree { margin: 6px 0 0; max-height: 60vh; overflow-y: auto; }
+  .cmo-tree-line { display: flex; align-items: stretch; gap: 4px; }
+  .cmo-tree-line .cmo-convo { flex: 1; min-width: 0; }
+  .cmo-chev {
+    flex: none; width: 34px; margin: 6px 0 0; border: none; border-radius: 10px;
+    background: #272725; color: #a8a49b; cursor: pointer; font: 13px inherit;
+  }
 
   /*
    * Over the mux. The bar is a Stop button and nothing else, so it exists only
@@ -2617,7 +2638,24 @@
    */
   let hostTarget = null;
 
+  /*
+   * A pin names a conversation, or one of its sub-agents as `<sessionId>~<agentId>`.
+   * Neither id can hold a `~` (both are [A-Za-z0-9_-]), so the pair is unambiguous,
+   * and keeping it one string is what lets every cache and comparison below that is
+   * keyed by `status.sessionId` treat a sub-agent as a conversation of its own:
+   * fetchStatus rewrites an answer about an agent to carry the pair as its id.
+   */
+  function splitPin(id) {
+    const [sessionId, agentId] = String(id || '').split('~');
+    return { sessionId: sessionId || null, agentId: agentId || null };
+  }
+  function convoQuery(id) {
+    const { sessionId, agentId } = splitPin(id);
+    return `sessionId=${encodeURIComponent(sessionId || '')}${agentId ? `&agentId=${encodeURIComponent(agentId)}` : ''}`;
+  }
+
   function folder() {
+    if (browsedCwd) return browsedCwd;
     if (MUX) return hostTarget?.cwd || '';
     try {
       return new URLSearchParams(location.search).get('folder') || '';
@@ -2679,11 +2717,18 @@
   async function fetchStatus() {
     const cwd = folder();
     if (!cwd) return null;
-    const pin = pinnedSession ? `&sessionId=${encodeURIComponent(pinnedSession)}` : '';
+    const pin = pinnedSession ? `&${convoQuery(pinnedSession)}` : '';
     try {
       const res = await fetch(`/api/claude-status?cwd=${encodeURIComponent(cwd)}${pin}`);
       if (!res.ok) return null;
-      return await res.json();
+      const answer = await res.json();
+      // About a sub-agent: its id becomes the pair, so it is its own conversation to
+      // everything keyed by sessionId. See splitPin.
+      if (answer?.agent?.agentId && answer.sessionId) {
+        answer.parentSessionId = answer.sessionId;
+        answer.sessionId = `${answer.sessionId}~${answer.agent.agentId}`;
+      }
+      return answer;
     } catch {
       return null;
     }
@@ -2719,7 +2764,7 @@
     const ask = (async () => {
       try {
         const res = await fetch(
-          `/api/first-prompt?cwd=${encodeURIComponent(cwd)}&sessionId=${encodeURIComponent(sessionId)}`,
+          `/api/first-prompt?cwd=${encodeURIComponent(cwd)}&${convoQuery(sessionId)}`,
         );
         if (!res.ok) return undefined;
         const data = await res.json();
@@ -3164,7 +3209,7 @@
     if (!cwd || !sessionId) return null;
     try {
       const res = await fetch(
-        `/api/claude-messages?cwd=${encodeURIComponent(cwd)}&sessionId=${encodeURIComponent(sessionId)}`,
+        `/api/claude-messages?cwd=${encodeURIComponent(cwd)}&${convoQuery(sessionId)}`,
       );
       if (!res.ok) return null;
       const data = await res.json();
@@ -3804,6 +3849,317 @@
     return 'This is the last thing Claude said in this slot.';
   }
 
+  /*
+   * Where a conversation is, in the platform's words: Project › Feature › Slot ›
+   * Conversation › Sub-agent. A feature is a second full clone of a project, on disk
+   * `<project>--<name>` beside it; a slot is a worktree under the project's
+   * `.claude/worktrees/`; the main checkout is the project directory itself.
+   */
+  function placeOf(cwd) {
+    const path = String(cwd || '').replace(/\/+$/, '');
+    const wt = /\/\.claude\/worktrees\/([^/]+)/.exec(path);
+    const root = wt ? path.slice(0, wt.index) : path;
+    const dir = root.split('/').pop() || '';
+    const cut = dir.indexOf('--');
+    return {
+      project: cut > 0 ? dir.slice(0, cut) : dir,
+      feature: cut > 0 ? dir.slice(cut + 2) : null,
+      slot: wt ? wt[1] : null,
+    };
+  }
+
+  function paintWhere(s) {
+    const el = panel.querySelector('#cmo-where');
+    if (!el) return;
+    const place = placeOf(s.sessionCwd || s.cwd || folder());
+    const conversation = s.agent ? s.parentTitle || 'Untitled conversation' : nameOf(s);
+    const agent = s.agent ? s.agent.description || `Sub-agent ${s.agent.agentId.slice(0, 7)}` : null;
+    // Model output and directory names, so text, never markup.
+    el.textContent = [
+      place.project,
+      place.feature ? `Feature ${place.feature}` : null,
+      place.slot || 'main checkout',
+      conversation,
+      agent,
+    ].filter(Boolean).join(' › ') + '  ▾';
+    el.addEventListener('click', () => openTree());
+  }
+
+  const agentName = (a) => a.description || `Sub-agent ${String(a.agentId).slice(0, 7)}`;
+  const agentStateWord = (a) => (a.state === 'working' ? 'working' : a.state === 'finished' ? 'finished' : 'stopped');
+
+  /** Sub-agents, nested by who launched whom: [{ agent, depth }] in display order. */
+  function agentRows(agents) {
+    const ids = new Set(agents.map((a) => a.agentId));
+    const kids = new Map();
+    for (const a of agents) {
+      const parent = a.parentAgentId && ids.has(a.parentAgentId) ? a.parentAgentId : null;
+      if (!kids.has(parent)) kids.set(parent, []);
+      kids.get(parent).push(a);
+    }
+    const out = [];
+    const walk = (parent, depth) => {
+      for (const a of kids.get(parent) || []) {
+        out.push({ agent: a, depth });
+        if (depth < 8) walk(a.agentId, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return out;
+  }
+
+  function rowButton({ label, meta, dot, current, depth = 0 }) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = `cmo-convo${current ? ' cmo-current' : ''}`;
+    if (depth) row.style.marginLeft = `${Math.min(depth, 6) * 14}px`;
+    const d = document.createElement('span');
+    d.className = `cmo-dot${dot ? ` ${dot}` : ''}`;
+    const l = document.createElement('span');
+    l.className = 'cmo-convo-label';
+    l.textContent = label;
+    const m = document.createElement('span');
+    m.className = 'cmo-convo-meta';
+    m.textContent = meta || '';
+    row.append(d, l, m);
+    return row;
+  }
+
+  /*
+   * The conversation's sub-agents, in the sheet itself: the one place to switch to
+   * hearing a helper without going through the whole tree.
+   */
+  function paintAgents(s) {
+    const list = panel.querySelector('#cmo-agents');
+    if (!list) return;
+    const agents = Array.isArray(s.subagents) ? s.subagents : [];
+    const parent = s.parentSessionId || s.sessionId;
+    const working = agents.filter((a) => a.state === 'working').length;
+    panel.querySelector('#cmo-agents-head').textContent = agents.length
+      ? `${agents.length} sub-agent${agents.length === 1 ? '' : 's'}${working ? `, ${working} working` : ''} — tap one to follow it`
+      : 'Sub-agent';
+    const go = async (pin) => {
+      stopSpeech();
+      pinnedSession = pin;
+      await refreshStatus();
+      openStatus();
+    };
+    if (s.agent) {
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'cmo-convo cmo-convo-back';
+      back.textContent = `Back to the conversation — ${s.parentTitle || 'Untitled conversation'}`;
+      back.addEventListener('click', () => go(parent));
+      list.appendChild(back);
+    }
+    for (const { agent: a, depth } of agentRows(agents)) {
+      const row = rowButton({
+        label: agentName(a),
+        meta: [a.agentType, agentStateWord(a), sinceText(a.at)].filter(Boolean).join(' · '),
+        dot: a.state === 'working' ? 'cmo-busy' : '',
+        current: s.agent?.agentId === a.agentId,
+        depth,
+      });
+      row.addEventListener('click', () => go(`${parent}~${a.agentId}`));
+      list.appendChild(row);
+    }
+  }
+
+  async function getJson(url) {
+    try {
+      const res = await fetch(url, { credentials: 'same-origin' });
+      return res.ok ? await res.json() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /*
+   * The tree: every project, its features, their main checkout and slots, the
+   * conversations in each, and their sub-agents — the shape Claude Code's own agent
+   * list has, so that any of them can be read and heard here, not only the pane's.
+   *
+   * Each level is fetched when it is opened, from routes that already exist
+   * (/api/projects, /api/slots, /api/claude-status, /api/subagents), and the path to
+   * where the sheet is now is opened by itself.
+   */
+  async function openTree() {
+    openSheet(`
+      <p class="cmo-title">Go to</p>
+      <p class="cmo-hint">Project › Feature › Slot › Conversation › Sub-agent. Tap a conversation or a sub-agent to follow it here and hear it read.</p>
+      <div id="cmo-tree" class="cmo-tree"><p class="cmo-hint">Loading projects…</p></div>
+      <div class="cmo-row">
+        <button class="cmo-action cmo-alt" id="cmo-tree-back">Back</button>
+        <button class="cmo-action cmo-alt" id="cmo-tree-close">Close</button>
+      </div>`);
+    const generation = sheetGeneration;
+    panel.querySelector('#cmo-tree-back').addEventListener('click', () => openStatus());
+    panel.querySelector('#cmo-tree-close').addEventListener('click', closeSheet);
+    const tree = panel.querySelector('#cmo-tree');
+    const here = String(status?.sessionCwd || folder() || '').replace(/\/+$/, '');
+    const hereConvo = status?.parentSessionId || status?.sessionId || null;
+
+    const pick = async (cwd, pin) => {
+      stopSpeech();
+      browsedCwd = cwd;
+      pinnedSession = pin;
+      status = null;
+      sheetShown = null;
+      await refreshStatus();
+      openStatus();
+    };
+
+    /*
+     * One row and the rows under it, loaded the first time it is opened. A place
+     * (project, feature, slot) opens when tapped; a conversation or an agent is
+     * followed when tapped, and opened with the arrow beside it.
+     */
+    function node({ label, meta, dot, current, depth, open = false, onPick = null, load = null }) {
+      const wrap = document.createElement('div');
+      const line = document.createElement('div');
+      line.className = 'cmo-tree-line';
+      const both = Boolean(onPick && load);
+      const row = rowButton({ label: load && !both ? `▸ ${label}` : label, meta, dot, current, depth: both ? 0 : depth });
+      let arrow = null;
+      if (both) {
+        arrow = document.createElement('button');
+        arrow.type = 'button';
+        arrow.className = 'cmo-chev';
+        arrow.textContent = '▸';
+        arrow.setAttribute('aria-label', `Sub-agents of ${label}`);
+        arrow.setAttribute('aria-expanded', 'false');
+        if (depth) arrow.style.marginLeft = `${Math.min(depth, 6) * 14}px`;
+        line.append(arrow, row);
+      } else {
+        line.append(row);
+      }
+      const kids = document.createElement('div');
+      kids.hidden = true;
+      wrap.append(line, kids);
+      let loaded = false;
+      const toggle = async () => {
+        if (!load) return;
+        kids.hidden = !kids.hidden;
+        const mark = kids.hidden ? '▸' : '▾';
+        if (arrow) {
+          arrow.textContent = mark;
+          arrow.setAttribute('aria-expanded', String(!kids.hidden));
+        } else {
+          row.querySelector('.cmo-convo-label').textContent = `${mark} ${label}`;
+        }
+        if (kids.hidden || loaded) return;
+        loaded = true;
+        kids.innerHTML = '<p class="cmo-hint">Loading…</p>';
+        const children = await load();
+        if (generation !== sheetGeneration) return;
+        kids.innerHTML = '';
+        if (!children.length) {
+          const none = document.createElement('p');
+          none.className = 'cmo-hint';
+          none.style.marginLeft = `${Math.min(depth + 1, 6) * 14}px`;
+          none.textContent = both ? 'No sub-agents.' : 'Nothing here yet.';
+          kids.appendChild(none);
+        }
+        for (const child of children) kids.appendChild(child);
+      };
+      if (arrow) arrow.addEventListener('click', toggle);
+      row.addEventListener('click', onPick || toggle);
+      if (open) toggle();
+      return wrap;
+    }
+
+    const agentNodes = (cwd, sessionId, agents, depth) => agentRows(agents).map(({ agent: a, depth: d }) => node({
+      label: agentName(a),
+      meta: [a.agentType, agentStateWord(a), sinceText(a.at)].filter(Boolean).join(' · '),
+      dot: a.state === 'working' ? 'cmo-busy' : '',
+      current: status?.agent?.agentId === a.agentId,
+      depth: depth + d,
+      onPick: () => pick(cwd, `${sessionId}~${a.agentId}`),
+    }));
+
+    const conversationNodes = async (cwd, main, depth) => {
+      const answer = await getJson(`/api/claude-status?cwd=${encodeURIComponent(cwd)}`);
+      const list = (answer?.conversations || []).filter((c) => (main ? !c.worktree : true));
+      return list.map((c) => node({
+        label: nameOf(c),
+        meta: [
+          c.state === 'question' ? 'waiting on you' : c.state === 'working' ? 'working'
+            : c.state === 'agents' ? 'waiting for sub-agents' : 'your turn',
+          sinceText(c.at),
+        ].filter(Boolean).join(' · '),
+        dot: inFlight(c.state) ? 'cmo-busy' : c.state === 'question' ? 'cmo-ask' : '',
+        current: c.sessionId === hereConvo && !status?.agent,
+        depth,
+        open: c.sessionId === hereConvo,
+        onPick: () => pick(c.cwd || cwd, c.sessionId),
+        load: async () => {
+          const found = await getJson(`/api/subagents?cwd=${encodeURIComponent(c.cwd || cwd)}&sessionId=${encodeURIComponent(c.sessionId)}`);
+          return agentNodes(c.cwd || cwd, c.sessionId, found?.agents || [], depth + 1);
+        },
+      }));
+    };
+
+    const placeNodes = async (project, depth) => {
+      const slots = await getJson(`/api/slots?project=${encodeURIComponent(project.name)}`);
+      const places = [{ name: 'main checkout', cwd: project.path, branch: slots?.branch || null, main: true }];
+      for (const slot of slots?.slots || []) {
+        if (slot.created) places.push({ name: slot.name, cwd: slot.cwd, branch: slot.branch, main: false });
+      }
+      return places.map((p) => node({
+        label: p.name,
+        meta: p.branch ? `on ${p.branch}` : '',
+        depth,
+        open: here === p.cwd.replace(/\/+$/, '') || (!p.main && here.startsWith(`${p.cwd}/`)),
+        load: () => conversationNodes(p.cwd, p.main, depth + 1),
+      }));
+    };
+
+    const projects = (await getJson('/api/projects'))?.projects || [];
+    if (generation !== sheetGeneration) return;
+    tree.innerHTML = '';
+    if (browsedCwd) {
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'cmo-convo cmo-convo-back';
+      back.textContent = MUX ? 'Back to this pane’s slot' : 'Back to this window’s folder';
+      back.addEventListener('click', async () => {
+        stopSpeech();
+        browsedCwd = null;
+        pinnedSession = MUX ? hostTarget?.sessionId || null : null;
+        status = null;
+        sheetShown = null;
+        await refreshStatus();
+        openStatus();
+      });
+      tree.appendChild(back);
+    }
+    if (!projects.length) {
+      tree.insertAdjacentHTML('beforeend', '<p class="cmo-hint">No projects could be listed — the chat service did not answer.</p>');
+      return;
+    }
+    const names = new Set(projects.map((p) => p.name));
+    const inside = (p) => here === p.path || here.startsWith(`${p.path}/`);
+    for (const project of projects.filter((p) => !(p.workspace && names.has(p.workspace.parent)))) {
+      const features = projects.filter((w) => w.workspace?.parent === project.name);
+      tree.appendChild(node({
+        label: project.name,
+        meta: features.length ? `${features.length} feature${features.length === 1 ? '' : 's'}` : '',
+        depth: 0,
+        open: inside(project) || features.some(inside),
+        load: async () => [
+          ...features.map((f) => node({
+            label: `Feature ${f.workspace.name || f.name}`,
+            meta: f.workspace.branch ? `on ${f.workspace.branch}` : '',
+            depth: 1,
+            open: inside(f),
+            load: () => placeNodes(f, 2),
+          })),
+          ...(await placeNodes(project, 1)),
+        ],
+      }));
+    }
+  }
+
   function openStatus({ auto = false } = {}) {
     /*
      * A tap is a decision to watch this conversation for a while. A redraw from
@@ -3899,6 +4255,9 @@
           '<div class="cmo-row" id="cmo-opens" hidden></div>';
 
     openSheet(`
+      <!-- Where this is: project › feature › slot › conversation › sub-agent. A tap
+           opens the tree to go anywhere else. See openTree. -->
+      <button type="button" class="cmo-where" id="cmo-where" aria-label="Where this is — tap to pick another project, slot, conversation or sub-agent"></button>
       <p class="cmo-title">${
         asking
           ? 'Claude is waiting for your answer'
@@ -3983,9 +4342,14 @@
            empty for good if the ask fails — see paintFirstPrompt. -->
       <div id="cmo-first-block"></div>
       ${notify}
+      ${s.subagents?.length || s.agent ? `
+        <p class="cmo-hint" id="cmo-agents-head"></p>
+        <div id="cmo-agents" class="cmo-convos"></div>` : ''}
       ${others.length > 1 ? `
         <p class="cmo-hint" id="cmo-convo-head"></p>
         <div id="cmo-convos" class="cmo-convos"></div>` : ''}`);
+    paintWhere(s);
+    paintAgents(s);
 
     /*
      * Which conversation this is about, said out loud.
@@ -6465,11 +6829,13 @@
       const cwd = typeof target?.cwd === 'string' ? target.cwd : '';
       const sessionId = typeof target?.sessionId === 'string' ? target.sessionId : null;
       if (!cwd) return Promise.resolve();
-      if (hostTarget?.cwd !== cwd || hostTarget?.sessionId !== sessionId) {
+      if (browsedCwd || hostTarget?.cwd !== cwd || hostTarget?.sessionId !== sessionId) {
         status = null;
         sheetShown = null;
         pinnedSession = sessionId;
       }
+      // A pane's own button is a request for that pane, whatever the tree last chose.
+      browsedCwd = null;
       hostTarget = { cwd, sessionId };
       return openLatest();
     };
@@ -6574,6 +6940,7 @@
   async function showNotified(sessionId) {
     if (!sessionId || typeof sessionId !== 'string') return;
     pinnedSession = sessionId;
+    browsedCwd = null;
     await checkStatus();
     openStatus();
   }
