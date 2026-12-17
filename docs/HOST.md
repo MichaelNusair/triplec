@@ -24,7 +24,6 @@ first. Anyone past TripleC's login is the developer, on that VM's network.
 | Projects | every directory under `/workspace/projects` | an explicit registry, `projects: [{name, path}]` |
 | Claude provider | Bedrock, via the instance role | `claude.authMode`: `login` (the developer's `claude /login`), `vertex`, `apiKey` or `bedrock` |
 | Default model | the Bedrock id in `defaultModel` | none — the CLI's own default — unless `defaultModel` is set |
-| Default permission mode | `bypassPermissions` | `manual` or `acceptEdits`, with approvals relayed to the chat |
 | CLI's PATH | the unit's | the developer's login shell's (Homebrew, `~/.local/bin`, `~/go/bin`, …) |
 | Secrets | AWS Secrets Manager | `~/.config/triplec/secrets.env` (0600), or the environment |
 | Git credentials | a PAT from Secrets Manager | the VM's own `gh` login or SSH key |
@@ -39,27 +38,12 @@ the one it always had, and `chat-service/host.js` is the only file that knows bo
 ## Running
 
 **Claude.** In `login` mode the service sets no provider variable at all — it
-removes any it inherited — and passes no `--model` unless `defaultModel` is set, so
-a chat runs exactly as `claude` does in the developer's terminal. The CLI is driven
-headless (`--print --input-format stream-json`), which works with `claude /login`
-credentials the same way it does with an API key. Whether an organisation's
-agreement with Anthropic covers that use of a subscription login is a question
-for that organisation; `apiKey` and `vertex` are there for when the answer is no.
-
-**Permissions.** Every chat starts the CLI with `--permission-prompt-tool stdio`.
-In any mode that asks, the CLI then sends a `control_request` (`can_use_tool`) on
-stdout instead of refusing, and the service relays it to every device attached to
-that chat as an approve/deny card — and as a push notification, with push on. The
-first answer is written back as a `control_response`; the others are told it was
-answered. An interrupt withdraws the question. Requests and decisions are audited.
-Verified against Claude Code 2.1.312: `manual` (which the CLI reports as
-`default`) asks for a shell command that writes, approve runs it, deny blocks it
-with the message the model is shown.
-
-That relay is the chat's. A terminal pane in the Mux — what a new pane opens — is the
-interactive CLI itself, started by `cc` as `claude` in the slot's tmux session with
-no flags, so it takes the developer's own settings and asks for approval in the
-terminal, exactly as it does over SSH.
+removes any it inherited. Every agent is a terminal pane in the Mux: the interactive
+CLI itself, started by `cc` as `claude` in the slot's tmux session with no flags, so
+it takes the developer's own settings and asks for approval in the terminal, exactly
+as it does over SSH. (The chat, which drove the CLI headless and relayed its
+permission prompts to a phone, was removed on 2026-12-17; `claude.permissionMode`
+and `claude.effort` configured it and are ignored now.)
 
 **Hooks and settings.** The CLI is run unmodified — no `--settings`,
 `--setting-sources`, `--mcp-config` or `--bare` — with the developer's `HOME`, so it
@@ -86,19 +70,15 @@ which the service reads, and to `config.json` beside it, so the next install or
 upgrade keeps it. With `retire` off there is no route that deletes a directory at
 all.
 
-**Limits.** `maxLiveSessions` (default 8) caps the `claude` processes the service
-runs; joining a live chat never counts against it, and a new one past it is refused
-with a message saying so. The admin page shows memory per session.
+**Limits.** The service runs no `claude` processes of its own: every agent is a
+Mux pane, in the tmux unit, and the admin page shows memory per session.
+`maxLiveSessions` capped the chat's agents and is ignored since the chat went.
 
 **Connections.** The service binds loopback only, and refuses anything else unless
 `allowPublicBind` is set. It serves the app under `/chat/` and redirects the bare
-root itself — to the Mux, `/chat/mux`, or to the chat list with `features.mux` off —
+root itself — to the Mux, `/chat/mux`, or to the admin page with `features.mux` off —
 so it works whether or not nginx is in front. Cookies are `Secure` behind any TLS
 proxy that says `X-Forwarded-Proto: https` from loopback.
-Every chat socket gets an application ping every 25 seconds, which the page
-watches: after 75 seconds of silence it reconnects and reattaches, which replays
-anything it missed — so a turn that is quiet for longer than a proxy's idle
-timeout still shows its end.
 
 **From a phone.** Point Tailscale Serve at the app port —
 `tailscale serve --bg --https=443 http://127.0.0.1:9997` — and set `auth.mode`
@@ -164,7 +144,7 @@ the journal or syslog ships them with no further configuration.
 
 ```bash
 scripts/host-conformance.sh                       # the installed system, read-only
-scripts/host-conformance.sh --live --exercise     # plus a real chat, the relay, and a slot removed and recreated
+scripts/host-conformance.sh --live --exercise     # plus a slot removed and recreated
 scripts/host-conformance.sh --static              # no install needed; what CI runs
 ```
 
@@ -180,14 +160,9 @@ Two checks need a person, and the script says what is left for one:
 - **PWA and push.** Install the app on iOS and on Android over the tailnet, let a
   turn in a Mux terminal finish while the app is closed, and confirm the
   notification; then confirm a laptop session through the VM's proxy.
-- **Permission prompts.** In a chat in `manual` mode, ask for something that
-  writes; approve one request and deny another from a phone, and find both in the
-  audit log.
-
-And one is best done side by side: trigger an edit that a repository's own
-`PreToolUse` hook blocks, once from a TripleC chat and once from `claude` over
-SSH, and compare the two messages. They come from the same hook, so they should be
-identical.
+- **Hooks.** Trigger an edit that a repository's own `PreToolUse` hook blocks,
+  once from a Mux terminal and once from `claude` over SSH, and compare the two
+  messages. They come from the same hook, so they should be identical.
 
 ## What stays with the VM's owner
 

@@ -415,9 +415,11 @@ export function envPairs(c) {
   );
   pairs.push(['CLAUDE_AUTH_MODE', c.claude.authMode]);
   if (c.claude.defaultModel) pairs.push(['ANTHROPIC_MODEL', c.claude.defaultModel]);
+  // claude.permissionMode, claude.effort and maxLiveSessions are still accepted, so
+  // an existing triplec.host.json keeps validating, but nothing reads them since the
+  // chat went on 2026-12-17: they configured the agents the service itself spawned,
+  // and it spawns none. A Mux agent takes ~/.claude/settings.json like any CLI.
   pairs.push(
-    ['DEFAULT_PERMISSION_MODE', c.claude.permissionMode],
-    ['DEFAULT_EFFORT', c.claude.effort],
     ['TRIPLEC_LOGIN_PATH', flag(c.claude.loginShellPath)],
     ['PORT', String(c.listen.appPort)],
     ['BIND_ADDRESS', c.listen.bind],
@@ -436,7 +438,6 @@ export function envPairs(c) {
   }
   if (c.secrets.backend === 'file') pairs.push(['TRIPLEC_SECRETS_FILE', `${c.configDir}/secrets.env`]);
   pairs.push(
-    ['MAX_LIVE_SESSIONS', String(c.maxLiveSessions)],
     ['PWA_NAME', c.pwa.name],
     ['TRIPLEC_AUDIT', '1'],
     // TripleC's own state — the push keys and the device list — in its state

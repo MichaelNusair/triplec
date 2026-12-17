@@ -5,12 +5,9 @@
  * side with a light that says which one needs you, and several of them on screen at
  * once. This page is that, for this box, in a browser.
  *
- * A pane is one of two things, and both are frames on something that already
- * exists rather than a second implementation of it:
+ * A pane is one of three things, each a frame on something that already exists
+ * rather than a second implementation of it:
  *
- *   - a chat: the chat app (`/chat/?embed=1`), talking to claude-chat.service over
- *     the same socket the phone uses. Open the phone afterwards and the
- *     conversation is in its list, labelled with its slot, exactly where it was.
  *   - a terminal: the real Claude Code CLI (`/chat/term?embed=1`), in the tmux
  *     session `cc` keeps for that slot — claude-tmux.service's, not this tab's.
  *     `cc <project>/slot-N` from any other terminal is the same session.
@@ -22,11 +19,12 @@
  *     watching it here are looking at the same tabs. See browser.js.
  *
  * Either way the work belongs to the box. Shut the laptop mid-turn and the turn
- * finishes. The chat kind is deprecated — a chat pane says so, with a button across
- * to the terminal — and so is the chat list it comes from (index.html).
+ * finishes. There used to be a fourth kind, a chat pane framing the chat app; the
+ * chat was removed on 2026-12-17, and a chat pane in a saved layout opens as that
+ * slot's terminal.
  *
- * A project's own checkout takes a terminal, for reading and questions; no chat
- * starts there, and building belongs in a slot.
+ * A project's own checkout takes a terminal, for reading and questions; building
+ * belongs in a slot.
  *
  * Each runs in a worktree slot — `<project>/.claude/worktrees/slot-N`, see slots.js
  * — so eight agents on one project are eight checkouts rather than eight writers in
@@ -68,9 +66,9 @@
     Object.entries({ 1: [1, 1], 2: [2, 1], 3: [3, 1], 4: [2, 2], 6: [3, 2], 8: [4, 2], 12: [4, 3], 16: [4, 4] })
       .filter(([n]) => Number(n) <= PANES),
   );
-  const KINDS = ['chat', 'terminal', 'shell'];
-  // What a + may open. A chat pane still loads from a saved layout, but none is offered.
-  const NEW_KINDS = ['terminal', 'shell'];
+  const KINDS = ['terminal', 'shell'];
+  // What a + may open: the same two.
+  const NEW_KINDS = KINDS;
   // Both are the terminal page; a shell is the same page asking for `bash` instead.
   const TERM_KINDS = ['terminal', 'shell'];
   const isTerm = (kind) => TERM_KINDS.includes(kind);
@@ -83,11 +81,11 @@
   // and nothing that looks a directory up ever matches it.
   const BROWSER_CWD = 'browser:';
   const isBrowser = (pane) => pane?.kind === 'browser';
+  // How often the terminals on screen are asked whether their Claude is working.
   const LIVE_POLL_MS = 5000;
   const SLOTS_POLL_MS = 15000;
   const PROJECTS_POLL_MS = 60000;
-  // A phone: one pane on screen, the sidebar a drawer. The same width app.js calls
-  // narrow, and the one mux.css switches at.
+  // A phone: one pane on screen, the sidebar a drawer. The width mux.css switches at.
   const PHONE = window.matchMedia?.('(max-width: 760px)') || { matches: false };
   const phone = () => PHONE.matches;
 
@@ -96,8 +94,6 @@
     loaded: false,             // whether /api/projects has answered once
     slots: new Map(),          // project name -> /api/slots answer
     full: null,                // the pane filling the window, or null; see enterFull
-    live: new Map(),           // `${cwd}|${sessionId}` -> { busy }
-    busyCwds: new Set(),       // directories with a chat turn in flight, from /api/live
     attention: new Set(),      // directories whose turn ended while nobody watched
     expanded: new Set(),
     filter: '',
@@ -115,12 +111,11 @@
 
   function emptyPane() {
     return {
-      kind: 'chat',    // 'chat' | 'terminal' | 'shell'
+      kind: 'terminal', // 'terminal' | 'shell' | 'browser'
       agent: 'claude', // a terminal's: 'claude' | 'codex'
       project: null,   // project name, as /api/slots and /api/projects know it
       slot: null,      // 1-10, or 0 for the project's own checkout
       cwd: null,
-      sessionId: null, // a chat's; a terminal is named by its slot
       title: '',
       busy: false,
       sub: '',
@@ -144,7 +139,7 @@
   // only the panes it shows, plus any it was asked to change, so neither undoes the
   // other's.
   const paneRecord = (p) => ({
-    kind: p.kind, project: p.project, slot: p.slot, cwd: p.cwd, sessionId: p.sessionId, title: p.title,
+    kind: p.kind, project: p.project, slot: p.slot, cwd: p.cwd, title: p.title,
     ...(p.kind === 'terminal' ? { agent: p.agent } : {}),
   });
   function save(touched = []) {
@@ -176,10 +171,12 @@
     const pane = emptyPane();
     if (s?.kind === 'browser') Object.assign(pane, { kind: 'browser', cwd: BROWSER_CWD });
     else if (s?.cwd && s?.project) Object.assign(pane, {
-      // A layout saved before terminals existed has chats in it, and says nothing.
-      kind: KINDS.includes(s.kind) ? s.kind : 'chat',
+      // A chat pane — the chat was removed on 2026-12-17 — or a layout from before
+      // pane kinds existed, which held only chats: the slot's terminal, where Claude
+      // runs now.
+      kind: KINDS.includes(s.kind) ? s.kind : 'terminal',
       project: s.project, slot: Number.isInteger(s.slot) ? s.slot : null,
-      cwd: s.cwd, sessionId: s.sessionId || null, title: s.title || '', agent: agentOf(s.agent),
+      cwd: s.cwd, title: s.title || '', agent: agentOf(s.agent),
     });
     return pane;
   }
@@ -227,8 +224,7 @@
     for (let i = 0; i < PANES; i++) {
       const pane = state.panes[i];
       const next = paneFrom(saved.panes[i]);
-      const same = next.kind === pane.kind && next.cwd === pane.cwd
-        && (next.kind !== 'chat' || next.sessionId === pane.sessionId);
+      const same = next.kind === pane.kind && next.cwd === pane.cwd;
       if (same) {
         if (next.title && next.title !== pane.title) pane.title = next.title;
         continue;
@@ -401,37 +397,11 @@
     return promise;
   }
 
-  async function pollLive() {
-    if (document.visibilityState !== 'visible') return;
-    let sessions;
-    try {
-      const res = await api('/api/live');
-      if (!res.ok) return;
-      ({ sessions } = await res.json());
-    } catch {
-      return;
-    }
-    const busy = new Set();
-    state.live = new Map();
-    for (const s of sessions || []) {
-      state.live.set(`${s.cwd}|${s.sessionId}`, s);
-      if (s.busy) busy.add(s.cwd);
-    }
-    // A turn that ended in a directory no pane is showing: that slot wants you.
-    // Panes say so for themselves, from the frame, and faster.
-    for (const cwd of state.busyCwds) {
-      if (!busy.has(cwd) && !visiblePanes().some((p) => p.cwd === cwd)) flag(cwd, null);
-    }
-    state.busyCwds = busy;
-    renderSidebar();
-    pollTerminals();
-  }
-
   /*
    * Whether the Claude in each terminal pane is working.
    *
-   * A chat pane is told by its frame; a terminal cannot be, because what runs in it
-   * is the CLI itself and the page only sees its bytes. So it is asked the way the
+   * A terminal cannot say, because what runs in it is the CLI itself and the page
+   * only sees its bytes. So it is asked the way the
    * editor's status button asks about a tmux session: /api/claude-status reads the
    * newest transcript in that directory. Only for panes on screen — that is where a
    * ring can be seen.
@@ -524,7 +494,7 @@
   }
 
   const slotLabel = (n) => (n ? `slot ${n}` : 'main checkout');
-  const kindLabel = (kind) => (kind === 'terminal' ? 'terminal' : kind === 'shell' ? 'shell' : kind === 'browser' ? 'browser' : 'chat');
+  const kindLabel = (kind) => (kind === 'shell' ? 'shell' : kind === 'browser' ? 'browser' : 'terminal');
   const kindMark = (kind) => (kind === 'terminal' ? ' ❯' : kind === 'shell' ? ' $' : '');
 
   // --- the sidebar ----------------------------------------------------------
@@ -576,18 +546,12 @@
 
   /**
    * Whether a project has slots, so its own checkout is for reading rather than
-   * building: no chat starts there, and its terminal is for questions and looking
-   * around. Feature work belongs in a slot, because every other session on the box
+   * building: its terminal is for questions and looking around. Feature work belongs in a slot, because every other session on the box
    * shares that checkout's one working tree.
    */
   const slotsOn = (name) => state.slots.get(name)?.enabled;
   const MAIN_TERMINAL_NOTE = 'Main checkout: for reading and questions. Build features in a slot — '
     + 'every other session on this box shares this working tree.';
-  /*
-   * Chats are deprecated: a pane runs Claude Code in a terminal now. A chat pane
-   * still works, and says so with a way across. See switchKind.
-   */
-  const CHAT_DEPRECATED = 'Chat panes are deprecated. Use a terminal: the real Claude Code CLI, in the same slot.';
 
   /** The agent running in a pane's slot session, or null when none is. */
   function runningAgent(pane) {
@@ -607,17 +571,15 @@
     return places;
   }
 
-  /** Processes in a place that neither this service nor its own terminal explain. */
+  /** Agent processes in a place that its own terminal does not explain. */
   const strangers = (place) => Math.max(0, (place.elsewhere || 0) - (place.terminal ? 1 : 0));
 
   function dotFor(place) {
-    const busy = place.busy || state.busyCwds.has(place.cwd)
-      || visiblePanes().some((p) => p.cwd === place.cwd && p.busy);
+    const busy = visiblePanes().some((p) => p.cwd === place.cwd && p.busy);
     if (state.attention.has(place.cwd)) return 'attention';
     if (busy) return 'working';
     if (strangers(place)) return 'elsewhere';
-    const live = [...state.live.values()].some((s) => s.cwd === place.cwd);
-    return live || place.held || place.terminal ? 'live' : 'idle';
+    return place.held || place.terminal ? 'live' : 'idle';
   }
 
   function renderSidebar() {
@@ -705,7 +667,7 @@
 
     // The project's own checkout is for looking at, as in the editor: work happens in
     // the slots. What is already running there can be opened, and a terminal can be
-    // started there for read-only work; no new chat starts.
+    // started there for read-only work.
     const viewOnly = place.n === 0 && Boolean(slotsOn(project.name));
     const latest = latestSession(project.name, place.cwd);
     // In a pane here or in the other window's: either way it has a number.
@@ -726,10 +688,9 @@
     const main = document.createElement('button');
     main.type = 'button';
     main.className = 'mux-slot-main';
-    // What a click opens: whatever is alive here — a terminal first, because its
-    // session is running right now — then the last chat, then something new.
-    const reopens = place.terminal || (latest && state.newKind === 'chat');
-    const opens = place.terminal ? 'its terminal' : reopens ? `"${title}"` : `a new ${kindLabel(viewOnly ? 'terminal' : state.newKind)}`;
+    // What a click opens: the terminal, if its session is running right now, or
+    // something new.
+    const opens = place.terminal ? 'its terminal' : `a new ${kindLabel(viewOnly ? 'terminal' : state.newKind)}`;
     main.title = `Open ${opens} in the focused pane`;
     main.innerHTML = `<span class="mux-dot ${dot}"></span>
       <span class="mux-slot-text">
@@ -748,14 +709,13 @@
         return;
       }
       if (place.terminal) openIn(state.focus, { kind: 'terminal', project: project.name, slot: place.n, cwd: place.cwd, agent: place.agent });
-      else if (reopens) openIn(state.focus, { kind: 'chat', project: project.name, slot: place.n, cwd: place.cwd, sessionId: latest.sessionId, title: latest.title });
       else startIn(state.focus, project.name, place, viewOnly ? 'terminal' : state.newKind);
     });
 
     const fresh = document.createElement('button');
     fresh.type = 'button';
     fresh.className = 'mux-add small';
-    // In the main checkout the + is always a terminal: a chat does not start there.
+    // In the main checkout the + is always a terminal, never a bare shell's +.
     const freshKind = viewOnly ? 'terminal' : state.newKind;
     fresh.title = viewOnly
       ? `Terminal in ${project.name}'s main checkout, for read-only work`
@@ -829,14 +789,7 @@
       openIn(index, { kind, project: name, slot: place.n, cwd: place.cwd, note: mainNote, agent: place.agent || agent });
       return;
     }
-    // No chat starts in a project's own checkout once it has slots; a terminal can,
-    // for reading and questions. See slotRow.
-    if (!place.n && slotsOn(name) && kind !== 'terminal') {
-      toast(`${name}'s main checkout takes a terminal, for read-only work. Start a chat in a slot.`);
-      return;
-    }
     const others = [];
-    if (place.busy || (place.sessions || []).length) others.push('a chat');
     if (place.terminal) others.push('a terminal with Claude in it');
     if (strangers(place)) others.push('Claude from the editor or another terminal');
     if (place.n && others.length) {
@@ -877,20 +830,20 @@
       loadSlots(name);
     }
     hideToast();
-    openIn(index, { kind, project: name, slot: place.n, cwd, sessionId: null, title: '', note: note || (kind === 'terminal' ? mainNote : ''), agent });
+    openIn(index, { kind, project: name, slot: place.n, cwd, title: '', note: note || (kind === 'terminal' ? mainNote : ''), agent });
   }
 
-  function openIn(index, { kind = 'chat', project, slot, cwd, sessionId = null, title = '', note = '', agent = state.newAgent }) {
+  function openIn(index, { kind = 'terminal', project, slot, cwd, title = '', note = '', agent = state.newAgent }) {
     const pane = state.panes[index];
     const sameKind = pane.kind === kind;
     Object.assign(pane, {
-      kind, project, slot, cwd, sessionId: kind === 'chat' ? sessionId || null : null, title: title || '',
+      kind, project, slot, cwd, title: title || '',
       busy: false, sub: '', trouble: false, attention: false, note, agent: agentOf(agent),
     });
     unflag(cwd);
     pane.src = frameSrc(pane);
     if (pane.frame) {
-      // A chat frame and a terminal frame ask for different permissions, so a pane
+      // A terminal frame and the browser's ask for different permissions, so a pane
       // changing kind gets a new frame rather than a new address in the old one.
       if (sameKind) pane.frame.src = pane.src;
       else {
@@ -907,36 +860,20 @@
 
   function frameSrc(pane) {
     if (isBrowser(pane)) return '/chat/browser?embed=1';
-    if (isTerm(pane.kind)) {
-      const q = new URLSearchParams({ embed: '1', project: pane.project, slot: String(pane.slot || 0) });
-      if (pane.kind === 'shell') q.set('kind', 'shell');
-      if (pane.agent === 'codex') q.set('agent', 'codex');
-      return `/chat/term?${q}`;
-    }
-    const q = new URLSearchParams({ embed: '1', cwd: pane.cwd, project: pane.project });
-    if (pane.sessionId) q.set('session', pane.sessionId);
-    if (pane.title) q.set('title', pane.title);
-    return `/chat/?${q}`;
+    const q = new URLSearchParams({ embed: '1', project: pane.project, slot: String(pane.slot || 0) });
+    if (pane.kind === 'shell') q.set('kind', 'shell');
+    if (pane.agent === 'codex') q.set('agent', 'codex');
+    return `/chat/term?${q}`;
   }
 
   /**
-   * Put the other kind of pane on the same place: the slot's terminal, or its chat.
-   * Neither is stopped by the switch — the one left keeps running, and the sidebar
-   * still has it.
+   * From a shell pane back to the slot's agent terminal. The shell is not stopped by
+   * the switch — it keeps running, and the sidebar still has it.
    */
   function switchKind(pane, agent = pane.agent) {
     const index = state.panes.indexOf(pane);
     const place = placesOf(pane.project).find((p) => p.cwd === pane.cwd) || { n: pane.slot || 0, cwd: pane.cwd };
-    if (pane.kind === 'chat' || pane.kind === 'shell') {
-      startIn(index, pane.project, place, 'terminal', agentOf(agent));
-      return;
-    }
-    const latest = latestSession(pane.project, pane.cwd);
-    if (latest) {
-      openIn(index, { kind: 'chat', project: pane.project, slot: pane.slot, cwd: pane.cwd, sessionId: latest.sessionId, title: latest.title });
-    } else {
-      startIn(index, pane.project, place, 'chat');
-    }
+    startIn(index, pane.project, place, 'terminal', agentOf(agent));
   }
 
   /**
@@ -979,7 +916,7 @@
       return;
     }
     // A terminal pane already attached to the session just sees the new program.
-    // Anything else — a chat pane, or a session that was not running — opens it.
+    // Anything else — a shell pane, or a session that was not running — opens it.
     if (pane.kind !== 'terminal' || !result.existed) {
       openIn(state.panes.indexOf(pane), { kind: 'terminal', project: pane.project, slot: pane.slot, cwd: pane.cwd });
     }
@@ -1005,7 +942,7 @@
       pane.frame = null;
     }
     Object.assign(pane, {
-      kind: 'browser', project: null, slot: null, cwd: BROWSER_CWD, sessionId: null, title: '',
+      kind: 'browser', project: null, slot: null, cwd: BROWSER_CWD, title: '',
       busy: false, sub: '', trouble: false, attention: false, note: '',
     });
     pane.src = frameSrc(pane);
@@ -1102,7 +1039,6 @@
         <button type="button" class="mux-pane-btn mux-pane-kind" data-act="codex" title="Start Codex in this slot's terminal here instead — the shell keeps running">Codex</button>
         <button type="button" class="mux-pane-btn" data-act="shell" title="Show a bare shell in this slot here instead — Claude keeps running">$ Shell</button>
         <button type="button" class="mux-pane-btn" data-act="listen" title="What Claude last said here — read it aloud, or talk it over">🔊</button>
-        <button type="button" class="mux-pane-btn" data-act="new" title="New chat in this slot">+</button>
         <button type="button" class="mux-pane-btn" data-act="attach" title="Attach a file — an image, a PDF — to what you type here">📎</button>
         <button type="button" class="mux-pane-btn" data-act="run" title="Run your own command line in this slot's terminal — an environment variable, claude --resume <id>">❯…</button>
         <button type="button" class="mux-pane-btn" data-act="font" title="The terminal's font and size, in this browser">Aa</button>
@@ -1112,8 +1048,6 @@
         <button type="button" class="mux-pane-btn" data-act="close" title="Close the pane — what is in it keeps running">✕</button>
       </header>
       <p class="mux-pane-note hidden"></p>
-      <p class="mux-pane-deprecated hidden"><span></span>
-        <button type="button" class="mux-pane-btn" data-act="to-terminal">Switch to terminal</button></p>
       <div class="mux-pane-body"></div>`;
     el.addEventListener('pointerdown', () => {
       if (state.focus !== state.panes.indexOf(pane)) focusPane(state.panes.indexOf(pane));
@@ -1131,19 +1065,9 @@
     el.querySelector('[data-act="kind"]').addEventListener('click', () => {
       if (!pane.project) return;
       if (pane.kind === 'shell') switchKind(pane, runningAgent(pane) || 'claude');
-      else if (pane.kind === 'chat') switchKind(pane);
     });
     el.querySelector('[data-act="codex"]').addEventListener('click', () => {
       if (pane.project && pane.kind === 'shell') switchKind(pane, 'codex');
-    });
-    el.querySelector('[data-act="to-terminal"]').addEventListener('click', () => {
-      if (pane.project && pane.kind === 'chat') switchKind(pane);
-    });
-    el.querySelector('[data-act="new"]').addEventListener('click', () => {
-      if (!pane.project) return;
-      const place = placesOf(pane.project).find((p) => p.cwd === pane.cwd) || { n: pane.slot || 0, cwd: pane.cwd };
-      // This chat is the one being replaced, so it is not a second agent in the slot.
-      startIn(state.panes.indexOf(pane), pane.project, { ...place, busy: false, sessions: [], elsewhere: 0 }, 'chat');
     });
     el.querySelector('[data-act="shell"]').addEventListener('click', () => {
       if (!pane.project) return;
@@ -1159,7 +1083,7 @@
     el.querySelector('[data-act="listen"]').addEventListener('click', () => listen(pane));
     // Aa: the terminal in the pane opens its own font menu, where the choice is kept.
     el.querySelector('[data-act="font"]').addEventListener('click', () => {
-      if (!pane.frame || pane.kind === 'chat') return;
+      if (!pane.frame || !isTerm(pane.kind)) return;
       try {
         pane.frame.contentWindow.postMessage({ type: 'font' }, location.origin);
       } catch {
@@ -1169,7 +1093,7 @@
     // 📎: picked here, where the click is, and handed to the terminal in the pane,
     // which uploads each file and pastes its path — see pasteFiles in term.js.
     el.querySelector('[data-act="attach"]').addEventListener('click', () => {
-      if (!pane.frame || pane.kind === 'chat') return;
+      if (!pane.frame || !isTerm(pane.kind)) return;
       const input = document.createElement('input');
       input.type = 'file';
       input.multiple = true;
@@ -1220,7 +1144,7 @@
     }
 
     // Frames are moved, never rebuilt: rebuilding one reloads what is in it, which
-    // for a chat costs a transcript replay and a half-typed message.
+    // for a terminal costs a reconnect and a redraw.
     const keep = new Set();
     visiblePanes().forEach((pane, at) => {
       const index = state.first + at;
@@ -1232,11 +1156,8 @@
           pane.frame = document.createElement('iframe');
           pane.frame.className = 'mux-frame';
           pane.frame.title = `Pane ${index + 1}: ${kindLabel(pane.kind)}`;
-          // A chat dictates and reads aloud; a terminal pastes. A frame gets none of
-          // it unless asked.
-          pane.frame.allow = isTerm(pane.kind) || isBrowser(pane)
-            ? 'clipboard-read; clipboard-write'
-            : 'microphone; autoplay; clipboard-write';
+          // A terminal and the browser paste. A frame gets nothing unless asked.
+          pane.frame.allow = 'clipboard-read; clipboard-write';
           pane.frame.src = pane.src || frameSrc(pane);
           pane.src = pane.frame.src;
           body.replaceChildren(pane.frame);
@@ -1301,20 +1222,18 @@
     const dot = $('.mux-dot', el);
     dot.className = `mux-dot ${pane.attention ? 'attention' : pane.busy ? 'working' : pane.trouble ? 'trouble' : pane.cwd ? 'live' : 'idle'}`;
     $('.mux-pane-label', el).textContent = isBrowser(pane) ? `${index + 1} · Browser` : pane.project
-      ? `${index + 1} · ${projectTitle(pane.project)} · ${slotLabel(pane.slot)}${pane.kind === 'chat' ? '' : ` ·${kindMark(pane.kind)}`}`
+      ? `${index + 1} · ${projectTitle(pane.project)} · ${slotLabel(pane.slot)} ·${kindMark(pane.kind)}`
       : `${index + 1}`;
-    const untitled = { terminal: `${AGENTS[pane.agent] || 'Claude'} in a terminal`, shell: 'Shell', chat: 'New chat', browser: 'Chrome on the box' }[pane.kind];
+    const untitled = { terminal: `${AGENTS[pane.agent] || 'Claude'} in a terminal`, shell: 'Shell', browser: 'Chrome on the box' }[pane.kind];
     $('.mux-pane-title', el).textContent = pane.title || (pane.cwd ? untitled : '');
     $('.mux-pane-sub', el).textContent = pane.sub || '';
     for (const b of el.querySelectorAll('.mux-pane-btn')) b.hidden = !pane.cwd;
-    // "New" was a chat's, and no new chat is offered.
-    $('[data-act="new"]', el).hidden = true;
     // A shell has no Claude to listen to or replace; its way back is the kind button.
     $('[data-act="shell"]', el).hidden = !pane.cwd || pane.kind !== 'terminal';
     $('[data-act="listen"]', el).hidden = !pane.cwd || pane.kind === 'shell';
     $('[data-act="run"]', el).hidden = !pane.cwd || pane.kind === 'shell';
-    $('[data-act="attach"]', el).hidden = !pane.cwd || pane.kind === 'chat';
-    $('[data-act="font"]', el).hidden = !pane.cwd || pane.kind === 'chat';
+    $('[data-act="attach"]', el).hidden = !pane.cwd || !isTerm(pane.kind);
+    $('[data-act="font"]', el).hidden = !pane.cwd || !isTerm(pane.kind);
     // An empty pane swaps too: that is how something moves into it.
     $('[data-act="swap"]', el).hidden = false;
     // The browser has no slot to switch, start in or run a command in: it keeps the
@@ -1326,34 +1245,27 @@
     el.classList.toggle('full', full);
     $('[data-act="back"]', el).hidden = !full;
     $('[data-act="full"]', el).hidden = !pane.cwd || full;
-    // No way from a terminal to a chat: the chat is deprecated. A chat pane left in a
-    // saved layout keeps its way out; a shell offers the slot's agent.
+    // A shell's way back: the slot's agent.
     const kind = $('[data-act="kind"]', el);
     const running = pane.kind === 'shell' ? runningAgent(pane) : null;
     const back = running || 'claude';
-    kind.textContent = { shell: AGENTS[back], chat: 'Terminal' }[pane.kind] || '';
-    kind.title = {
-      shell: running
+    kind.textContent = pane.kind === 'shell' ? AGENTS[back] : '';
+    kind.title = pane.kind !== 'shell' ? ''
+      : running
         ? `Show this slot's ${AGENTS[back]} terminal here instead — the shell keeps running`
-        : 'Start Claude in this slot\'s terminal here instead — the shell keeps running',
-      chat: 'Show this slot\'s terminal here instead — the chat keeps running',
-    }[pane.kind] || '';
-    if (pane.kind === 'terminal') kind.hidden = true;
+        : 'Start Claude in this slot\'s terminal here instead — the shell keeps running';
+    if (pane.kind !== 'shell') kind.hidden = true;
     // Two agents cannot share a slot's session, so Codex is offered only when none runs.
     $('[data-act="codex"]', el).hidden = !pane.cwd || pane.kind !== 'shell' || Boolean(running);
     const note = $('.mux-pane-note', el);
     note.textContent = pane.note;
     note.classList.toggle('hidden', !pane.note);
-    const deprecated = $('.mux-pane-deprecated', el);
-    $('span', deprecated).textContent = CHAT_DEPRECATED;
-    deprecated.classList.toggle('hidden', !(pane.cwd && pane.kind === 'chat'));
     renderTabs();
   }
 
   /**
-   * The overlay's sheet, aimed at this pane: its slot, and for a chat its conversation.
-   * A terminal's is whichever conversation in the slot was written to last — which is
-   * the CLI in it. Called straight from the click, because the overlay has to unlock
+   * The overlay's sheet, aimed at this pane's slot: whichever conversation in it was
+   * written to last — which is the CLI in its terminal. Called straight from the click, because the overlay has to unlock
    * audio inside the gesture or a phone will not play the read.
    */
   function listen(pane) {
@@ -1362,36 +1274,21 @@
       toast('Read aloud is still loading — try again in a moment.');
       return;
     }
-    window.cmoHost.open({ cwd: pane.cwd, sessionId: pane.kind === 'chat' ? pane.sessionId : null });
+    window.cmoHost.open({ cwd: pane.cwd, sessionId: null });
   }
 
   /**
-   * A link to this pane for another device. A chat opens in the ordinary chat — not
-   * the mux — joined to the process already running it; a terminal opens as a page
-   * of its own, on the same tmux session.
+   * A link to this pane for another device: a terminal opens as a page of its own, on
+   * the same tmux session.
    */
   async function copyPhoneLink(pane) {
     let url;
     if (isBrowser(pane)) {
       url = `${location.origin}/chat/browser`;
-    } else if (isTerm(pane.kind)) {
+    } else {
       const q = new URLSearchParams({ project: pane.project, slot: String(pane.slot || 0) });
       if (pane.kind === 'shell') q.set('kind', 'shell');
       url = `${location.origin}/chat/term?${q}`;
-    } else {
-      if (!pane.sessionId) {
-        toast('Send the first message, then the chat has a name another device can open.');
-        return;
-      }
-      // The project is the phone's tab, and the slot is where the chat in it runs.
-      const q = new URLSearchParams({
-        cwd: projectByName(pane.project)?.path || pane.cwd,
-        sessionCwd: pane.cwd,
-        session: pane.sessionId,
-        project: pane.project,
-      });
-      if (pane.title) q.set('title', pane.title);
-      url = `${location.origin}/chat/?${q}`;
     }
     try {
       await navigator.clipboard.writeText(url);
@@ -1400,7 +1297,7 @@
         ? `Link copied. From any terminal, \`cc ${where}\` is the same session.`
         : pane.kind === 'shell'
           ? `Link copied. From any terminal, \`tmux attach -t =shell-${where}\` is the same shell.`
-          : 'Link copied. On the phone it is also in the chat list, under the slot.');
+          : 'Link copied.');
     } catch {
       window.prompt('Open this on the other device:', url);
     }
@@ -1410,7 +1307,7 @@
   window.addEventListener('message', (e) => {
     if (e.origin !== location.origin) return;
     const msg = e.data;
-    if (msg?.source !== 'triplec-chat' && msg?.source !== 'triplec-term') return;
+    if (msg?.source !== 'triplec-term') return;
     const pane = visiblePanes().find((p) => p.frame && p.frame.contentWindow === e.source);
     if (!pane) return;
     if (msg.type === 'pane-focus') {
@@ -1420,56 +1317,33 @@
       return;
     }
 
-    if (msg.source === 'triplec-term') {
-      if (msg.type === 'term-state') {
-        pane.sub = msg.text || '';
-        // A session that was already running is whatever agent it is, not the one asked for.
-        if (pane.kind === 'terminal' && AGENTS[msg.agent] && msg.agent !== pane.agent) {
-          pane.agent = msg.agent;
-          save();
-        }
-        pane.trouble = msg.status === 'error' || msg.status === 'reconnecting';
-        paintPane(pane);
-        // Claude exiting in a slot resets it (see resetSlot), so the title goes too.
-        if (msg.status === 'ended' && pane.slot && pane.kind === 'terminal') {
-          pane.title = '';
-          save();
-        }
-        // A terminal started or ended changes what its slot row says.
-        if (msg.status === 'attached' || msg.status === 'ended') loadSlots(pane.project);
-      } else if (msg.type === 'term-bell' && !watched(pane)) {
-        // The CLI rings when it wants a person; so do most things run in a terminal.
-        flag(pane.cwd, pane);
+    if (msg.type === 'term-state') {
+      pane.sub = msg.text || '';
+      // A session that was already running is whatever agent it is, not the one asked for.
+      if (pane.kind === 'terminal' && AGENTS[msg.agent] && msg.agent !== pane.agent) {
+        pane.agent = msg.agent;
+        save();
       }
-      return;
+      pane.trouble = msg.status === 'error' || msg.status === 'reconnecting';
+      paintPane(pane);
+      // Claude exiting in a slot resets it (see resetSlot), so the title goes too.
+      if (msg.status === 'ended' && pane.slot && pane.kind === 'terminal') {
+        pane.title = '';
+        save();
+      }
+      // A terminal started or ended changes what its slot row says.
+      if (msg.status === 'attached' || msg.status === 'ended') loadSlots(pane.project);
+    } else if (msg.type === 'term-bell' && !watched(pane)) {
+      // The CLI rings when it wants a person; so do most things run in a terminal.
+      flag(pane.cwd, pane);
     }
-
-    if (msg.type !== 'pane-state') return;
-    const wasBusy = pane.busy;
-    pane.busy = Boolean(msg.busy);
-    pane.sub = msg.sub || '';
-    pane.trouble = Boolean(msg.trouble);
-    if (msg.title) pane.title = msg.title;
-    if (msg.sessionId && msg.sessionId !== pane.sessionId) {
-      pane.sessionId = msg.sessionId;
-      // What a reload has to put back: the frame's own URL still names the chat it
-      // was opened on, which for a new one is none.
-      pane.src = frameSrc(pane);
-      save();
-    } else if (msg.title) {
-      save();
-    }
-    if (wasBusy && !pane.busy && !watched(pane)) flag(pane.cwd, pane);
-    if (pane.busy) state.busyCwds.add(pane.cwd);
-    paintPane(pane);
-    renderSidebar();
   });
 
   // --- managing projects ----------------------------------------------------
   /*
-   * Adding, inspecting and removing projects. This lived only in the chat's New
-   * chat screen and its project sheet, and the chat is deprecated, so it is here
-   * now, over the same routes: /api/projects (create), /api/projects/clone,
+   * Adding, inspecting and removing projects. This lived first in the chat's New
+   * chat screen and its project sheet (the chat is gone now), over the same routes:
+   * /api/projects (create), /api/projects/clone,
    * /api/github/repos, /api/project-status and /api/projects/remove. Every check
    * that matters — a name that is safe, a folder that is not already there, work
    * that exists nowhere but this machine — is the server's; what these dialogs
@@ -1649,17 +1523,15 @@
     else for (const repo of repos) {
       body += `<h3 class="repo-heading">${escapeHtml(repo.dir || 'project root')}</h3>${factList(repoFacts(repo))}`;
     }
-    const live = status.live || [];
     const tail = [];
-    if (live.length) {
-      const busy = live.filter((c) => c.busy).length;
-      tail.push({ label: 'Open chats', value: busy ? `${live.length} (${busy} working)` : String(live.length), atRisk: Boolean(busy) });
-    }
-    tail.push({ label: 'Chat history', value: `${status.transcripts ?? 0} kept after deleting` });
+    // Claude or Codex still running in the project or a slot: deleting it would leave
+    // them standing in a folder that is gone, so the server refuses until forced.
+    if (status.agents) tail.push({ label: 'Agents running', value: String(status.agents), atRisk: true });
+    tail.push({ label: 'Conversation history', value: `${status.transcripts ?? 0} kept after deleting` });
     body += factList(tail);
     body += `<p class="hint" style="margin-top:14px">Commits and pushes ${
       repos.length > 1 ? 'every repository above, checks each remote' : 'everything, checks the remote'
-    } really has it, then deletes the folder — slots included — from this machine. Chat history stays.</p>`
+    } really has it, then deletes the folder — slots included — from this machine. Conversation history stays.</p>`
       + '<h3 class="repo-heading">Add a repository</h3>'
       + '<form id="mux-form-add-repo" class="inline-form">'
       + '<input id="mux-input-add-repo" type="text" placeholder="owner/repo" autocomplete="off" '
@@ -1735,7 +1607,7 @@
     $('#mux-project-body').innerHTML = `<p style="color:var(--accent);margin:0 0 12px">${
       lost ? `This loses ${escapeHtml(lost)}.` : 'Nothing here is unpushed.'}</p>`
       + '<p class="hint" style="margin:0">Nothing is committed or pushed. The folder and its slots are '
-      + 'deleted from this machine; GitHub keeps whatever it already has. Chat history stays.</p>';
+      + 'deleted from this machine; GitHub keeps whatever it already has. Conversation history stays.</p>';
     discard.textContent = lost ? 'Delete, losing that work' : 'Delete from this machine';
     discard.classList.remove('subtle');
     discard.classList.add('danger');
@@ -2130,8 +2002,8 @@
     save();
   });
 
-  // Alt+1…9 focuses a pane, from anywhere on this page. Inside a frame the chat or
-  // the terminal has the keyboard, which is where it should be while typing.
+  // Alt+1…9 focuses a pane, from anywhere on this page. Inside a frame the
+  // terminal has the keyboard, which is where it should be while typing.
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !projectSheet.classList.contains('hidden')) {
       closeProjectSheet();
@@ -2165,7 +2037,7 @@
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
-    pollLive();
+    pollTerminals();
     const pane = state.panes[state.focus];
     if (pane?.cwd && pane.attention) focusPane(state.focus);
   });
@@ -2207,8 +2079,8 @@
   const arrival = arrivalFrom(location.search);
   if (arrival) history.replaceState(null, '', location.pathname);
   renderGrid();
-  // iOS keeps the layout viewport when its keyboard opens, so a chat's composer or a
-  // terminal's keys would sit under it. On a phone the page is the visible part.
+  // iOS keeps the layout viewport when its keyboard opens, so a terminal's keys
+  // would sit under it. On a phone the page is the visible part.
   if (window.visualViewport) {
     const fitView = () => {
       document.body.style.height = phone() ? `${window.visualViewport.height}px` : '';
@@ -2222,9 +2094,11 @@
   if (phone() && !state.panes[state.focus]?.cwd) openSide();
   // What an arrival waits on: it can only find a slot once the projects are in.
   ready = loadProjects();
-  ready.then(pollLive);
+  ready.then(pollTerminals);
   if (arrival) arrive(arrival);
-  setInterval(pollLive, LIVE_POLL_MS);
+  setInterval(() => {
+    if (document.visibilityState === 'visible') pollTerminals();
+  }, LIVE_POLL_MS);
   pollLoad();
   setInterval(() => {
     if (document.visibilityState === 'visible') pollLoad();
@@ -2247,7 +2121,5 @@
     readOpens, writeOpens, openBrowser,
     api, pending, lateText, paintLate, pollLoad, setLastLoad: (v) => { lastLoad = v; },
     openAddSheet, cloneRepo, createProject, openProjectSheet, removeProject, createWorkspace, projectTitle,
-    // The name the first tests knew it by: a new chat, in a free slot.
-    newChatInFreeSlot: (name) => newInFreeSlot(name, 'chat'),
   };
 })();

@@ -9,11 +9,10 @@
  *   2. session-manager's use of it: projects arrive with eight slots, and removing a
  *      project refuses while a slot holds uncommitted work, since the delete takes
  *      the slots with it and nothing commits them.
- *   3. The two pages, in jsdom: the mux, and the chat embedded in its panes. What
- *      has to hold is that a pane is a frame on the chat (so the phone sees the same
- *      conversation), that a turn ending unwatched lights the ring, that closing a
- *      pane stops nothing, and that an embedded chat leaves the device's own tabs
- *      alone.
+ *   3. The mux page, in jsdom. What has to hold is that a pane is a frame on the
+ *      slot's terminal (so any other device or `cc` joins the same session), that a
+ *      turn ending unwatched lights the ring, that closing a pane stops nothing,
+ *      and that the chat it once offered is gone.
  *
  * Run: node chat-service/mux-test.js
  */
@@ -155,12 +154,13 @@ console.log('slots.js');
     JSON.stringify(offline));
 
   const listed = await slots.listSlots(p, {
-    live: [{ cwd: slots.slotPath(p, 4), sessionId: 's4', busy: true }],
     others: [{ pid: 1, cwd: join(slots.slotPath(p, 5), 'src') }],
   });
   const at = (n) => listed.slots.find((s) => s.n === n);
   check('listSlots reports all ten', listed.enabled && listed.slots.length === 10);
-  check('a slot with one of our chats mid-turn is busy and held', at(4).busy && at(4).held && at(4).sessions[0].sessionId === 's4');
+  // This service runs no agents since the chat went: `sessions` and `busy` stay in
+  // the shape, empty, and whether a terminal is working is its pane's to say.
+  check('no slot carries a conversation of this service\'s own', listed.slots.every((s) => !s.busy && s.sessions.length === 0));
   check('a slot with a process from another surface is held, and says where', at(5).held && at(5).elsewhere === 1 && !at(5).busy);
   check('a free slot is neither', !at(6).held && !at(6).busy);
   check('a dirty slot says how much is in it', at(3).dirty === 1);
@@ -253,7 +253,6 @@ console.log('session-manager');
   check('removing a project refuses while a slot holds uncommitted work',
     blocked?.blocked && /slot-3/.test(blocked.message), blocked?.message);
   check('…and the project is still there', await exists(join(root, 'alpha', '.claude', 'worktrees', 'slot-3', 'README.md')));
-  clearInterval(manager.reaper);
 }
 
 console.log('mux page');
@@ -265,9 +264,10 @@ console.log('mux page');
   const calls = [];
   const projectPath = '/workspace/projects/demo';
   const slotCwd = (n) => `${projectPath}/.claude/worktrees/slot-${n}`;
+  let status = { state: 'idle', worktree: null, title: null };
   w.fetch = (url, options = {}) => {
     calls.push({ url: String(url), method: options.method || 'GET', body: options.body });
-    const reply = (body, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+    const reply = (body, code = 200) => Promise.resolve({ ok: code < 400, status: code, json: () => Promise.resolve(body) });
     if (String(url).startsWith('/api/projects')) {
       return reply({ projects: [{ name: 'demo', path: projectPath, sessions: [
         { sessionId: 'old-2', cwd: slotCwd(2), worktree: 'slot-2', title: 'slot two chat', mtime: 5 },
@@ -283,7 +283,10 @@ console.log('mux page');
         dirty: i === 0 ? 2 : 0, unpushed: 0, sessions: [], busy: false, held: i === 1, elsewhere: 0,
       })) });
     }
-    if (String(url).startsWith('/api/live')) return reply({ sessions: [] });
+    // Slot 3's Claude is the one this drives; every other terminal is idle and untitled.
+    if (String(url).startsWith('/api/claude-status')) {
+      return reply(String(url).includes(encodeURIComponent(slotCwd(3))) ? status : { state: 'idle', worktree: null, title: null });
+    }
     return reply({});
   };
   w.Notification = undefined;
@@ -302,40 +305,37 @@ console.log('mux page');
     doc.querySelectorAll('.mux-project[data-project="demo"] .mux-slot').length === 9);
   check("a slot's last conversation is what its row says",
     doc.querySelector(`.mux-slot[data-cwd="${slotCwd(2)}"] .mux-slot-title`)?.textContent === 'slot two chat');
+  check('nothing asks for /api/live, which went with the chat', !calls.some((c) => c.url.startsWith('/api/live')));
 
   // "+" on the project: a free slot, preferring a clean one. Slot 1 is dirty and slot
   // 2 is held, so slot 3 it is.
-  await mux.newChatInFreeSlot('demo');
+  await mux.newInFreeSlot('demo');
   await new Promise((r) => setTimeout(r, 20));
   const prep = calls.find((c) => c.url === '/api/slots/prepare');
-  check('a new chat prepares the first free, clean slot', prep && JSON.parse(prep.body).slot === 3, prep?.body);
+  check('a new pane prepares the first free, clean slot', prep && JSON.parse(prep.body).slot === 3, prep?.body);
   const frame = doc.querySelector('.mux-pane iframe');
   const src = new URL(frame?.src || 'x:', 'https://claude.example.com');
-  check('the pane is the chat app, embedded, in that slot',
-    src.pathname === '/chat/' && src.searchParams.get('embed') === '1' && src.searchParams.get('cwd') === slotCwd(3)
-      && !src.searchParams.has('session'), frame?.src);
-  check('the frame may use the microphone, for dictation', /microphone/.test(frame?.allow || ''));
-
-  // The frame names its conversation once the server has attached it.
-  const post = (data, source) => w.dispatchEvent(new w.MessageEvent('message', {
-    data: { source: 'triplec-chat', type: 'pane-state', ...data }, origin: 'https://claude.example.com', source,
-  }));
+  check("the pane is that slot's terminal, embedded",
+    src.pathname === '/chat/term' && src.searchParams.get('embed') === '1' && src.searchParams.get('slot') === '3', frame?.src);
+  check('the frame may use the clipboard, and nothing else', frame?.allow === 'clipboard-read; clipboard-write', frame?.allow);
   const pane0 = mux.state.panes[0];
-  post({ cwd: slotCwd(3), sessionId: 'new-3', busy: false, sub: 'ready', title: '' }, pane0.frame.contentWindow);
-  const stored = JSON.parse(w.localStorage.getItem('triplec-mux'));
-  check('the session id the frame reports is what the layout saves', stored.panes[0].sessionId === 'new-3');
+  check('the layout saves it as a terminal', JSON.parse(w.localStorage.getItem('triplec-mux')).panes[0].kind === 'terminal');
 
-  // Open slot 2's chat in pane 2, then finish a turn in pane 1 while pane 2 has focus.
-  mux.openIn(1, { project: 'demo', slot: 2, cwd: slotCwd(2), sessionId: 'old-2', title: 'slot two chat' });
-  const second = new URL(mux.state.panes[1].frame.src);
-  check('an existing chat opens joined by its session id', second.searchParams.get('session') === 'old-2');
-  check('opening an existing chat does not refresh its slot', calls.filter((c) => c.url === '/api/slots/prepare').length === 1);
-  post({ cwd: slotCwd(3), sessionId: 'new-3', busy: true, sub: 'working…' }, pane0.frame.contentWindow);
-  post({ cwd: slotCwd(3), sessionId: 'new-3', busy: false, sub: 'ready', title: 'fix the build' }, pane0.frame.contentWindow);
+  // Slot 2's terminal in pane 2, then a turn ends in pane 1 while pane 2 has focus.
+  mux.openIn(1, { kind: 'terminal', project: 'demo', slot: 2, cwd: slotCwd(2), title: 'slot two chat' });
+  check('opening a slot does not refresh it', calls.filter((c) => c.url === '/api/slots/prepare').length === 1);
+  const fromTerm = (data, source, origin = 'https://claude.example.com') => w.dispatchEvent(new w.MessageEvent('message', {
+    data: { source: 'triplec-term', ...data }, origin, source,
+  }));
+  status = { state: 'working', worktree: null, title: 'fix the build' };
+  await mux.pollTerminals();
+  check('a terminal whose Claude is working reads as working', pane0.busy);
+  status = { state: 'idle', worktree: null, title: 'fix the build' };
+  await mux.pollTerminals();
   check('a turn that ends in an unfocused pane lights its ring', pane0.attention && pane0.el.classList.contains('attention'));
   check('…and the slot row in the sidebar', doc.querySelector(`.mux-slot[data-cwd="${slotCwd(3)}"]`)?.classList.contains('is-attention'));
   check('…and the tab title counts it', /^\(1\) /.test(doc.title), doc.title);
-  check('the pane takes the title the chat named itself', pane0.el.querySelector('.mux-pane-title').textContent === 'fix the build');
+  check('the pane takes the title its conversation has', pane0.el.querySelector('.mux-pane-title').textContent === 'fix the build');
 
   // Full screen: the pane fills the window in place, and ‹ Back (or the browser's
   // Back) returns to the grid without either frame reloading.
@@ -376,64 +376,55 @@ console.log('mux page');
   mux.closePane(1);
   check('closing the full-screen pane ends full screen', mux.state.full === null && !doc.body.classList.contains('pane-full'));
   await new Promise((r) => setTimeout(r, 20));
-  mux.openIn(1, { project: 'demo', slot: 2, cwd: slotCwd(2), sessionId: 'old-2', title: 'slot two chat' });
+  mux.openIn(1, { kind: 'terminal', project: 'demo', slot: 2, cwd: slotCwd(2), title: 'slot two chat' });
   mux.focusPane(1, { input: false });
 
-  // The voice button: the editor overlay's sheet, aimed at this pane's slot and chat.
+  // The voice button: the editor overlay's sheet, aimed at this pane's slot.
   check('the mux declares itself to the overlay before it loads', w.cmoHost?.name === 'mux');
   check('mux.html loads the overlay from /chat/, after mux.js',
     /<script src="\/chat\/mux\.js"><\/script>[\s\S]*<script src="\/chat\/mobile-overlay\.js" defer><\/script>/.test(html));
   const opened = [];
   w.cmoHost.open = (target) => { opened.push(target); return Promise.resolve(); };
   pane0.el.querySelector('[data-act="listen"]').click();
-  check('a chat pane\'s voice button opens the sheet on its slot and its conversation',
-    opened.at(-1)?.cwd === slotCwd(3) && opened.at(-1)?.sessionId === 'new-3', JSON.stringify(opened));
-  mux.openIn(1, { kind: 'terminal', project: 'demo', slot: 4, cwd: slotCwd(4) });
-  mux.state.panes[1].el.querySelector('[data-act="listen"]').click();
-  check('a terminal pane\'s asks about its slot, pinning no conversation',
-    opened.at(-1)?.cwd === slotCwd(4) && opened.at(-1)?.sessionId === null, JSON.stringify(opened));
-  mux.openIn(1, { project: 'demo', slot: 2, cwd: slotCwd(2), sessionId: 'old-2', title: 'slot two chat' });
+  check('a terminal pane\'s voice button asks about its slot, pinning no conversation',
+    opened.at(-1)?.cwd === slotCwd(3) && opened.at(-1)?.sessionId === null, JSON.stringify(opened));
 
-  // A message from some other frame or origin is ignored.
-  w.dispatchEvent(new w.MessageEvent('message', {
-    data: { source: 'triplec-chat', type: 'pane-state', busy: true }, origin: 'https://evil.example', source: pane0.frame.contentWindow,
-  }));
-  check('a message from another origin is ignored', !pane0.busy);
-
-  // Clicking into the pane, which the frame reports, is looking at it.
+  // A message from another origin is ignored; one from the chat that used to be in
+  // a pane is not a pane's any more.
+  fromTerm({ type: 'term-bell' }, pane0.frame.contentWindow, 'https://evil.example');
+  check('a message from another origin is ignored', !pane0.attention);
+  fromTerm({ type: 'term-bell' }, pane0.frame.contentWindow);
+  check('a bell from the terminal in an unwatched pane lights it', pane0.attention);
   w.dispatchEvent(new w.MessageEvent('message', {
     data: { source: 'triplec-chat', type: 'pane-focus' }, origin: 'https://claude.example.com', source: pane0.frame.contentWindow,
   }));
+  check('the chat\'s old messages are not listened to', pane0.attention && mux.state.focus === 1);
+
+  // Clicking into the pane, which the frame reports, is looking at it.
+  fromTerm({ type: 'pane-focus' }, pane0.frame.contentWindow);
   check('focusing the pane clears the ring and the count', !pane0.attention && !/^\(\d+\) /.test(doc.title)
     && mux.state.focus === 0);
 
   // Work happens in the slots. The main checkout is for looking at, and for
-  // read-only work with an agent: a terminal starts there, a chat does not.
+  // read-only work with an agent.
   const rootRow = doc.querySelector(`.mux-slot[data-cwd="${projectPath}"]`);
   check('the main checkout row is marked for read-only work, with a + that opens a terminal',
     rootRow?.classList.contains('view-only') && /terminal/i.test(rootRow.querySelector('.mux-add')?.title || '')
       && /read-only work/.test(rootRow.querySelector('.mux-slot-name').textContent), rootRow?.innerHTML);
   const prepares = calls.filter((c) => c.url === '/api/slots/prepare').length;
-  await mux.startIn(1, 'demo', { n: 0, cwd: projectPath, created: true, sessions: [] }, 'chat');
-  check('no chat starts in the main checkout',
-    calls.filter((c) => c.url === '/api/slots/prepare').length === prepares && mux.state.panes[1].cwd === slotCwd(2));
   await mux.startIn(1, 'demo', { n: 0, cwd: projectPath, created: true, sessions: [] }, 'terminal');
   const mainPane = mux.state.panes[1];
-  check('a terminal does, with nothing to prepare',
+  check('a terminal starts there, with nothing to prepare',
     calls.filter((c) => c.url === '/api/slots/prepare').length === prepares
       && mainPane.kind === 'terminal' && mainPane.cwd === projectPath && mainPane.slot === 0, JSON.stringify({ kind: mainPane.kind, cwd: mainPane.cwd }));
   check('and its pane says the main checkout is for reading, not building',
     /for reading and questions/.test(mainPane.el.querySelector('.mux-pane-note').textContent)
       && !mainPane.el.querySelector('.mux-pane-note').classList.contains('hidden'));
   check('its frame is the project\'s own terminal session', /[?&]slot=0(&|$)/.test(mainPane.frame?.src || ''), mainPane.frame?.src);
-  check('a terminal pane carries no deprecation line', mainPane.el.querySelector('.mux-pane-deprecated').classList.contains('hidden'));
-  const chatWarn = pane0.el.querySelector('.mux-pane-deprecated');
-  check('a chat pane says chats are deprecated, with the way to a terminal',
-    !chatWarn.classList.contains('hidden') && /deprecated/.test(chatWarn.textContent)
-      && Boolean(chatWarn.querySelector('[data-act="to-terminal"]')), chatWarn.outerHTML);
-  check('and no chat is offered for new panes', !doc.querySelector('.mux-kinds [data-kind="chat"]')
-    && Boolean(doc.querySelector('.mux-kinds [data-agent="codex"]')) && pane0.el.querySelector('[data-act="new"]').hidden);
-  mux.openIn(1, { project: 'demo', slot: 2, cwd: slotCwd(2), sessionId: 'old-2', title: 'slot two chat' });
+  check('no chat is offered anywhere: not for new panes, not in a pane\'s header',
+    !doc.querySelector('.mux-kinds [data-kind="chat"]') && Boolean(doc.querySelector('.mux-kinds [data-agent="codex"]'))
+      && !pane0.el.querySelector('[data-act="new"]') && !pane0.el.querySelector('.mux-pane-deprecated'));
+  mux.openIn(1, { kind: 'terminal', project: 'demo', slot: 2, cwd: slotCwd(2), title: 'slot two chat' });
   check('the terminal is what a + opens, unless chosen otherwise', mux.state.newKind === 'terminal');
 
   // A slot reset after its last conversation is not called by that conversation.
@@ -443,7 +434,7 @@ console.log('mux page');
   check("a reset slot's row forgets the conversation that ended",
     doc.querySelector(`.mux-slot[data-cwd="${slotCwd(2)}"] .mux-slot-title`)?.textContent === 'Nothing yet');
   mux.state.slots.get('demo').slots[1].resetAt = null;
-  mux.openIn(1, { project: 'demo', slot: 2, cwd: slotCwd(2), sessionId: 'old-2', title: 'slot two chat' });
+  mux.openIn(1, { kind: 'terminal', project: 'demo', slot: 2, cwd: slotCwd(2), title: 'slot two chat' });
 
   // Closing and shrinking stop nothing.
   const before = calls.length;
@@ -452,14 +443,14 @@ console.log('mux page');
   check('closing a pane and shrinking the layout call nothing on the server',
     calls.slice(before).every((c) => c.method === 'GET'), JSON.stringify(calls.slice(before)));
   const kept = JSON.parse(w.localStorage.getItem('triplec-mux'));
-  check('a pane off screen keeps its place in the layout', kept.layout === 1 && kept.panes[0].sessionId === 'new-3');
+  check('a pane off screen keeps its place in the layout', kept.layout === 1 && kept.panes[0].kind === 'terminal' && kept.panes[0].slot === 3);
   check('one pane on screen in the one-pane layout', doc.querySelectorAll('.mux-pane').length === 1);
   w.close();
 }
 
 console.log('mux: managing projects');
 {
-  // Adding, inspecting and removing projects moved here from the deprecated chat.
+  // Adding, inspecting and removing projects moved here from the chat (removed 2026-12-17).
   const html = readFileSync(join(here, 'public', 'mux.html'), 'utf8');
   const js = readFileSync(join(here, 'public', 'mux.js'), 'utf8');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://claude.example.com/chat/mux' });
@@ -500,7 +491,6 @@ console.log('mux: managing projects');
     }
     if (u.startsWith('/api/slots/prepare')) return reply({ ok: true, cwd: '/x', base: 'main', fetched: true, refreshed: true });
     if (u.startsWith('/api/slots')) return reply({ name: 'x', path: '/x', enabled: false, slots: [] });
-    if (u.startsWith('/api/live')) return reply({ sessions: [] });
     return reply({});
   };
   w.Notification = undefined;
@@ -614,7 +604,6 @@ console.log('mux: an install without retire');
     }
     if (u.startsWith('/api/projects')) return reply({ projects: [project] });
     if (u.startsWith('/api/slots')) return reply({ name: 'x', path: '/x', enabled: false, slots: [] });
-    if (u.startsWith('/api/live')) return reply({ sessions: [] });
     return reply({});
   };
   w.Notification = undefined;
@@ -834,7 +823,7 @@ console.log('mux: two windows, 1-3 on one screen and 4-6 on the other');
   const js = readFileSync(join(here, 'public', 'mux.js'), 'utf8');
   const dir = '/workspace/projects/demo';
   const cwd = (n) => `${dir}/.claude/worktrees/slot-${n}`;
-  const term = (n) => ({ kind: 'terminal', project: 'demo', slot: n, cwd: cwd(n), sessionId: null, title: '' });
+  const term = (n) => ({ kind: 'terminal', project: 'demo', slot: n, cwd: cwd(n), title: '' });
   const boot = (session) => {
     const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://claude.example.com/chat/mux' });
     const w = dom.window;
@@ -872,7 +861,7 @@ console.log('mux: two windows, 1-3 on one screen and 4-6 on the other');
 
   // The other window, showing 1-3, closes pane 2 and saves: 4-6 are not its to write.
   const stored = JSON.parse(w.localStorage.getItem('triplec-mux'));
-  stored.panes[1] = { kind: 'chat', project: null, slot: null, cwd: null, sessionId: null, title: '' };
+  stored.panes[1] = { kind: 'terminal', project: null, slot: null, cwd: null, title: '' };
   w.localStorage.setItem('triplec-mux', JSON.stringify(stored));
   mux.closePane(4);
   const after = JSON.parse(w.localStorage.getItem('triplec-mux'));
@@ -927,88 +916,6 @@ console.log('mux: two windows, 1-3 on one screen and 4-6 on the other');
   check('and is named as its project and itself', one.mux.projectTitle('demo--feature-a') === 'demo · Feature A'
     && one.mux.projectTitle('demo') === 'demo');
   one.w.close();
-}
-
-console.log('chat, embedded');
-{
-  const html = readFileSync(join(here, 'public', 'index.html'), 'utf8');
-  const js = readFileSync(join(here, 'public', 'app.js'), 'utf8');
-  const cwd = '/workspace/projects/demo/.claude/worktrees/slot-3';
-  const q = new URLSearchParams({ embed: '1', cwd, project: 'demo', session: 'abc' });
-  const dom = new JSDOM(html, { runScripts: 'outside-only', url: `https://claude.example.com/chat/?${q}` });
-  const w = dom.window;
-  const calls = [];
-  w.fetch = (url) => {
-    calls.push(String(url));
-    return Promise.resolve({ ok: true, json: () => Promise.resolve({ sessions: [], projects: [], models: [] }) });
-  };
-  const sent = [];
-  w.WebSocket = function () {
-    this.addEventListener = () => {};
-    this.send = (m) => sent.push(JSON.parse(m));
-    this.close = () => {};
-    this.readyState = 0;
-  };
-  w.WebSocket.CONNECTING = 0;
-  w.WebSocket.OPEN = 1;
-  w.matchMedia = () => ({ matches: false, addEventListener() {} });
-  const posted = [];
-  const parent = { postMessage: (m) => posted.push(m) };
-  Object.defineProperty(w, 'parent', { get: () => parent });
-  w.localStorage.setItem('claude-chat-panes', JSON.stringify({ panes: [{ cwd: '/workspace/projects/other', project: 'other' }], activeKey: '/workspace/projects/other' }));
-  const errors = [];
-  w.addEventListener('error', (e) => errors.push(e.message));
-  w.eval(js);
-  await new Promise((r) => setTimeout(r, 100));
-  const hooks = w.__panesForTest;
-
-  check('the embedded chat boots without an error', errors.length === 0, errors.join('; '));
-  check('it is marked embedded, which hides the navigation', w.document.documentElement.classList.contains('embed'));
-  check('it opens exactly the conversation it was given', hooks.panes.size === 1
-    && [...hooks.panes.values()][0].sessionId === 'abc' && [...hooks.panes.values()][0].sessionCwd === cwd);
-  check("it leaves this device's own tabs alone",
-    JSON.parse(w.localStorage.getItem('claude-chat-panes')).panes[0].cwd === '/workspace/projects/other');
-  check('it loads no list and polls nothing', !calls.some((u) => u.includes('/api/projects') || u.includes('/api/live')), calls.join(','));
-  check('it tells the mux what its conversation is doing',
-    posted.some((m) => m.source === 'triplec-chat' && m.type === 'pane-state' && m.sessionId === 'abc' && m.cwd === cwd));
-  const pane = [...hooks.panes.values()][0];
-  w.__handleEventForTest({ type: 'attached', conversationId: 'c1', sessionId: 'abc', busy: true }, pane);
-  w.__handleEventForTest({ type: 'turn_complete' }, pane);
-  const states = posted.filter((m) => m.type === 'pane-state').map((m) => m.busy);
-  check('a turn starting and ending both reach the mux', states.includes(true) && states.at(-1) === false);
-  w.document.querySelector('#input').dispatchEvent(new w.Event('pointerdown', { bubbles: true }));
-  check('a click inside the frame is reported to the mux', posted.some((m) => m.type === 'pane-focus'));
-  w.close();
-}
-
-console.log('chat, deep link');
-{
-  const html = readFileSync(join(here, 'public', 'index.html'), 'utf8');
-  const js = readFileSync(join(here, 'public', 'app.js'), 'utf8');
-  const q = new URLSearchParams({
-    cwd: '/workspace/projects/demo', sessionCwd: '/workspace/projects/demo/.claude/worktrees/slot-3', session: 'abc', project: 'demo',
-  });
-  const dom = new JSDOM(html, { runScripts: 'outside-only', url: `https://claude.example.com/chat/?${q}` });
-  const w = dom.window;
-  w.fetch = () => Promise.resolve({ ok: true, json: () => Promise.resolve({ sessions: [], projects: [], models: [] }) });
-  w.WebSocket = function () {
-    this.addEventListener = () => {};
-    this.send = () => {};
-    this.close = () => {};
-    this.readyState = 0;
-  };
-  w.WebSocket.CONNECTING = 0;
-  w.WebSocket.OPEN = 1;
-  w.matchMedia = () => ({ matches: false, addEventListener() {} });
-  w.eval(js);
-  await new Promise((r) => setTimeout(r, 50));
-  const pane = w.__panesForTest.activePane();
-  check('a link from the mux opens that chat in its project\'s tab, in its slot',
-    pane?.cwd === '/workspace/projects/demo' && pane.sessionId === 'abc'
-      && pane.sessionCwd === '/workspace/projects/demo/.claude/worktrees/slot-3');
-  check('…and drops its query for ?chat=1, so a refresh is an ordinary launch of the chat rather than the mux a bare /chat/ now opens', w.location.search === '?chat=1', w.location.search);
-  check('…and is saved as one of the device\'s tabs', JSON.parse(w.localStorage.getItem('claude-chat-panes') || '{}').panes?.[0]?.sessionId === 'abc');
-  w.close();
 }
 
 console.log('the deployment decides how much of the Mux there is');

@@ -8,12 +8,13 @@
  *
  * Every check is named after the requirement it is evidence for, so a failure
  * says which promise the change broke: A2 (no literal user or paths), A4 (the
- * login shell's PATH), A5 / E5 (features off means no route), B1 / B2 (login mode
- * sets no provider and no model), B3 (no AWS), C1 (loopback only), C2 (Secure
- * cookies through a TLS proxy, served at the root), C3 (application ping), C4
- * (the identity header and whose socket it came from), C5 (the audit trail), D1
- * (permission relay), E1 (the registry), E2 (a slot's set-up command), E3 (no
- * history-depth flags), E4 (a slot removed under us), F2 (the session cap).
+ * login shell's PATH), A5 / E5 (features off means no route), B1 (login mode sets
+ * no provider), B3 (no AWS), C1 (loopback only), C2 (Secure cookies through a TLS
+ * proxy, served at the root), C4 (the identity header and whose socket it came
+ * from), C5 (the audit trail), E1 (the registry), E2 (a slot's set-up command), E3
+ * (no history-depth flags), E4 (a slot removed under us). C3, D1 and F2 — the chat
+ * socket's ping, its permission relay and its session cap — went with the chat on
+ * 2026-12-17.
  *
  * Run: node host-test.js
  */
@@ -239,46 +240,7 @@ async function login(base, headers = {}) {
   return { res, cookie: (res.headers.get('set-cookie') || '').split(';')[0], raw: res.headers.get('set-cookie') || '' };
 }
 
-/** A chat socket that collects every message it is sent. */
-function chat(base, cookie) {
-  const ws = new WebSocket(`${base.replace('http', 'ws')}/ws`, { headers: { Cookie: cookie } });
-  const messages = [];
-  const waiters = [];
-  ws.on('message', (raw) => {
-    const msg = JSON.parse(raw.toString());
-    messages.push(msg);
-    for (const w of [...waiters]) {
-      if (w.test(msg)) {
-        waiters.splice(waiters.indexOf(w), 1);
-        w.resolve(msg);
-      }
-    }
-  });
-  const next = (test, ms = 5000) => {
-    const found = messages.find(test);
-    if (found) return Promise.resolve(found);
-    return new Promise((resolve) => {
-      const w = { test, resolve };
-      waiters.push(w);
-      setTimeout(() => {
-        const i = waiters.indexOf(w);
-        if (i >= 0) waiters.splice(i, 1);
-        resolve(null);
-      }, ms);
-    });
-  };
-  return { ws, messages, next, opened: once(ws, 'open'), send: (m) => ws.send(JSON.stringify(m)) };
-}
 
-// A record still being written is skipped, not a crash: the fake CLI writes its own
-// record when it starts, which on a loaded machine can be well after `attached`.
-const claudeRuns = async () => {
-  const runs = [];
-  for (const f of await readdir(log)) {
-    try { runs.push(JSON.parse(await readFile(join(log, f), 'utf8'))); } catch { /* half-written */ }
-  }
-  return runs;
-};
 // Poll for something the service or the fake CLI does asynchronously, rather than
 // sleeping a fixed time that a busy machine overruns. Returns the last value seen.
 const eventually = async (get, ms = 15000) => {
@@ -288,9 +250,6 @@ const eventually = async (get, ms = 15000) => {
     if (v || Date.now() > end) return v;
     await new Promise((r) => setTimeout(r, 50));
   }
-};
-const clearRuns = async () => {
-  for (const f of await readdir(log)) await rm(join(log, f));
 };
 
 const auditLines = (stdout) => stdout.split('\n').filter((l) => l.startsWith('{"audit":"triplec"')).map((l) => JSON.parse(l));
@@ -423,17 +382,17 @@ try {
     const { cookie } = plain;
     const auth = { Cookie: cookie };
 
-    // The chat app is deprecated: a bare /chat/, which an app installed before the
-    // mux was the default still launches, opens the mux. A query keeps the chat.
+    // The chat app was removed on 2026-12-17: a bare /chat/, which an app installed
+    // before the mux was the default still launches, opens the mux, and so does every
+    // address the chat used to answer.
     const bare = await fetch(`${base}/chat/`, { headers: auth, redirect: 'manual' });
-    check('C2: a bare /chat/ opens the mux, the chat being deprecated',
+    check('C2: a bare /chat/ opens the mux',
       bare.status === 302 && bare.headers.get('location') === '/chat/mux', `${bare.status} ${bare.headers.get('location')}`);
-    const shell = await fetch(`${base}/chat/?chat=1`, { headers: auth });
-    check('C2: the chat is still served under /chat/ when asked for', shell.status === 200 && /<html/i.test(await shell.text()));
-    const linked = await fetch(`${base}/chat/?cwd=%2Fx&session=abc`, { headers: auth, redirect: 'manual' });
-    check('C2: and a link to a conversation still opens it', linked.status === 200, String(linked.status));
-    const pane = await fetch(`${base}/chat/?embed=1&cwd=%2Fx`, { headers: auth, redirect: 'manual' });
-    check('C2: and so does a mux pane', pane.status === 200, String(pane.status));
+    for (const old of ['/chat/?chat=1', '/chat/?cwd=%2Fx&session=abc', '/chat/?embed=1&cwd=%2Fx', '/chat/index.html', '/chat']) {
+      const res = await fetch(`${base}${old}`, { headers: { ...auth, Accept: 'text/html' }, redirect: 'manual' });
+      check(`C2: ${old}, once the chat's, opens the mux`,
+        res.status === 302 && (res.headers.get('location') || '').startsWith('/chat/mux'), `${res.status} ${res.headers.get('location')}`);
+    }
 
     const feat = await (await fetch(`${base}/chat/api/features`, { headers: auth })).json();
     check('A5: the client is told which features exist', feat.features && feat.features.mux && !feat.features.editor && !feat.features.retire && feat.host === true);
@@ -497,9 +456,6 @@ try {
       await writeFile(registryFile, registryBefore);
       await rm(configFile, { force: true });
     }
-    check('B2: with no defaultModel in login mode, there is no default model', projects.defaultModel === '');
-    const models = await (await fetch(`${base}/api/models`, { headers: auth })).json();
-    check('B2: the picker offers the CLI default first, not a Bedrock id', models.default === '' && models.models[0].id === '' && !models.models.some((m) => m.id.startsWith('us.anthropic.')));
 
     const slots = await (await fetch(`${base}/api/slots?project=webapp`, { headers: auth })).json();
     check('E2: a registered project has its configured number of slots', slots.enabled && slots.count === 3 && slots.slots.length === 3, JSON.stringify(slots).slice(0, 200));
@@ -514,64 +470,12 @@ try {
     const beyond = await fetch(`${base}/api/slots/prepare`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ project: 'webapp', slot: 4 }) });
     check('E2: a slot beyond the configured count is refused', beyond.status === 500 && /1 to 3/.test((await beyond.json()).error || ''));
 
-    // --- B1, B2, D1, C3, C5: a conversation ------------------------------------
-    await clearRuns();
-    const c = chat(base, cookie);
-    await c.opened;
-    c.send({ type: 'start', cwd: slot1 });
-    const attached = await c.next((m) => m.type === 'attached');
-    check('D1: a chat in host mode starts in the configured prompting mode', attached && attached.permissionMode === 'manual', JSON.stringify(attached));
-    const run = await eventually(async () => (await claudeRuns()).find((x) => x.args.includes(attached?.sessionId)));
-    check('B1: login mode sets no provider variable', run && run.bedrock === null && run.vertex === null && run.apiKey === null, JSON.stringify(run));
-    check('B2: and passes no --model, and no ANTHROPIC_MODEL', run && !run.args.includes('--model') && run.model === null, run?.args.join(' '));
-    check('A3: the CLI runs with the developer\'s own HOME', run && run.home === home, run?.home);
-    check('D1: the CLI is asked to route approvals over stdio', run && run.args.join(' ').includes('--permission-prompt-tool stdio'));
-    check('B3: the service\'s own secrets are not in the CLI\'s environment', run && run.authPassword === null && run.sessionSecret === null);
-
-    c.send({ type: 'message', text: 'hello' });
-    check('B1: a chat message gets a reply with nothing but the login', Boolean(await c.next((m) => m.type === 'assistant_text' && m.text === 'echo: hello')));
-
-    const ping = await c.next((m) => m.type === 'ping', 2000);
-    check('C3: the server sends an application-level ping the page can see', Boolean(ping));
-
-    c.send({ type: 'message', text: 'please NEEDS_APPROVAL' });
-    const ask = await c.next((m) => m.type === 'permission_request');
-    check('D1: a tool that needs approval is relayed to the chat', ask && ask.toolName === 'Bash' && ask.input.command === 'touch approved.txt', JSON.stringify(ask));
-
-    // A second device joining while the question is open is asked it too.
-    const other = chat(base, cookie);
-    await other.opened;
-    other.send({ type: 'reattach', conversationId: attached.conversationId });
-    const asked = await other.next((m) => m.type === 'permission_request');
-    check('D1: a device that joins while it waits is shown the same request', asked && asked.requestId === ask.requestId);
-
-    c.send({ type: 'permission', requestId: ask.requestId, decision: 'allow' });
-    check('D1: approve runs it', Boolean(await c.next((m) => m.type === 'assistant_text' && m.text === 'ALLOWED touch approved.txt')));
-    check('D1: and every device is told it was answered', Boolean(await other.next((m) => m.type === 'permission_resolved' && m.decision === 'allow')));
-    other.send({ type: 'permission', requestId: ask.requestId, decision: 'deny' });
-    check('D1: a second answer to the same request finds nothing to answer', Boolean(await other.next((m) => m.type === 'permission_resolved' && m.decision === 'stale')));
-
-    c.send({ type: 'message', text: 'again NEEDS_APPROVAL' });
-    const ask2 = await c.next((m) => m.type === 'permission_request' && m.requestId !== ask.requestId);
-    c.send({ type: 'permission', requestId: ask2?.requestId, decision: 'deny' });
-    check('D1: deny blocks it, and the model is told why', Boolean(await c.next((m) => m.type === 'assistant_text' && m.text.startsWith('DENIED: The user denied'))));
-
-    const before = c.messages.filter((m) => m.type === 'permission_request').length;
-    c.send({ type: 'message', text: 'ASK_QUESTION please' });
-    const refused = await c.next((m) => m.type === 'assistant_text' && /cannot show multiple-choice/.test(m.text));
-    check('D1: a multiple-choice question is answered "ask in plain text", not shown as approve/deny',
-      Boolean(refused) && c.messages.filter((m) => m.type === 'permission_request').length === before);
-
-    await eventually(() => auditLines(server.stdout()).filter((e) => e.event === 'permission_decision').length >= 2);
+    // --- C5: the audit trail ----------------------------------------------------
+    await eventually(() => auditLines(server.stdout()).some((e) => e.event === 'signin'));
     const events = auditLines(server.stdout());
-    const kinds = new Set(events.map((e) => e.event));
-    check('C5: sign-ins are audited, failures included', kinds.has('signin'));
-    check('C5: session start is audited with the permission mode used', events.some((e) => e.event === 'session_start' && e.permissionMode === 'manual' && e.project === 'webapp'));
-    check('D1: the audit log records each decision', events.filter((e) => e.event === 'permission_decision').map((e) => e.decision).join(',') === 'allow,deny');
+    check('C5: sign-ins are audited, failures included', events.some((e) => e.event === 'signin'));
     check('C5: no audit line, nor anything else printed, carries the password or the cookie key',
       !server.stdout().includes(PASSWORD) && !server.stdout().includes(SECRET) && !server.stderr().includes(SECRET));
-    c.ws.close();
-    other.ws.close();
 
     // --- E4: a slot removed by the machine's reaper ------------------------------
     // A transcript, as the CLI would have left one for a conversation in slot 3.
@@ -587,15 +491,9 @@ try {
     const after = await (await fetch(`${base}/api/projects`, { headers: auth })).json();
     const listed = after.projects[0].sessions.find((s) => s.sessionId === 'e4e4e4e4-0000-4000-8000-000000000003');
     check('E4: a removed slot\'s past conversation is still listed', listed && listed.cwd === slot3 && listed.worktree === 'slot-3', JSON.stringify(after.projects[0].sessions));
-    const r = chat(base, cookie);
-    await r.opened;
-    r.send({ type: 'start', cwd: slot3, resumeSessionId: 'e4e4e4e4-0000-4000-8000-000000000003' });
-    const history = await r.next((m) => m.type === 'history');
-    check('E4: opening it shows its history', history && history.messages.some((m) => m.text === 'work done in slot three'));
-    check('E4: and recreates the slot', Boolean(await r.next((m) => m.type === 'attached')) && Boolean(await stat(join(slot3, '.git')).catch(() => null)));
-    await new Promise((res) => setTimeout(res, 300));
-    check('E4: and resumes the conversation in it', (await claudeRuns()).some((x) => x.args.includes('--resume') && x.cwd === slot3));
-    r.ws.close();
+    // What the mux does to open it: prepare the slot, which recreates it.
+    const reopened = await (await fetch(`${base}/api/slots/prepare`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ project: 'webapp', slot: 3 }) })).json();
+    check('E4: opening the slot again recreates it', reopened.ok && Boolean(await stat(join(slot3, '.git')).catch(() => null)), JSON.stringify(reopened).slice(0, 200));
 
     // --- E3: a shallow clone ---------------------------------------------------
     const shallow = join(root, 'repos', 'shallow');
@@ -610,59 +508,17 @@ try {
   }
   await stopServer(server);
 
-  // --- C2: without the mux, the default view is the chat list -------------------
+  // --- C2: without the mux, the default view is the box page --------------------
   console.log('C2: an install without the mux');
   {
     const plain = await startServer({ TRIPLEC_FEATURES: 'admin,push' });
     const root = await fetch(`${plain.base}/`, { redirect: 'manual' });
-    check('C2: with the mux off, the bare root sends you to the chat list', root.status === 302 && root.headers.get('location') === '/chat/', root.headers.get('location'));
+    check('C2: with the mux off, the bare root sends you to the box page', root.status === 302 && root.headers.get('location') === '/chat/admin', root.headers.get('location'));
     const { cookie: plainCookie } = await login(plain.base);
     const list = await fetch(`${plain.base}/chat/`, { headers: { Cookie: plainCookie }, redirect: 'manual' });
-    check('C2: and /chat/ is the chat itself, with no mux to send it to', list.status === 200, String(list.status));
+    check('C2: and so does /chat/, with no mux to send it to', list.status === 302 && list.headers.get('location') === '/chat/admin', `${list.status} ${list.headers.get('location')}`);
     // The manifest's start_url falls back the same way: chatManifest, in manifest-test.
     await stopServer(plain);
-  }
-
-  // --- F2: the session cap ------------------------------------------------------
-  console.log('F2: the session cap');
-  {
-    const capped = await startServer({ MAX_LIVE_SESSIONS: '1' });
-    const { cookie } = await login(capped.base);
-    const a = chat(capped.base, cookie);
-    await a.opened;
-    a.send({ type: 'start', cwd: repo });
-    await a.next((m) => m.type === 'attached');
-    const b = chat(capped.base, cookie);
-    await b.opened;
-    b.send({ type: 'start', cwd: repo });
-    const refusal = await b.next((m) => m.type === 'error');
-    check('F2: a chat past maxLiveSessions is refused with a clear message', refusal && refusal.limit && /maxLiveSessions 1/.test(refusal.message), JSON.stringify(refusal));
-    const joined = chat(capped.base, cookie);
-    await joined.opened;
-    const first = a.messages.find((m) => m.type === 'attached');
-    joined.send({ type: 'start', cwd: repo, resumeSessionId: first.sessionId });
-    check('F2: joining a chat that is already running is not a new one', Boolean(await joined.next((m) => m.type === 'attached' && m.conversationId === first.conversationId)));
-    for (const s of [a, b, joined]) s.ws.close();
-    await stopServer(capped);
-  }
-
-  // --- B2: a configured default model -------------------------------------------
-  console.log('B2: a configured default');
-  {
-    await clearRuns();
-    const named = await startServer({ ANTHROPIC_MODEL: 'claude-sonnet-5' });
-    const { cookie } = await login(named.base);
-    const c = chat(named.base, cookie);
-    await c.opened;
-    c.send({ type: 'start', cwd: repo });
-    const named0 = await c.next((m) => m.type === 'attached');
-    // By session id: a CLI from the previous server may still be booting, and writes
-    // its record late.
-    const run = await eventually(async () => (await claudeRuns()).find((x) => x.args.includes(named0?.sessionId)));
-    const runs = await claudeRuns();
-    check('B2: setting defaultModel overrides the CLI default', run && run.args.join(' ').includes('--model claude-sonnet-5') && run.model === 'claude-sonnet-5', JSON.stringify(runs.map((x) => [x.cwd, x.args.join(' ')])));
-    c.ws.close();
-    await stopServer(named);
   }
 
   // --- C4: the identity header ---------------------------------------------------
@@ -692,11 +548,11 @@ try {
     const stranger = await fetch(`${served.base}/api/projects`, { headers: { 'Tailscale-User-Login': 'someone-else@example.com' } });
     check('C4: any other tailnet user is rejected', stranger.status === 401);
     const ws = await new Promise((resolve) => {
-      const sock = new WebSocket(`${served.base.replace('http', 'ws')}/ws`, { headers: { 'Tailscale-User-Login': owner } });
+      const sock = new WebSocket(`${served.base.replace('http', 'ws')}/ws/term?project=no-such-project&slot=1`, { headers: { 'Tailscale-User-Login': owner } });
       sock.on('open', () => { sock.close(); resolve('opened'); });
       sock.on('error', (e) => resolve(e.message));
     });
-    check('C4: the owner\'s chat socket opens through the trusted proxy', ws === 'opened', ws);
+    check('C4: the owner\'s terminal socket opens through the trusted proxy', ws === 'opened', ws);
     await stopServer(served);
 
     // A non-loopback peer, and the socket-table parsing, without a network.

@@ -376,12 +376,14 @@ export async function claudeCwds({ proc = '/proc' } = {}) {
 /**
  * Every slot of a project, with what is in it and who is working there.
  *
- * `live` is this service's own conversations (`liveSummary`); `others` is the
- * output of `claudeCwds` with this service's pids already removed. A slot is
- * `busy` when one of ours is mid-turn there, and `held` when anyone at all has a
- * process in it — the editor, a terminal, or us.
+ * `others` is the output of `claudeCwds`: every agent process on the box, since this
+ * service runs none of its own (the chat that did was removed on 2026-12-17). A slot
+ * is `held` when anyone has a process in it — a terminal, the editor. `sessions` and
+ * `busy` are what this service's own conversations used to fill; they stay in the
+ * shape, always empty and false, so a cached client reads them without breaking.
+ * Whether a terminal's Claude is working is the pane's to say (claude-status).
  */
-export async function listSlots(projectPath, { live = [], others = [] } = {}) {
+export async function listSlots(projectPath, { others = [] } = {}) {
   if (!(await canHaveSlots(projectPath))) return { enabled: false, slots: [] };
   const slots = [];
   const { count } = slotConfigFor(projectPath);
@@ -389,7 +391,6 @@ export async function listSlots(projectPath, { live = [], others = [] } = {}) {
     const path = slotPath(projectPath, n);
     const inside = (cwd) => cwd === path || String(cwd).startsWith(`${path}/`);
     const created = await exists(join(path, '.git'));
-    const mine = live.filter((s) => inside(s.cwd));
     const theirs = others.filter((p) => inside(p.cwd));
     slots.push({
       n,
@@ -397,9 +398,9 @@ export async function listSlots(projectPath, { live = [], others = [] } = {}) {
       cwd: path,
       created,
       ...(created ? await listedSlotState(path) : { branch: null, dirty: 0, unpushed: 0 }),
-      sessions: mine.map((s) => ({ sessionId: s.sessionId, busy: Boolean(s.busy) })),
-      busy: mine.some((s) => s.busy),
-      held: mine.length > 0 || theirs.length > 0,
+      sessions: [],
+      busy: false,
+      held: theirs.length > 0,
       elsewhere: theirs.length,
       postCreate: created ? await postCreateStatus(projectPath, n) : null,
       // When the slot was last reset — its Claude exited — so a conversation from

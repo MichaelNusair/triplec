@@ -457,15 +457,15 @@ async function tap(data, { windows = [], opens = null } = {}) {
 {
   const log = await tap({ project: null, sessionId: null });
   ok(
-    `a notification with no URL opened ${JSON.stringify(log.opened)} — the chat app is the ` +
+    `a notification with no URL opened ${JSON.stringify(log.opened)} — the mux is the ` +
       'one address that is always right',
-    log.opened.length === 1 && log.opened[0] === '/chat/',
+    log.opened.length === 1 && log.opened[0] === '/chat/mux',
   );
 }
 {
-  const log = await tap({ sessionId: 'S1', url: '/chat/' }, { windows: [`${ORIGIN}/chat/`] });
-  ok('the chat app was already open and the tap opened a second one', log.opened.length === 0);
-  ok('the open chat app was not focused by a tap that belongs to it', log.focused.length === 1);
+  const log = await tap({ sessionId: 'S1', url: '/chat/mux' }, { windows: [`${ORIGIN}/chat/mux`] });
+  ok('the mux was already open and the tap opened a second one', log.opened.length === 0);
+  ok('the open mux was not focused by a tap that belongs to it', log.focused.length === 1);
 }
 
 // ------------------------------------------------------------ somebody else's URL
@@ -480,8 +480,8 @@ for (const hostile of ['//elsewhere.example/', 'https://elsewhere.example/', 'ja
   const log = await tap({ project: 'demo', sessionId: 'S1', url: hostile });
   ok(
     `a payload asking for ${JSON.stringify(hostile)} opened ${JSON.stringify(log.opened)} — ` +
-      'anything that is not a path on this origin has to fall back to the chat app',
-    log.opened.length === 1 && log.opened[0] === '/chat/',
+      'anything that is not a path on this origin has to fall back to the mux',
+    log.opened.length === 1 && log.opened[0] === '/chat/mux',
   );
 }
 

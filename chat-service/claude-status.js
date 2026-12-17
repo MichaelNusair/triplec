@@ -30,8 +30,7 @@
  *
  * Deliberately free of chat-service internals beyond the transcript path helper.
  * The chat service is the only authenticated HTTP surface on the box, so the route
- * lives there, but the surface is meant to be retired — and when it is, this file
- * should move without being rewritten.
+ * lives there; this file should be able to move without being rewritten.
  */
 import net from 'net';
 import { open, readdir, readFile, realpath, stat } from 'fs/promises';
@@ -515,37 +514,6 @@ function offBrokerSession(sessionId, pid, printing = false) {
 }
 
 /**
- * Who is running a conversation, when it is not this service: a pid, or null.
- *
- * Asked before resuming one. A conversation has one process, and this service
- * cannot join another's — so where the answer is a pid, the caller resumes a fork
- * instead of becoming the second writer on one transcript. See `create` in
- * session-manager.js, and `ownerOutside` in claude-broker/broker.js, which asks
- * the same question from the other side.
- *
- * `ignorePids` is how a caller says which processes are its own. It has to pass
- * them: this service now names every conversation it starts with `--session-id`,
- * so its own processes answer this sweep as readily as anyone else's, and a chat
- * that forked itself would be a new bug wearing the old one's clothes.
- *
- * Both halves of "is it still running" come from `/proc` rather than a lock file,
- * for the reason the broker gives: a pid cannot go stale, and this sits in the
- * path of opening a chat.
- *
- * The pid may be a brokered page's wrapper rather than the `claude` it is
- * brokered to — see `resumingSessions`, which is deliberately loose about which
- * of the two it reports. For this question they are the same answer: that
- * conversation belongs to the panel, and this service cannot have it.
- */
-export async function sessionOwner(sessionId, { ignorePids = [] } = {}) {
-  if (!sessionId) return null;
-  const mine = new Set(ignorePids);
-  const found = (await resumingSessions()).get(sessionId);
-  if (!found || mine.has(found.pid)) return null;
-  return found.pid;
-}
-
-/**
  * Read the last `bytes` of a file.
  *
  * The first line of the result is almost always a fragment, and that is fine:
@@ -598,10 +566,8 @@ async function readHead(file, bytes) {
  * that nothing will happen until they go and answer it. So an unanswered ask at the
  * end of a transcript is its own state, `'question'`, decided in `lastExchange`.
  *
- * Only the panel can ask. The chat app runs `claude --print`, which is not offered
- * this tool at all (checked against the flags in session-manager.js), so a question
- * belongs to a conversation in the editor or under tmux — exactly the sessions nobody
- * is necessarily watching.
+ * A question belongs to a conversation in the editor or under tmux — exactly the
+ * sessions nobody is necessarily watching.
  *
  * What is carried out of the transcript is deliberately not the whole question. An
  * option's `description` and `preview` run to paragraphs each, and this answer is
@@ -966,8 +932,7 @@ export async function lastExchange(file, windows = TAIL_WINDOWS) {
  * send again — the brief, the standing instructions, the paragraph you spent five
  * minutes writing — and it is the one message a long conversation puts furthest out
  * of reach. Compaction is what makes it feel gone: from the CLI's side the history
- * has been summarised away, and the chat app only renders the last 400 messages of
- * a transcript. What is easy to miss is that nothing actually deleted it. Compaction
+ * has been summarised away. What is easy to miss is that nothing actually deleted it. Compaction
  * *appends* to the same transcript — 8 compact summaries in one file on this box —
  * so the opening prompt is still sitting a kilobyte from the start of the file, in
  * full, for every conversation that already exists.
@@ -1037,7 +1002,7 @@ export async function firstPrompt(file, windows = HEAD_WINDOWS) {
  *
  * A turn writes several messages — "Found it", "Now the tests", the answer — so this
  * is a few turns of history rather than a few messages of it. It is a way to hear
- * again what was said a minute ago, not a transcript reader: the chat app is that.
+ * again what was said a minute ago, not a transcript reader.
  */
 const RECENT_LIMIT = 60;
 const RECENT_WINDOWS = [1024 * 1024, 4 * 1024 * 1024];

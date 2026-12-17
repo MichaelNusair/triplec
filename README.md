@@ -77,7 +77,7 @@ your-domain.com
   ├── nginx :8080
   │     ├── /           → redirects to /chat/mux
   │     ├── /chat/      → chat service (:9997): the Mux, terminal, browser and box
-  │     │                 pages, and the deprecated chat
+  │     │                 pages
   │     ├── /editor/    → code-server (:9999)
   │     └── /p/<name>/  → code-server, one installable app per project
   │
@@ -119,9 +119,9 @@ Claude is reimplemented: what you run on a laptop is what runs here.
 
 The project did not start there. It began as VS Code in the browser with the
 official extension, which works at a desk and is painful on a phone. It then grew
-a purpose-built chat over `claude --input-format stream-json`. Both are still
-served. The editor is the place for files and diffs, and the chat is deprecated in
-favour of the Mux, because a real terminal turned out to work better than either
+a purpose-built chat over `claude --input-format stream-json`, removed on
+2026-12-17. The editor is the place for files and diffs, and the chat gave way to
+the Mux, because a real terminal turned out to work better than either
 once a phone had the keys for it. The rest of the work went into the part a laptop
 cannot give you: sessions that outlive the browser, and a way to see and steer many
 of them at once.
@@ -346,7 +346,7 @@ end. It gets the message and the question that produced it and nothing else, has
 tools, cannot reach Claude, and says so on screen. A voice channel with no
 transcript is the last place a command should be issued from.
 
-**Dictation** is in the editor's floating bar (and in the deprecated chat). Tap the
+**Dictation** is in the editor's floating bar. Tap the
 mic, talk, tap to stop, and the transcript is inserted at your cursor. English is
 transcribed **on the instance** with `whisper.cpp` (`base.en`): no API key, nothing
 per request, and audio never leaves the box (about 4s for 11s of audio on 2 vCPUs).
@@ -442,7 +442,7 @@ It exists because every hard-won fact in this README was found the same way: an 
 shell, `ps` and `journalctl`. None of it was visible from the app itself.
 
 - **Every conversation on every surface**: each tmux session (badged working or
-  waiting on you), the editor panel's through the broker, and the deprecated chat's.
+  waiting on you) and the editor panel's through the broker.
   Each shows the project it is in, how long it has been idle, and how much memory
   it holds.
 - **The services the deployment is made of**, live, with memory for the box and
@@ -488,15 +488,12 @@ cautiously as you choose:
 It is editable from the box page. Read [docs/UPDATES.md](docs/UPDATES.md), including
 what turning `install` on trusts.
 
-## The chat (deprecated)
+## The chat (removed)
 
-`/chat/` (**Chats** on the Mux) is the earlier interface: a purpose-built chat over
-one long-lived `claude` process per conversation, with tool calls as collapsible
-cards, a stop button, a tab per project, dictation, drafts that survive the browser
-discarding the tab, and a list of every past session on the box. It still works, and
-everything else on this page works without it. It carries a banner pointing at the
-Mux, and a chat pane in the Mux offers **Switch to terminal**. New work goes into
-the Mux, and project management moved there too.
+`/chat/` was the earlier interface: a purpose-built chat over one long-lived
+`claude` process per conversation. It was removed on 2026-12-17, since only the Mux
+and tmux are used; `/chat/` now redirects to the Mux, and a saved Mux layout with
+chat panes reopens them as terminals.
 
 ## Defaults
 

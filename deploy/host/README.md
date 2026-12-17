@@ -60,7 +60,7 @@ checks a file without installing anything.
 | `installDir` | `~/.local/share/triplec` | The payload: chat service, scripts, docs, and code-server and whisper if those features are on. |
 | `configDir` | `~/.config/triplec` | `config.json`, the rendered `triplec.env` and `projects.json`, and `secrets.env`. |
 | `stateDir` | `~/.local/state/triplec` | The pre-install snapshot and the editor's data. |
-| `projectsRoot` | `~/projects` | Where the chat looks for projects, used only when `projects` is empty. |
+| `projectsRoot` | `~/projects` | Where the Mux looks for projects, used only when `projects` is empty. |
 | `claudeHome` | `~/.claude` | Claude Code's state, which the service reads and never moves. |
 | `projects[]` | `[]` | An explicit list of `{name, path, slots: {count 1-10, postCreate}}`, for repositories that live in different places. Names match `^[A-Za-z0-9._-]+$` and are unique. |
 | `listen.nginxPort` | `8080` | The port nginx listens on, at `127.0.0.1`. This is what a reverse proxy points at. |
@@ -69,14 +69,14 @@ checks a file without installing anything.
 | `features.*` | `push`, `mux`, `admin` on | `editor` (code-server with the Claude extension, behind the chat login), `voice` (local whisper.cpp), `polish` (dictation cleanup, which needs Bedrock), `push`, `mux` (the desktop view and its terminal panes), `admin`, `retire`. |
 | `claude.authMode` | `"login"` | `login` (your `claude /login`), `bedrock`, `vertex` (needs `claude.vertex.projectId` and `region`), or `apiKey` (put `ANTHROPIC_API_KEY=` in `secrets.env` yourself). |
 | `claude.defaultModel` | `""` | Empty uses Claude Code's own default. |
-| `claude.permissionMode` | `"manual"` | `manual` (alias `default`), `acceptEdits`, `auto`, `plan`, `dontAsk`, `bypassPermissions`. |
-| `claude.effort` | `"high"` | `low`, `medium`, `high`, `xhigh`, `max`. |
+| `claude.permissionMode` | `"manual"` | Ignored since the chat was removed (2026-12-17); still accepted so an old file validates. A Mux agent takes `~/.claude/settings.json`. |
+| `claude.effort` | `"high"` | Ignored, as above. |
 | `claude.loginShellPath` | `true` | Start `claude` with your login shell's `PATH`, so tools from nvm, mise or `~/.local/bin` are found. |
 | `auth.mode` | `"password"` | `password`, or `trusted-header` behind a tailnet (see below). `oidc` belongs to the AWS deployment and is refused here. |
 | `auth.singleOwner` | `true` | Exactly one identity may sign in. |
 | `auth.trustedHeader` | Tailscale's | `header`, `allowedEmails` (exactly one when `singleOwner`), `peerUid` (the uid of the proxy process allowed to send the header, `0` for tailscaled), `allowPassword`. |
 | `secrets.backend` | `"file"` | `file` (the generated `secrets.env`), or `env` if something else, such as a systemd drop-in or a vault agent, puts `AUTH_PASSWORD` and `SESSION_SECRET` in the environment. |
-| `maxLiveSessions` | `8` | How many `claude` processes may run at once, 1 to 64. |
+| `maxLiveSessions` | `8` | Ignored, as above: it capped the chat's own `claude` processes, and the service spawns none now. |
 | `pwa.name` | `""` | What the installed app calls itself, which helps when you have more than one. |
 
 The config holds no secrets, so it is safe to share or commit to a dotfiles
@@ -128,7 +128,7 @@ If the VM already terminates TLS (a corporate proxy, Caddy, the VM's own nginx),
 a hostname to `http://127.0.0.1:<nginxPort>`. The proxy needs to:
 
 - pass WebSocket upgrades (`Upgrade` and `Connection`), with read timeouts of an hour
-  or so, because chats and terminals are long-lived streams;
+  or so, because terminals are long-lived streams;
 - set `X-Forwarded-Proto: https`. TripleC's nginx passes it through unchanged, so
   the app knows the browser is on HTTPS even though nginx itself is plain HTTP;
 - forward the whole host. TripleC lives at `/chat/` and owns `/`, `/api/`, `/ws` and,

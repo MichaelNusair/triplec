@@ -164,7 +164,7 @@ export function iconLabel(project) {
  *
  * The file opens the mux (/chat/mux), the default view. An install without the mux
  * feature has no such route — it would be a 404 behind the home-screen icon — so
- * there `start_url` goes back to the chat list. The `id` is pinned, so this moves
+ * there `start_url` is the box page, the one page such an install still has. The `id` is pinned, so this moves
  * where the app opens without making it a different app.
  *
  * Unnamed deployments with the mux get the object back exactly as it came, so the
@@ -173,7 +173,7 @@ export function iconLabel(project) {
 export function chatManifest(base, { mux = true } = {}) {
   const name = deploymentName();
   let out = base;
-  if (!mux) out = { ...out, start_url: '/chat/' };
+  if (!mux) out = { ...out, start_url: '/chat/admin' };
   if (name) out = { ...out, name, short_name: name };
   return out;
 }
@@ -181,16 +181,16 @@ export function chatManifest(base, { mux = true } = {}) {
 /**
  * The same name, in an HTML shell's title.
  *
- * Three shells reach a browser tab — the chat app, the login page, the box page —
+ * Several shells reach a browser tab — the mux, the login page, the box page —
  * and each of them writes APP_NAME where it means "this deployment's app". So the
  * word is what gets replaced, which leaves each shell's own phrasing intact:
  * "Sign in — TripleC" becomes "Sign in — <name>" without the server having to know
  * that page's sentence.
  *
- * `<meta name="deployment">` is the one addition rather than a replacement: it is
- * how app.js learns the name, so a tab can read "<name>: <project>" once a project
- * is on screen. It stays empty for an unnamed deployment, which is what the client
- * reads as "prefix nothing".
+ * `<meta name="deployment">` is the one addition rather than a replacement: it was
+ * how the chat client learned the name, so a tab could read "<name>: <project>".
+ * Nothing in the remaining shells reads it since the chat went (2026-12-17); it is
+ * still filled in, and stays empty for an unnamed deployment.
  */
 export function applyDeploymentName(html) {
   const name = deploymentName();

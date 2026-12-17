@@ -36,12 +36,12 @@
     build cached by a service worker, which shows up as a black screen, and the
     saved workbench state, which is why a file view that has taken over the
     layout comes straight back. This clears both, for this site only — it touches
-    nothing on the server, and no projects, chats or sessions are affected.
+    nothing on the server, and no projects or sessions are affected.
   </p>
   <button id="go">Clear caches and reload</button>
   <pre id="log">Ready.</pre>
   <p style="margin-top:14px">
-    Then reopen <a href="/editor/">the workspace</a> or the <a href="/chat/">chat</a>.
+    Then reopen <a href="/editor/">the workspace</a> or the <a href="/chat/mux">mux</a>.
   </p>
 </main>
 <script>
@@ -115,9 +115,9 @@
       }
 
       say('\nDone. Reloading in 2s…');
-      // Land back on the surface they came from — arriving in the chat after
+      // Land back on the surface they came from — arriving in the mux after
       // rescuing the editor reads as one more thing that didn't work. `/` is the
-      // chat; the workbench is at /editor/.
+      // mux; the workbench is at /editor/.
       const from = new URLSearchParams(location.search).get('from');
       const back = from === 'editor' ? '/editor/' : '/';
       // Bypass the HTTP cache too on the way out.

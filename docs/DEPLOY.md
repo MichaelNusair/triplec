@@ -168,7 +168,7 @@ Where a change takes effect depends on the key, and each field says which:
 | Keys | Takes effect |
 |---|---|
 | `autoUpdate.*` | On the updater's next check. Nothing restarts. |
-| `defaultModel`, `permissionMode`, `effortLevel`, `gitUserName`, `gitUserEmail`, `pwa.name`, `oidc.allowedEmails`, `oidc.allowedDomain`, `browser.enabled`, `mux.slots`, `mux.panes`, `mux.workspaces` (and every key on a host install) | When you press **Apply**. The box reinstalls itself with the saved values and checks the app still requires a login. If the check fails, it puts the previous settings back. Applying restarts the chat service, which ends chat turns in progress; terminals and the editor keep running. |
+| `defaultModel`, `permissionMode`, `effortLevel`, `gitUserName`, `gitUserEmail`, `pwa.name`, `oidc.allowedEmails`, `oidc.allowedDomain`, `browser.enabled`, `mux.slots`, `mux.panes`, `mux.workspaces` (and every key on a host install) | When you press **Apply**. The box reinstalls itself with the saved values and checks the app still requires a login. If the check fails, it puts the previous settings back. Applying restarts the chat service, which the Mux reconnects to; terminals and the editor keep running. |
 | Everything else on AWS (domain, instance type, volumes, `allowedCidrs`, auth mode, security, landing, …) | At the next full `./deploy.sh` from a machine with AWS credentials. The box cannot redeploy its own stack. A full deploy reads the saved values from the box over SSM before it builds anything. It stops if it cannot read them, because deploying without them would put back stack values an earlier deploy took from the box. Use `TRIPLEC_BOX_OVERRIDES=/dev/null ./deploy.sh` to deploy without them on purpose. Afterwards the page shows those values as deployed. |
 
 Every value is checked by the same rules as the config file before it is saved.
@@ -290,7 +290,7 @@ defaults and validation.
 | `instanceType` | `t4g.large` | 2 vCPU / 8 GiB, Graviton |
 | `workspaceVolumeSize` | `100` | GiB, retained on stack deletion |
 | `instanceAdminAccess` | `false` | Read SECURITY.md before enabling |
-| `defaultModel` | `us.anthropic.claude-opus-5-5` | The CLI, the editor and the chat app. Overridable per chat |
+| `defaultModel` | `us.anthropic.claude-opus-5-5` | The CLI and the editor |
 | `permissionMode` | `bypassPermissions` | The main risk/UX tradeoff |
 | `gitUserName` / `gitUserEmail` | placeholder | Author on Claude's commits |
 | `deployFrom` | none | The machine full deploys run on. See above — set it |
@@ -671,9 +671,7 @@ first if that conversation might be mid-turn. It cannot restart a service; that 
 below.
 
 It also names the build the box is running — the version, the commit and when it
-shipped — and so does **Settings** in the deprecated chat, which additionally tells
-you when the tab you are looking at was served by an older build than the server has
-now and offers a reload. Worth checking before you debug a change you thought you
+shipped. Worth checking before you debug a change you thought you
 deployed. From a shell on the box the same answer is in
 `/opt/claude-web/chat-service/build.json`, written when the payload was packed.
 
@@ -762,17 +760,16 @@ still running. `sudo tail -f /var/log/bootstrap.log`.
 **Editor at `/editor/` misbehaves** — code-server has no officially supported
 nginx sub-path configuration, so this path is the least battle-tested part of the
 routing. It is served by stripping the `/editor/` prefix while code-server's own
-absolute asset URLs are served from the catch-all. If it breaks, the Mux and the
-chat are unaffected; open an issue with what you see.
+absolute asset URLs are served from the catch-all. If it breaks, the Mux is
+unaffected; open an issue with what you see.
 
-**The Mux or the chat loads but stays on "Loading…"** — its script (`mux.js`, or
-`app.js` for the chat) failed to parse or fetch. Open the browser console; the chat
-also reports its client error back, to `sudo journalctl -u claude-chat`.
+**The Mux loads but stays on "Loading…"** — its script (`mux.js`) failed to parse or
+fetch. Open the browser console.
 
 **Stuck on "reconnecting…"** — the session expired but the socket close looks
 identical to a dropped network. The client probes `/api/auth-check` and redirects
 to `/login`; if it does not, hard-reload.
 
-**Deploy aborts with "THIS ENDPOINT IS OPEN"** — the deployed app served the chat
+**Deploy aborts with "THIS ENDPOINT IS OPEN"** — the deployed app served its
 API without a login. Do not ignore this. Stop the instance, then open an issue —
 that is the exact bug this project was built to never ship again.

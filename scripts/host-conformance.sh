@@ -4,7 +4,7 @@
 # PASS or FAIL, exit 0 only when nothing failed.
 #
 #   scripts/host-conformance.sh --static [--profile FILE]...
-#   scripts/host-conformance.sh [--config FILE] [--live] [--exercise]
+#   scripts/host-conformance.sh [--config FILE] [--exercise]
 #                               [--expect-tools "claude node git"] [--public-url URL]
 #
 #   --static         only what needs no installed system: installer lint, config
@@ -13,9 +13,6 @@
 #                    example in deploy/host.
 #   --config FILE    (installed) the host config the installer used
 #                    (default ~/.config/triplec/config.json)
-#   --live           also run the checks that drive a real chat: a reply through
-#                    the CLI's own credentials (B1), the permission relay (D1).
-#                    Each costs one short model call.
 #   --exercise       also run the checks that change state, and put it back: E4
 #                    removes a clean, pushed slot the way a worktree reaper would,
 #                    then reopens it.
@@ -27,8 +24,8 @@
 #   --public-cacert F  the CA that signed that proxy's certificate, when it is a
 #                    private one the system store does not hold.
 #
-# Checks that need a person — installing the PWA on a phone, a push arriving,
-# tapping Approve on one — are PASSed on their machine-checkable half and say what
+# Checks that need a person — installing the PWA on a phone, a push arriving —
+# are PASSed on their machine-checkable half and say what
 # is left for the person, because their sign-off is a separate act.
 #
 # Read-only unless --exercise: it signs in to the service, reads its journal, asks
@@ -38,7 +35,6 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
 STATIC=0
-LIVE=0
 EXERCISE=0
 CONFIG="${HOME}/.config/triplec/config.json"
 PROFILES=()
@@ -51,7 +47,7 @@ while [ $# -gt 0 ]; do
     --static) STATIC=1; shift ;;
     --profile) PROFILES+=("${2:?--profile needs a file}"); shift 2 ;;
     --config) CONFIG="${2:?--config needs a file}"; shift 2 ;;
-    --live) LIVE=1; shift ;;
+    --live) echo '--live is gone: it drove the chat, which was removed' >&2; shift ;;
     --exercise) EXERCISE=1; shift ;;
     --expect-tools) EXPECT_TOOLS="${2:?}"; shift 2 ;;
     --public-url) PUBLIC_URL="${2%/}"; shift 2 ;;
@@ -64,7 +60,9 @@ done
 # One verdict per requirement. A requirement checked from two sides — statically and
 # on the installed system — is one line: FAIL if either side failed, with both
 # pieces of evidence.
-IDS=(A1 A2 A3 A4 A5 A6 B1 B2 B3 B4 C1 C2 C3 C4 C5 C6 D1 D2 D3 D4 E1 E2 E3 E4 E5 E6 F1 F2 F3 F4 F5)
+# B2, C3, D1 and F2 went with the chat on 2026-12-17: the default model it offered,
+# its socket's ping, its permission relay and its session cap.
+IDS=(A1 A2 A3 A4 A5 A6 B1 B3 B4 C1 C2 C4 C5 C6 D2 D3 D4 E1 E2 E3 E4 E5 E6 F1 F3 F4 F5)
 declare -A VERDICT=()
 declare -A EVIDENCE=()
 result() { # ID PASS|FAIL evidence...
@@ -141,9 +139,10 @@ static_checks() {
   if [ -z "$hits" ]; then pass E3 "no git invocation passes --depth, --deepen or --unshallow"; else fail E3 "$(echo "$hits" | head -3 | tr '\n' ' ')"; fi
 
   # D2 (static half): the CLI is run with no setting-source, settings or MCP
-  # overrides, so it loads exactly what it loads over SSH.
-  if grep -nE "'--(setting-sources|settings|strict-mcp-config|mcp-config|bare)'" "$REPO/chat-service/session-manager.js" >/dev/null; then
-    fail D2 "session-manager.js passes a settings/MCP override to the CLI"
+  # overrides, so it loads exactly what it loads over SSH. A Mux agent is `cc`,
+  # which is scripts/cc-session.sh starting `claude` in the slot's tmux session.
+  if grep -nE -e '--(setting-sources|settings|strict-mcp-config|mcp-config|bare)\b' "$REPO/scripts/cc-session.sh" >/dev/null; then
+    fail D2 "cc-session.sh passes a settings/MCP override to the CLI"
   else
     pass D2 "the CLI is started with no settings, hooks or MCP overrides (static half)"
   fi
@@ -243,7 +242,7 @@ if [ "$(feat voice)" = false ]; then
 fi
 if [ -z "$a5" ]; then pass A5 "features: $(envv TRIPLEC_FEATURES); off features are not installed and their routes 404"; else fail A5 "$a5"; fi
 
-# A6: one site file, nginx -t, every other nginx file unchanged, the chat loads.
+# A6: one site file, nginx -t, every other nginx file unchanged, the service answers.
 a6=""
 sudo -n nginx -t >/dev/null 2>&1 || a6="$a6 nginx-t-fails"
 grep -q "listen 127.0.0.1:$NGINX_PORT;" "$SITE" 2>/dev/null || a6="$a6 site-not-loopback-$NGINX_PORT"
@@ -264,23 +263,8 @@ provider="$(proc_env | grep -E '^(CLAUDE_CODE_USE_(BEDROCK|VERTEX|FOUNDRY)|ANTHR
 mode="$(envv CLAUDE_AUTH_MODE)"
 if [ "$mode" = login ] && [ -n "$provider" ]; then
   fail B1 "login mode, but the service environment has: $(echo "$provider" | cut -d= -f1 | tr '\n' ' ')"
-elif [ "$LIVE" = 1 ] && [ -n "$FIRST_PROJECT" ]; then
-  if out="$(TRIPLEC_SECRETS_FILE="$SECRETS" "$NODE" "$REPO/scripts/host-conformance-live.mjs" reply --base "$APP" --cwd "$FIRST_PROJECT" --install-dir "$INSTALL_DIR" 2>&1)"; then
-    pass B1 "authMode $mode; ${out#PASS }"
-  else
-    fail B1 "authMode $mode; ${out#FAIL }"
-  fi
 else
-  pass B1 "authMode $mode with no provider variables (run with --live to get a reply through it)"
-fi
-
-# B2: no --model unless configured.
-if [ "$signed_in" = 1 ]; then
-  default="$(api "$APP/api/models" | "$NODE" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).default)}catch{console.log("?")}})')"
-  configured="$(envv ANTHROPIC_MODEL)"
-  if [ "$default" = "$configured" ]; then pass B2 "default model: ${configured:-the CLI default}"; else fail B2 "the service offers default '$default', config says '$configured'"; fi
-else
-  fail B2 "could not sign in to ask (no password login)"
+  pass B1 "authMode $mode with no provider variables"
 fi
 
 # B3: nothing AWS.
@@ -307,7 +291,7 @@ else
   fail C1 "app listeners: ${listeners:-none}"
 fi
 
-# C2: Secure, HttpOnly cookie through a TLS proxy; the chat at the root.
+# C2: Secure, HttpOnly cookie through a TLS proxy; the Mux at the root.
 if [ -n "$PW" ]; then
   hdr="$(curl -s -D - -o /dev/null -H 'X-Forwarded-Proto: https' -H 'Content-Type: application/json' --data-binary @- "http://127.0.0.1:$NGINX_PORT/api/login" <<<"{\"password\":\"$PW\"}" | tr -d '\r' | grep -i '^set-cookie:')"
   root="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://127.0.0.1:$NGINX_PORT/")"
@@ -317,19 +301,12 @@ if [ -n "$PW" ]; then
     echo "$phdr" | grep -q 'Secure;' && echo "$phdr" | grep -q HttpOnly || hdr="through $PUBLIC_URL: ${phdr:-no cookie}"
   fi
   if echo "$hdr" | grep -q 'Secure;' && echo "$hdr" | grep -q HttpOnly && [ "${root%% *}" = 302 ]; then
-    pass C2 "cookie is Secure and HttpOnly behind a proxy${PUBLIC_URL:+ and through $PUBLIC_URL}; / redirects to the chat"
+    pass C2 "cookie is Secure and HttpOnly behind a proxy${PUBLIC_URL:+ and through $PUBLIC_URL}; / redirects to the Mux"
   else
     fail C2 "cookie: ${hdr:-none}; root: $root"
   fi
 else
   fail C2 "no password login to test the cookie with"
-fi
-
-# C3: an application ping.
-if out="$(TRIPLEC_SECRETS_FILE="$SECRETS" "$NODE" "$REPO/scripts/host-conformance-live.mjs" ping --base "$APP" --install-dir "$INSTALL_DIR" 2>&1)"; then
-  pass C3 "${out#PASS }; clients reconnect and reattach after 75s of silence"
-else
-  fail C3 "${out#FAIL }"
 fi
 
 # C4: the identity header is believed only from tailscaled's socket.
@@ -374,21 +351,6 @@ else
   fail C6 "could not sign in to check the PWA assets"
 fi
 
-# D1: prompts by default, relayed.
-pm="$(envv DEFAULT_PERMISSION_MODE)"
-if [ "$pm" != manual ] && [ "$pm" != acceptEdits ]; then
-  fail D1 "default permission mode is $pm"
-elif [ "$LIVE" = 1 ] && [ -n "$FIRST_PROJECT" ]; then
-  if out="$(TRIPLEC_SECRETS_FILE="$SECRETS" "$NODE" "$REPO/scripts/host-conformance-live.mjs" permission --base "$APP" --cwd "$FIRST_PROJECT" --install-dir "$INSTALL_DIR" 2>&1)" &&
-    sleep 1 && journalctl -u triplec-chat --since '-5 min' -o cat 2>/dev/null | grep -q '"event":"permission_decision"'; then
-    pass D1 "default $pm; ${out#PASS }; decision audited (manual: approve and deny on a phone)"
-  else
-    fail D1 "default $pm; ${out#FAIL }"
-  fi
-else
-  pass D1 "default permission mode $pm, relayed to the chat (run with --live to exercise it; manual: approve and deny on a phone)"
-fi
-
 # D2 (installed half): sessions see the same hooks as the CLI over SSH, because
 # they run with the same HOME and nothing overrides settings. The blocked-edit
 # comparison against a repository's own hook is the owner's (see docs/HOST.md).
@@ -416,7 +378,7 @@ else
   fail D4 "the host-mode addendum is missing from $INSTALL_DIR/docs/SECURITY.md or the installer output"
 fi
 
-# E1: the registry is what the chat lists.
+# E1: the registry is what the Mux lists.
 if [ "$signed_in" = 1 ]; then
   want="$("$NODE" -e 'for(const p of JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")))console.log(p.name+"="+p.path)' "$CONFIG_DIR/projects.json" 2>/dev/null | sort)"
   got="$(api "$APP/api/projects" | "$NODE" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const p of JSON.parse(s).projects)console.log(p.name+"="+p.path)})' 2>/dev/null | sort)"
@@ -501,17 +463,6 @@ for u in triplec-chat $( [ "$(feat mux)" = true ] && echo triplec-tmux ); do
   [ "$(systemctl show -p User --value "$u")" = "$(id -un)" ] || f1="$f1 $u-user"
 done
 if [ -z "$f1" ]; then pass F1 "units enabled, active, Restart=on-failure, after network-online, as $(id -un), logging to journald"; else fail F1 "$f1"; fi
-
-# F2: the session cap, and memory per session on the admin page.
-cap="$(envv MAX_LIVE_SESSIONS)"
-if [ -z "$cap" ]; then
-  fail F2 "maxLiveSessions is not set"
-elif [ "$(feat admin)" = true ] && [ "$signed_in" = 1 ]; then
-  c="$(status "$APP/api/admin/overview")"
-  if [ "$c" = 200 ]; then pass F2 "maxLiveSessions $cap; admin overview reports memory per session"; else fail F2 "admin overview answered $c"; fi
-else
-  pass F2 "maxLiveSessions $cap"
-fi
 
 # F3: upgrade and uninstall are present and idempotent by construction.
 if [ -x "$REPO/deploy/host/upgrade.sh" ] && [ -x "$REPO/deploy/host/uninstall.sh" ] &&

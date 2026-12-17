@@ -465,7 +465,7 @@ async function verify(s, sha) {
   if (!healthy) throw new StepFailed('verify', `${base}/healthz did not answer 200 within a minute`);
   // The same paths deploy.sh checks from outside. This app runs shell commands for
   // whoever it lets in, so an update that opened one is the worst thing it can do.
-  for (const p of ['/api/projects', '/api/models']) {
+  for (const p of ['/api/projects', '/api/features']) {
     const { status } = await fetchStatus(`${base}${p}`);
     if (![401, 403, 302, 303].includes(status)) {
       throw new StepFailed('verify', `${p} answered ${status} with no login; it must refuse (401). Rolled back for that reason alone.`);

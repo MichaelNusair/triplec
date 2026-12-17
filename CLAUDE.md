@@ -23,7 +23,7 @@ The short version, if you read nothing else:
   `infra/userdata`). Either way both paths ship more than your diff and more than one
   agent works here at once, so run `git status` first and say what you are shipping.
 - **Several sessions share this one checkout, so work in a worktree when the work
-  will sit.** The editor, every chat and panel conversation, and any phone are
+  will sit.** The editor, every Mux slot and panel conversation, and any phone are
   separate sessions in this same directory, with one working tree between them —
   and the finishing rule above means another session will commit and deploy
   whatever it finds half-written. If `git status` already shows work that is not

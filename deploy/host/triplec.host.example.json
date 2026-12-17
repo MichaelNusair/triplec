@@ -15,8 +15,6 @@
   "claude": {
     "authMode": "login",
     "defaultModel": "",
-    "permissionMode": "manual",
-    "effort": "high",
     "loginShellPath": true,
     "vertex": { "projectId": "", "region": "" }
   },
@@ -26,7 +24,6 @@
     "trustedHeader": { "header": "Tailscale-User-Login", "allowedEmails": [], "peerUid": 0, "allowPassword": true }
   },
   "secrets": { "backend": "file" },
-  "maxLiveSessions": 8,
   "pwa": { "name": "" },
   "browser": { "account": "", "scale": 1, "fps": 30 },
   "mux": { "slots": 10, "panes": 8, "workspaces": 5 },

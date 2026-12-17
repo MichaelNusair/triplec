@@ -151,12 +151,6 @@ export const CLAUDE_AUTH_MODE = (() => {
   return mode;
 })();
 
-// A Bedrock model id is only a sensible default when the provider is Bedrock. Every
-// other mode starts a chat on the CLI's own default unless the install names one.
-const BEDROCK_DEFAULT_MODEL = 'us.anthropic.claude-opus-5-5';
-export const DEFAULT_MODEL = process.env.ANTHROPIC_MODEL
-  || (CLAUDE_AUTH_MODE === 'bedrock' ? BEDROCK_DEFAULT_MODEL : null);
-
 // Every variable that selects a provider or carries a credential for one. In login
 // mode none of them may leak in from the service's environment, or the CLI would
 // quietly use something other than the credentials the developer logged in with.
@@ -267,13 +261,6 @@ export function assertBindAddress(address = BIND_ADDRESS, allowPublic = process.
   }
   return address;
 }
-
-// --- session limits --------------------------------------------------------------
-
-export const MAX_LIVE_SESSIONS = (() => {
-  const n = Number(process.env.MAX_LIVE_SESSIONS || 8);
-  return Number.isInteger(n) && n >= 1 ? n : 8;
-})();
 
 // --- the audit trail ---------------------------------------------------------------
 

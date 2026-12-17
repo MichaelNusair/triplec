@@ -187,9 +187,9 @@ The allowlist direction matters: a new route added to `server.js` is gated
 unless someone deliberately opens it. The reverse — a denylist — is how the
 original bug happened.
 
-Four WebSockets exist, and all are authenticated in the same `upgrade` handler,
-before the handshake completes: `/ws`, the deprecated chat, which can start a
-`claude`; and `/ws/term`, the Mux's terminal panes, which is a pseudo-terminal
+The WebSockets are all authenticated in the same `upgrade` handler, before the
+handshake completes (the chat's `/ws`, which could start a `claude`, went with it
+on 2026-12-17). The one that matters is `/ws/term`, the Mux's terminal panes: a pseudo-terminal
 attached to a tmux session running `cc` or, for a shell pane (`kind=shell`), a bare
 `bash -l` — a shell, in plain terms, for whoever holds one. Any other path under
 `/ws` is dropped. The terminal takes a project name, a slot number and a kind and
@@ -471,18 +471,17 @@ creates no credentials and changes no IAM, but it does not take any away either.
 What host mode does about it, by default:
 
 - **Asks before acting.** The host profile defaults to `manual` (or
-  `acceptEdits`), not `bypassPermissions`. In a chat, every tool call the CLI wants
-  approval for is relayed as an approve/deny card, shown on every device attached,
-  and the decision is audited. A Mux terminal is the interactive CLI on the
-  developer's own settings, so it asks in the terminal. Hooks still run in every
+  `acceptEdits`), not `bypassPermissions`, in the CLI's own settings. A Mux
+  terminal is the interactive CLI on the developer's own settings, so it asks in
+  the terminal. Hooks still run in every
   mode, so a repository's own write gates keep working in TripleC sessions exactly
   as they do over SSH.
 - **Loopback only.** The service refuses to bind anything else unless
   `allowPublicBind` is set. TLS is the VM proxy's or Tailscale's.
 - **One owner.** `singleOwner` requires exactly one identity in
   `trusted-header` (and `oidc`) mode; password mode is one secret by definition.
-- **An audit trail.** Sign-in successes and failures, session start and stop
-  with the permission mode used, and every permission request and decision, as
+- **An audit trail.** Sign-in successes and failures, sign-outs, service starts
+  and box-settings changes, as
   `{"audit":"triplec",…}` JSON lines on stdout — so in the journal under
   `triplec-chat`, and in whatever ships the journal off the box. No secret value
   is ever written; field names that look like one are redacted regardless.
@@ -499,14 +498,13 @@ What it does not do, and what to decide before installing it on a machine with
 production reach:
 
 - It cannot tell a legitimate approval from a careless one. Approving a command
-  on a phone is still approving it.
+  in a terminal on a phone is still approving it.
 - It does not sandbox the CLI from the VM's network. If a VM can reach a
   production database, a session can. The strongest mitigation is not to give a
   pilot VM that reach — run it without the production peering and without the
   production database-client grant — and that is a decision for whoever owns the
   network, not a setting here.
-- `bypassPermissions` remains available per chat. The audit log records which
-  mode every session used.
+- `bypassPermissions` remains available in the CLI itself, to anyone who sets it.
 
 ## Reporting a vulnerability
 

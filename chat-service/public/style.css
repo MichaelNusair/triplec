@@ -769,21 +769,8 @@ html, body {
 }
 #admin-footer { padding: 20px 16px calc(24px + env(safe-area-inset-bottom)); line-height: 1.45; }
 
-/* --- inside a pane of /chat/mux ---
-   One conversation and nothing that navigates away from it: the mux owns which
-   chat is where, so the back button, the project tabs and the chat switcher would
-   each move a pane somewhere the mux does not know about. See EMBED in app.js. */
-html.embed [data-back],
-html.embed #tabs,
-html.embed #conv-bar { display: none !important; }
-html.embed .bar { padding: 6px 10px; }
-html.embed .bar .icon-btn { width: 32px; height: 32px; }
-
-/* The way into the mux, from the list. On a phone the mux shows one pane at a
-   time with the slots in a drawer — see mux.css. */
-
 /* --- what this install does not have --------------------------------------
- * A class on <html> per feature the server says is off (initFeatures in app.js),
+ * A class on <html> per feature the server says is off (set by the page from /api/features),
  * so an element belonging to one is never offered: its routes are 404s. */
 .no-editor [data-feature="editor"],
 .no-mux [data-feature="mux"],

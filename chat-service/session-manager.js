@@ -1,36 +1,29 @@
 /**
- * Owns the long-lived `claude` processes.
+ * The workspace's projects: listing them and their past Claude sessions, creating,
+ * cloning, retiring, their slots and workspaces.
  *
- * The key design point: one process per conversation, kept alive across
- * messages via --input-format stream-json. That's what makes the UX feel like
- * a chat app instead of a series of one-shot commands — context, cwd and
- * session id all persist, and a follow-up message costs no startup.
+ * This file used to own the chat's long-lived `claude` processes too — one per
+ * conversation, driven over stream-json — and is still named for them. The chat was
+ * removed on 2026-12-17 (only the mux is used), so this process starts no Claude at
+ * all: every agent on the box is a tmux session's, the broker's, or the editor's.
  */
-import { spawn, execFile } from 'child_process';
+import { execFile } from 'child_process';
 import { readdir, readFile, stat, mkdir, realpath, writeFile, rm } from 'fs/promises';
 import { basename, dirname, join } from 'path';
 import { hostname, userInfo } from 'os';
-import { randomUUID } from 'crypto';
-import { EventEmitter } from 'events';
 import { promisify } from 'util';
 import { ensureSlots, listSlots, prepareSlot, claudeCwds, parseSlot, slotPath } from './slots.js';
 import { MAX_WORKSPACES, readWorkspace, workspaceDirName, workspaceSlug, writeWorkspace } from './workspaces.js';
 import {
   PROJECTS_ROOT,
   CLAUDE_HOME,
-  DEFAULT_MODEL,
-  MAX_LIVE_SESSIONS,
   audit,
-  claudeEnv,
   feature,
 } from './host.js';
 import {
   assertSafeName,
   hasRegistry,
   listProjectDirs,
-  isUnderProjects,
-  projectFor,
-  projectLabel,
   projectPathFor,
   newProjectPathFor,
   registerProject,
@@ -94,12 +87,6 @@ export async function getGithubToken() {
   }
   return cachedGithubToken;
 }
-
-// ANTHROPIC_MODEL is the deployment's `defaultModel`, put in this service's unit
-// by bootstrap.sh. Without one, host.js answers a Bedrock id on Bedrock and null —
-// the CLI's own default — for every other provider.
-const DEFAULT_PERMISSION_MODE = process.env.DEFAULT_PERMISSION_MODE || 'bypassPermissions';
-const DEFAULT_EFFORT = process.env.DEFAULT_EFFORT || 'max';
 
 // Claude Code stores transcripts under a path-mangled directory name:
 // /workspace/projects/foo -> -workspace-projects-foo
@@ -442,511 +429,7 @@ class Blocked extends Error {
   }
 }
 
-const PERMISSION_MODES = new Set([
-  'acceptEdits',
-  'bypassPermissions',
-  'plan',
-  'dontAsk',
-  'auto',
-  'manual',
-]);
-
-// What the CLI used to call `manual`, and still reports itself as in its init event.
-const PERMISSION_ALIASES = { default: 'manual' };
-const permissionModeOf = (mode) => PERMISSION_ALIASES[mode] || mode;
-
-/**
- * What a permission request looks like on a phone, and nothing more.
- *
- * The input is the tool's own — a whole file for a Write — so it is cut down to
- * what a person needs to decide: the command, the path, the start of the content.
- * The full input stays here and is what an approval sends back.
- */
-function permissionPreview(request) {
-  const input = request.input && typeof request.input === 'object' ? request.input : {};
-  const preview = {};
-  for (const [key, value] of Object.entries(input)) {
-    const text = typeof value === 'string' ? value : JSON.stringify(value);
-    preview[key] = text && text.length > 2000 ? `${text.slice(0, 2000)}…` : text;
-  }
-  return preview;
-}
-
-class Conversation extends EventEmitter {
-  constructor({ id, cwd, model, permissionMode, effort, resumeSessionId, fork = false }) {
-    super();
-    this.id = id;
-    this.cwd = cwd;
-    // Null is a real answer: no `--model`, so the CLI picks its own default. That is
-    // what a host on `claude /login` gets unless its install names a model.
-    this.model = model || DEFAULT_MODEL || null;
-    this.permissionMode = PERMISSION_MODES.has(permissionModeOf(permissionMode))
-      ? permissionModeOf(permissionMode)
-      : permissionModeOf(DEFAULT_PERMISSION_MODE);
-    this.effort = ['low', 'medium', 'high', 'xhigh', 'max'].includes(effort)
-      ? effort
-      : DEFAULT_EFFORT;
-    this.resumeSessionId = resumeSessionId || null;
-    /*
-     * Resume a conversation into a new one instead of continuing it, because
-     * something else on this box is already running it. See `create`.
-     */
-    this.fork = Boolean(fork && resumeSessionId);
-    /*
-     * The conversation's durable name, known before the process exists.
-     *
-     * A new chat used to be nameless until the CLI announced an id in its `init`
-     * event, roughly a second in, and that second was a hole nothing could see
-     * into: the transcript existed, but no one outside this service could tell
-     * which process was writing it, because the id appeared in no argv. On
-     * 2026-10-25 the editor's panel resumed a chat 71 seconds after the phone
-     * started it — the newest transcript in the folder it had open — and the two
-     * processes held one conversation for ten minutes. Nothing could have
-     * reported the collision, let alone prevented it.
-     *
-     * So this service names its own conversations and passes the name to the CLI
-     * with `--session-id`. That makes a chat identifiable from `/proc` the moment
-     * it exists, which is what `claude-broker` and `claudeStatus` both need in
-     * order to see it at all.
-     *
-     * A fork is the exception: it resumes one id and is given another by the CLI,
-     * so its name is not ours to choose and arrives with the init event, as every
-     * conversation's used to.
-     */
-    this.sessionId = this.fork ? null : resumeSessionId || randomUUID();
-    // What the CLI is told to call itself, as opposed to what it is resuming:
-    // null whenever an id is being resumed, including into a fork.
-    this.startSessionId = resumeSessionId ? null : this.sessionId;
-    this.proc = null;
-    this.busy = false;
-    this.buffer = '';
-    // Replayed to a client that reconnects mid-conversation.
-    this.history = [];
-    // Events belonging to the turn in flight. The CLI's transcript is the
-    // record of completed turns, but it lags for the turn happening right now,
-    // so a device joining mid-task needs these to see the work in progress.
-    this.currentTurn = [];
-    // Assistant text streamed but not yet finalised, so a device that joins
-    // mid-reply sees the half-written answer instead of a blank gap.
-    this.partialText = '';
-    this.lastActivity = Date.now();
-    this.exited = false;
-    /*
-     * Tool calls waiting for a person to approve or deny them, by the CLI's request
-     * id. The CLI is started with `--permission-prompt-tool stdio`, so in any mode
-     * that asks — `manual`, `acceptEdits` for a shell command, `plan` — it sends a
-     * `can_use_tool` control request on stdout and waits for the answer on stdin.
-     * Without this the same request was answered "no" by nobody, and the turn ended
-     * with "needs approval" and no way to give it.
-     *
-     * Kept out of `history`: a request that has been answered is not something a
-     * device joining later should be asked again. A pending one is handed to every
-     * device that attaches until somebody answers it.
-     */
-    this.pendingPermissions = new Map();
-  }
-
-  start() {
-    const args = [
-      '--print',
-      '--input-format', 'stream-json',
-      '--output-format', 'stream-json',
-      '--include-partial-messages',
-      '--verbose',
-      ...(this.model ? ['--model', this.model] : []),
-      '--permission-mode', this.permissionMode,
-      // Ask this service, over the same stdio, whenever a tool needs approval. See
-      // pendingPermissions.
-      '--permission-prompt-tool', 'stdio',
-      '--effort', this.effort,
-    ];
-    if (this.resumeSessionId) args.push('--resume', this.resumeSessionId);
-    // A name of our own, so the conversation is identifiable from outside this
-    // process the moment it starts. See the constructor.
-    if (this.startSessionId) args.push('--session-id', this.startSessionId);
-    // Same history, new conversation: this one is already being run by something
-    // else, and two processes on one transcript is the bug this avoids.
-    if (this.fork) args.push('--fork-session');
-
-    this.proc = spawn('claude', args, {
-      cwd: this.cwd,
-      env: {
-        // The user's home and the provider this deployment uses — Bedrock on the
-        // workspace box, the developer's own `claude /login` on a host. See host.js.
-        ...claudeEnv({ model: this.model }),
-        TERM: 'dumb',
-        // Prevent the CLI from thinking it's nested inside another agent.
-        CLAUDECODE: '',
-        CLAUDE_CODE_SESSION_ID: '',
-      },
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-
-    this.proc.stdout.on('data', (chunk) => this.#onStdout(chunk));
-
-    this.proc.stderr.on('data', (chunk) => {
-      const text = chunk.toString();
-      // The CLI writes progress noise to stderr; only surface real errors.
-      if (/error|fatal|exception/i.test(text)) {
-        this.#emit({ type: 'error', message: text.slice(0, 500) });
-      }
-    });
-
-    this.proc.on('exit', (code) => {
-      this.exited = true;
-      this.busy = false;
-      this.#dropPermissions('the conversation ended');
-      this.#emit({ type: 'exit', code });
-      this.emit('exited', this, code);
-    });
-
-    this.proc.on('error', (err) => {
-      this.exited = true;
-      this.busy = false;
-      this.#emit({ type: 'error', message: `failed to start claude: ${err.message}` });
-    });
-  }
-
-  #onStdout(chunk) {
-    this.buffer += chunk.toString();
-    const lines = this.buffer.split('\n');
-    // Last element may be a partial line.
-    this.buffer = lines.pop() || '';
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      let event;
-      try {
-        event = JSON.parse(trimmed);
-      } catch {
-        continue;
-      }
-      this.#translate(event);
-    }
-  }
-
-  /**
-   * Turn raw CLI events into the small vocabulary the UI needs. Doing this
-   * server-side keeps the client simple and lets the wire format stay stable
-   * if the CLI's event shapes change.
-   */
-  #translate(event) {
-    this.lastActivity = Date.now();
-
-    switch (event.type) {
-      case 'control_request':
-        this.#onControlRequest(event);
-        return;
-
-      case 'control_cancel_request': {
-        // The CLI withdrew a question — an interrupt, usually. Every device showing
-        // it has to stop offering an answer nobody is waiting for.
-        const id = event.request_id;
-        if (this.pendingPermissions.delete(id)) {
-          this.#emit({ type: 'permission_resolved', requestId: id, decision: 'cancelled' }, false);
-        }
-        return;
-      }
-
-      case 'system':
-        if (event.subtype === 'init') {
-          // A fresh session gets its id here. Register it under the manager's
-          // durable key so another device can find this live process by
-          // (cwd, sessionId) rather than by an id only one browser knows.
-          const previous = this.sessionId;
-          this.sessionId = event.session_id;
-          if (previous !== event.session_id) this.emit('sessionId', this, previous);
-          this.#emit({
-            type: 'session',
-            sessionId: event.session_id,
-            model: event.model,
-            cwd: event.cwd,
-            permissionMode: event.permissionMode,
-          });
-        }
-        return;
-
-      case 'stream_event': {
-        const inner = event.event;
-        if (!inner) return;
-        // Incremental assistant text — this is what makes replies appear live.
-        if (inner.type === 'content_block_delta' && inner.delta?.type === 'text_delta') {
-          this.partialText += inner.delta.text;
-          this.#emit({ type: 'delta', text: inner.delta.text }, false);
-        }
-        if (inner.type === 'content_block_start' && inner.content_block?.type === 'thinking') {
-          this.#emit({ type: 'thinking_start' }, false);
-        }
-        return;
-      }
-
-      case 'assistant': {
-        for (const block of event.message?.content || []) {
-          if (block.type === 'text' && block.text?.trim()) {
-            this.#emit({ type: 'assistant_text', text: block.text });
-          } else if (block.type === 'tool_use') {
-            this.#emit({
-              type: 'tool_use',
-              id: block.id,
-              name: block.name,
-              input: block.input,
-            });
-          }
-        }
-        return;
-      }
-
-      case 'user': {
-        // Tool results come back as synthetic user messages.
-        for (const block of event.message?.content || []) {
-          if (block.type === 'tool_result') {
-            const content = typeof block.content === 'string'
-              ? block.content
-              : JSON.stringify(block.content);
-            this.#emit({
-              type: 'tool_result',
-              toolUseId: block.tool_use_id,
-              isError: Boolean(block.is_error),
-              // Full payloads can be enormous; the UI only shows a preview.
-              content: (content || '').slice(0, 4000),
-            });
-          }
-        }
-        return;
-      }
-
-      case 'result': {
-        this.busy = false;
-        // The turn is now in the on-disk transcript, so the live copy is no
-        // longer needed to reconstruct it for a joining device.
-        this.currentTurn = [];
-        this.partialText = '';
-        this.#emit({
-          type: 'turn_complete',
-          isError: Boolean(event.is_error),
-          subtype: event.subtype,
-          costUsd: event.total_cost_usd,
-          durationMs: event.duration_ms,
-          sessionId: event.session_id,
-        });
-        return;
-      }
-
-      default:
-        return;
-    }
-  }
-
-  #onControlRequest(event) {
-    const request = event.request || {};
-    /*
-     * A multiple-choice question is a tool call too, once the CLI has someone to ask
-     * — but its answer is the choice, which an approve/deny card cannot carry, and
-     * approving it unchanged would hand the model a question nobody answered. Before
-     * the relay the tool did not exist in these chats at all, so it is refused with
-     * the instruction that keeps the conversation going the way it always has.
-     */
-    if (request.subtype === 'can_use_tool' && request.tool_name === 'AskUserQuestion') {
-      this.#write({
-        type: 'control_response',
-        response: {
-          subtype: 'success',
-          request_id: event.request_id,
-          response: {
-            behavior: 'deny',
-            message: 'This chat cannot show multiple-choice questions. Ask the question in your reply, '
-              + 'as plain text with the options listed, and the user will answer in their next message.',
-          },
-        },
-      });
-      return;
-    }
-    if (request.subtype !== 'can_use_tool') {
-      // Nothing else is registered by this host, so nothing else should arrive. An
-      // unanswered control request would hang the turn, so it is refused instead.
-      this.#write({
-        type: 'control_response',
-        response: { subtype: 'error', request_id: event.request_id, error: `unsupported: ${request.subtype}` },
-      });
-      return;
-    }
-    const pending = {
-      requestId: event.request_id,
-      toolName: request.tool_name || request.display_name || 'a tool',
-      toolUseId: request.tool_use_id || null,
-      description: typeof request.description === 'string' ? request.description.slice(0, 500) : '',
-      blockedPath: typeof request.blocked_path === 'string' ? request.blocked_path : null,
-      input: request.input && typeof request.input === 'object' ? request.input : {},
-      at: Date.now(),
-    };
-    this.pendingPermissions.set(pending.requestId, pending);
-    this.emit('permission', this, pending);
-    this.#emit(this.#permissionEvent(pending), false);
-  }
-
-  #permissionEvent(pending) {
-    return {
-      type: 'permission_request',
-      requestId: pending.requestId,
-      toolName: pending.toolName,
-      toolUseId: pending.toolUseId,
-      description: pending.description,
-      blockedPath: pending.blockedPath,
-      input: permissionPreview(pending),
-      at: pending.at,
-    };
-  }
-
-  /** The questions still waiting, as events, for a device that just attached. */
-  pendingPermissionEvents() {
-    return [...this.pendingPermissions.values()].map((p) => this.#permissionEvent(p));
-  }
-
-  /**
-   * Answer one permission request. `allow` runs the tool with the input it asked
-   * for; anything else denies it, with a message the model is told.
-   *
-   * The first answer wins: two phones showing one request can both tap, and the
-   * second tap finds nothing pending and is told so rather than answering twice.
-   */
-  answerPermission(requestId, decision, { by = null } = {}) {
-    const pending = this.pendingPermissions.get(requestId);
-    if (!pending) return null;
-    this.pendingPermissions.delete(requestId);
-    const allow = decision === 'allow';
-    this.#write({
-      type: 'control_response',
-      response: {
-        subtype: 'success',
-        request_id: requestId,
-        response: allow
-          ? { behavior: 'allow', updatedInput: pending.input }
-          : { behavior: 'deny', message: 'The user denied this from the TripleC chat.' },
-      },
-    });
-    this.lastActivity = Date.now();
-    const answer = { requestId, decision: allow ? 'allow' : 'deny', toolName: pending.toolName, by };
-    this.emit('permissionAnswered', this, answer, pending);
-    this.#emit({ type: 'permission_resolved', requestId, decision: answer.decision }, false);
-    return answer;
-  }
-
-  #dropPermissions(reason) {
-    for (const id of this.pendingPermissions.keys()) {
-      this.#emit({ type: 'permission_resolved', requestId: id, decision: 'cancelled', reason }, false);
-    }
-    this.pendingPermissions.clear();
-  }
-
-  #write(message) {
-    if (this.exited || !this.proc?.stdin.writable) return false;
-    this.proc.stdin.write(`${JSON.stringify(message)}\n`);
-    return true;
-  }
-
-  #emit(msg, persist = true) {
-    if (persist) {
-      this.history.push(msg);
-      // Bound memory on very long conversations.
-      if (this.history.length > 2000) this.history.splice(0, 500);
-      // Also accumulate into the in-flight turn, which a device joining
-      // mid-task replays on top of the on-disk transcript.
-      if (msg.type !== 'session') {
-        this.currentTurn.push(msg);
-        if (this.currentTurn.length > 400) this.currentTurn.splice(0, 100);
-      }
-    }
-    this.emit('event', msg);
-  }
-
-  /**
-   * Everything a device needs to render this conversation as it stands right
-   * now: the finished turns come from the transcript, and these are the events
-   * the transcript does not have yet.
-   */
-  liveTail() {
-    return {
-      events: this.currentTurn,
-      partialText: this.partialText,
-    };
-  }
-
-  send(text) {
-    if (this.exited || !this.proc?.stdin.writable) {
-      throw new Error('conversation is no longer running');
-    }
-    this.busy = true;
-    this.lastActivity = Date.now();
-    this.#emit({ type: 'user_message', text });
-    this.proc.stdin.write(
-      JSON.stringify({
-        type: 'user',
-        message: { role: 'user', content: [{ type: 'text', text }] },
-      }) + '\n',
-    );
-  }
-
-  interrupt() {
-    if (this.proc && !this.exited) {
-      // SIGINT maps to the CLI's own cancel handling.
-      this.proc.kill('SIGINT');
-      this.busy = false;
-      this.#dropPermissions('interrupted');
-      this.#emit({ type: 'interrupted' });
-    }
-  }
-
-  stop() {
-    if (this.proc && !this.exited) this.proc.kill('SIGTERM');
-  }
-}
-
 export class SessionManager {
-  constructor() {
-    this.conversations = new Map();
-    // Live conversations keyed by `cwd|sessionId` — a name every device can
-    // derive from the chat list, unlike the per-conversation UUID which only
-    // the browser that created it ever knew. This is what makes picking a chat
-    // up on another device attach to the running process instead of spawning a
-    // second one against the same transcript.
-    this.bySession = new Map();
-    // Reap idle conversations so abandoned tabs don't pin processes forever.
-    this.reaper = setInterval(() => this.#reap(), 60_000);
-    this.reaper.unref?.();
-  }
-
-  static sessionKey(cwd, sessionId) {
-    return `${cwd}|${sessionId}`;
-  }
-
-  #index(conv, previousSessionId) {
-    if (previousSessionId) {
-      this.bySession.delete(SessionManager.sessionKey(conv.cwd, previousSessionId));
-    }
-    if (conv.sessionId) {
-      this.bySession.set(SessionManager.sessionKey(conv.cwd, conv.sessionId), conv);
-    }
-  }
-
-  #forget(conv) {
-    this.conversations.delete(conv.id);
-    if (conv.sessionId) {
-      const key = SessionManager.sessionKey(conv.cwd, conv.sessionId);
-      if (this.bySession.get(key) === conv) this.bySession.delete(key);
-    }
-  }
-
-  #reap() {
-    const cutoff = Date.now() - 6 * 60 * 60 * 1000; // 6 hours idle
-    for (const conv of [...this.conversations.values()]) {
-      if (conv.exited || (!conv.busy && conv.lastActivity < cutoff)) {
-        conv.stop();
-        this.#forget(conv);
-      }
-    }
-  }
-
   async listProjects() {
     if (!hasRegistry()) await mkdir(PROJECTS_ROOT, { recursive: true });
     const projects = [];
@@ -999,24 +482,17 @@ export class SessionManager {
         try {
           const info = await stat(full);
           const sessionId = file.replace(/\.jsonl$/, '');
-          const live = this.#liveInProject(places, sessionId);
           sessions.push({
             sessionId,
-            // Where this conversation runs, which is the project's own directory
-            // for all but a worktree's — and, when a live process disagrees with
-            // the transcript about that, the process's, because that is the one a
-            // resume has to address to be adopted rather than duplicated.
-            cwd: live?.cwd || place.cwd,
+            // Where this conversation ran: the project's own directory for all but
+            // a worktree's.
+            cwd: place.cwd,
             // Which worktree it is in, or null for the project itself: a row has
             // to be able to say where it is, now that a project has more than one
             // place to be.
             worktree: place.worktree,
             mtime: info.mtimeMs,
             title: await this.#titleOf(full),
-            // Surfaced so the list can show a chat that is still working, and so
-            // any device can tell it will be joining rather than restarting.
-            live: Boolean(live),
-            busy: Boolean(live?.busy),
           });
         } catch {
           /* transcript vanished mid-scan */
@@ -1026,25 +502,6 @@ export class SessionManager {
 
     sessions.sort((a, b) => b.mtime - a.mtime);
     return sessions.slice(0, 50);
-  }
-
-  /**
-   * The live conversation for a session id, in whichever of a project's
-   * directories it is keyed under.
-   *
-   * Conversations are keyed by `(cwd, sessionId)`, and the cwd a conversation was
-   * started in is not always the one its transcript ends up under: a session that
-   * enters a worktree mid-conversation keeps the process it had. Looking the id up
-   * only where the transcript is would call that conversation dead, and then
-   * opening it would resume the transcript in a second process — the fork that
-   * `create` adopts an existing conversation to avoid.
-   */
-  #liveInProject(places, sessionId) {
-    for (const place of places) {
-      const conv = this.getBySession(place.cwd, sessionId);
-      if (conv) return conv;
-    }
-    return null;
   }
 
   /**
@@ -1099,268 +556,6 @@ export class SessionManager {
       /* unreadable transcript */
     }
     return 'Untitled conversation';
-  }
-
-  /** Read a stored transcript so a resumed chat shows its earlier messages. */
-  async loadTranscript(cwd, sessionId) {
-    // Both arguments come from the client, and both land in a filesystem path.
-    // Reaching this requires a valid session, and a logged-in user already has a
-    // shell here — so this is hygiene rather than a boundary, but an id shaped
-    // like `../../../../secrets` should never have been turned into a path.
-    if (!/^[A-Za-z0-9_-]+$/.test(String(sessionId))) {
-      throw new Error('invalid session id');
-    }
-    if (!isUnderProjects(cwd)) {
-      throw new Error('cwd must be inside the projects root');
-    }
-
-    const file = join(await transcriptDir(cwd), `${sessionId}.jsonl`);
-    let raw;
-    try {
-      raw = await readFile(file, 'utf8');
-    } catch {
-      return [];
-    }
-
-    const messages = [];
-    for (const line of raw.split('\n')) {
-      if (!line.trim()) continue;
-      let entry;
-      try {
-        entry = JSON.parse(line);
-      } catch {
-        continue;
-      }
-
-      const content = entry.message?.content;
-      if (entry.type === 'user') {
-        const text = typeof content === 'string'
-          ? content
-          : (content || []).find((b) => b.type === 'text')?.text;
-        // Skip tool-result echoes; they aren't things the user typed.
-        const isToolResult = Array.isArray(content) && content.some((b) => b.type === 'tool_result');
-        if (text?.trim() && !isToolResult && !isSyntheticUserText(text)) {
-          messages.push({ type: 'user_message', text });
-        }
-      } else if (entry.type === 'assistant') {
-        for (const block of content || []) {
-          if (block.type === 'text' && block.text?.trim()) {
-            messages.push({ type: 'assistant_text', text: block.text });
-          } else if (block.type === 'tool_use') {
-            messages.push({
-              type: 'tool_use',
-              id: block.id,
-              name: block.name,
-              input: block.input,
-            });
-          }
-        }
-      }
-    }
-    return messages.slice(-400);
-  }
-
-  /**
-   * Get the live conversation for a stored session, if one is still running.
-   * This is the device-switching primitive: two browsers asking for the same
-   * (cwd, sessionId) get the same process.
-   */
-  getBySession(cwd, sessionId) {
-    const conv = this.bySession.get(SessionManager.sessionKey(cwd, sessionId));
-    if (conv && conv.exited) {
-      this.#forget(conv);
-      return null;
-    }
-    return conv || null;
-  }
-
-  /**
-   * The live conversation for a session id, under the directory it was asked for
-   * or under any other.
-   *
-   * The key is `(cwd, sessionId)` because that is what a client can derive from a
-   * chat list, but the conversation is the id, and the two legitimately disagree:
-   * a session that moves into a worktree mid-conversation keeps the process it
-   * had while its transcript moves to the worktree's directory. A client that
-   * then sends the worktree path — which it should, because that is where the
-   * conversation is recorded — missed this process entirely and got a second one
-   * resuming the same transcript.
-   *
-   * The exact pair still wins, so two projects cannot be confused for one
-   * another; the id alone is the fallback, and it can only match a conversation
-   * this service is already running.
-   */
-  liveSession(sessionId, cwd = null) {
-    if (!sessionId) return null;
-    if (cwd) {
-      const exact = this.getBySession(cwd, sessionId);
-      if (exact) return exact;
-    }
-    for (const conv of this.conversations.values()) {
-      if (!conv.exited && conv.sessionId === sessionId) return conv;
-    }
-    return null;
-  }
-
-  /** The pids of every process this service is running a conversation in. */
-  livePids() {
-    return [...this.conversations.values()]
-      .filter((conv) => !conv.exited && conv.proc?.pid)
-      .map((conv) => conv.proc.pid);
-  }
-
-  /**
-   * Open a conversation. If the requested session already has a live process,
-   * adopt it rather than starting a second `claude --resume` against the same
-   * transcript — two processes sharing one transcript is what made a refresh or
-   * a device switch land in an idle session waiting for a new command.
-   *
-   * `fork` is for the case this service cannot adopt: the conversation is live,
-   * but in a process belonging to something else on this box — the editor's
-   * panel, a terminal, a timer. There is no joining those from here, so the
-   * choice is between appending to a transcript another process is writing and
-   * resuming a copy of it. The copy wins; see the constructor's `fork`.
-   */
-  create({ cwd, model, permissionMode, effort, resumeSessionId, fork = false }) {
-    if (!isUnderProjects(cwd)) {
-      throw new Error('cwd must be inside the projects root');
-    }
-    // For the audit trail. The root itself is a place a chat can start but no project.
-    const project = projectFor(cwd) || { name: projectLabel(cwd) };
-
-    if (resumeSessionId) {
-      const existing = this.liveSession(resumeSessionId, cwd);
-      if (existing) return existing;
-    }
-
-    /*
-     * A ceiling on processes, not on chats. Each live conversation is a `claude`
-     * holding a few hundred MB, and on a developer VM those share memory with
-     * the developer's own builds, containers and test runs. Joining a live one
-     * (above) never counts against it; starting a new process does.
-     */
-    const live = [...this.conversations.values()].filter((c) => !c.exited).length;
-    if (live >= MAX_LIVE_SESSIONS) {
-      const err = new Error(
-        `${live} chats are already running on this machine, which is its limit ` +
-          `(maxLiveSessions ${MAX_LIVE_SESSIONS}). Stop one from the admin page, or ` +
-          'close one you are done with, and try again.',
-      );
-      err.code = 'ELIMIT';
-      throw err;
-    }
-
-    const id = randomUUID();
-    const conv = new Conversation({ id, cwd, model, permissionMode, effort, resumeSessionId, fork });
-    this.conversations.set(id, conv);
-    // Reachable by key immediately, resumed or new, because this service names
-    // the new ones itself. A fork is the one conversation whose id is not known
-    // yet, and it is indexed when `system/init` says what the CLI called it.
-    this.#index(conv);
-    conv.on('sessionId', (c, previous) => this.#index(c, previous));
-    conv.on('exited', (c, code) => {
-      audit('session_stop', { conversationId: c.id, sessionId: c.sessionId, project: project.name, cwd: c.cwd, exitCode: code });
-    });
-    conv.on('permissionAnswered', (c, answer) => {
-      audit('permission_decision', {
-        conversationId: c.id,
-        sessionId: c.sessionId,
-        project: project.name,
-        tool: answer.toolName,
-        decision: answer.decision,
-        by: answer.by || undefined,
-      });
-    });
-    conv.on('permission', (c, pending) => {
-      audit('permission_request', { conversationId: c.id, sessionId: c.sessionId, project: project.name, tool: pending.toolName });
-    });
-    conv.start();
-    audit('session_start', {
-      conversationId: id,
-      sessionId: conv.sessionId,
-      project: project.name,
-      cwd,
-      permissionMode: conv.permissionMode,
-      model: conv.model || 'cli-default',
-      resumed: Boolean(resumeSessionId),
-      fork: conv.fork,
-      pid: conv.proc?.pid,
-    });
-    return conv;
-  }
-
-  get(id) {
-    return this.conversations.get(id);
-  }
-
-  /**
-   * Every conversation this service owns, as plain data for the admin surface.
-   *
-   * Deliberately a projection rather than the objects themselves: the caller is a
-   * JSON route, and handing it `Conversation` instances would put the process
-   * handle, the event history and the emitter's listener list one
-   * `JSON.stringify` away from a response body.
-   *
-   * The pid is the interesting field. These processes are children of
-   * `claude-chat.service`, so they are the ones a deploy takes with it, and the
-   * only way to see how much memory they hold is to go and look.
-   */
-  inventory() {
-    return [...this.conversations.values()].map((conv) => ({
-      id: conv.id,
-      cwd: conv.cwd,
-      project: projectLabel(conv.cwd),
-      sessionId: conv.sessionId,
-      model: conv.model,
-      permissionMode: conv.permissionMode,
-      effort: conv.effort,
-      busy: conv.busy,
-      exited: conv.exited,
-      pid: conv.proc?.pid ?? null,
-      lastActivity: conv.lastActivity,
-      events: conv.history.length,
-    }));
-  }
-
-  /**
-   * Who is live and who is working, with no disk access at all.
-   *
-   * This is the half of `listProjects()` that can be polled. That one stats every
-   * transcript and reads each file from the start to build a title, which is fine
-   * once per screen and ruinous every few seconds — so a client that wants to keep
-   * a badge honest while the user is looking at something else asks for this
-   * instead. Everything here is already in memory.
-   */
-  liveSummary() {
-    const sessions = [];
-    for (const conv of this.conversations.values()) {
-      if (conv.exited || !conv.sessionId) continue;
-      sessions.push({
-        cwd: conv.cwd,
-        sessionId: conv.sessionId,
-        busy: conv.busy,
-        lastActivity: conv.lastActivity,
-      });
-    }
-    return sessions;
-  }
-
-  /**
-   * Stop one conversation by the id the admin surface shows.
-   *
-   * SIGTERM and forget, which is what `#reap` does to an idle one — so this is the
-   * reaper on demand rather than a new way to end a process. Whether stopping a
-   * *busy* one is allowed is decided by the route, not here: this layer has no way
-   * to ask the user anything.
-   */
-  stopConversation(id, { by = 'admin' } = {}) {
-    const conv = this.conversations.get(id);
-    if (!conv) return null;
-    const wasBusy = conv.busy;
-    audit('session_stop_requested', { conversationId: id, sessionId: conv.sessionId, cwd: conv.cwd, busy: wasBusy, by });
-    conv.stop();
-    this.#forget(conv);
-    return { id, cwd: conv.cwd, sessionId: conv.sessionId, wasBusy };
   }
 
   /**
@@ -1467,15 +662,16 @@ export class SessionManager {
   }
 
   /**
-   * Live conversations working in a project, so it isn't deleted from under one.
+   * Agent processes — `claude` or `codex`, from any surface — running in a project,
+   * so it isn't deleted from under one.
    *
-   * Anywhere inside the directory, not only at its root: a conversation in a
-   * worktree is a conversation in this project, and the caller is about to
-   * `rm -rf` the tree it is standing in.
+   * Anywhere inside the directory, not only at its root: an agent in a slot is an
+   * agent in this project, and the caller is about to `rm -rf` the tree it is
+   * standing in. Read from /proc, so it costs a directory scan and no git.
    */
-  #liveIn(cwd) {
-    const inside = (c) => c.cwd === cwd || c.cwd.startsWith(`${cwd}/`);
-    return [...this.conversations.values()].filter((c) => inside(c) && !c.exited);
+  async #agentsIn(cwd) {
+    const inside = (c) => c === cwd || String(c).startsWith(`${cwd}/`);
+    return (await claudeCwds()).filter((p) => inside(p.cwd));
   }
 
   /**
@@ -1515,7 +711,7 @@ export class SessionManager {
       unpushedBranches: [],
       stashes: 0,
       ignored: [],
-      live: this.#liveIn(path).map((c) => ({ sessionId: c.sessionId, busy: c.busy })),
+      agents: (await this.#agentsIn(path)).length,
       transcripts: (await this.listSessions(path)).length,
     };
 
@@ -1581,18 +777,15 @@ export class SessionManager {
   }
 
   /**
-   * A project's slots and who is in each one. See slots.js.
-   *
-   * Other surfaces' processes are found from `/proc` with this service's own taken
-   * out, so a slot with a chat of ours in it is not also counted as held elsewhere.
+   * A project's slots and who is in each one. See slots.js. Every agent process is
+   * another surface's — this service runs none — so all of them count as holding
+   * the slot they are in.
    */
   async slots(name) {
     const path = projectPathFor(name);
     const info = await stat(path).catch(() => null);
     if (!info?.isDirectory()) throw new Error(`no project named "${name}"`);
-    const mine = new Set(this.livePids());
-    const others = (await claudeCwds()).filter((p) => !mine.has(p.pid));
-    return { name, path, ...(await listSlots(path, { live: this.liveSummary(), others })) };
+    return { name, path, ...(await listSlots(path, { others: await claudeCwds() })) };
   }
 
   /** Create a slot if it is missing and refresh it if that is safe. See slots.js. */
@@ -1644,10 +837,8 @@ export class SessionManager {
       throw new Blocked(message, { status, steps });
     };
 
-    if (!force) {
-      if (status.live.some((c) => c.busy)) {
-        block('a chat in this project is still working — stop it first, or force the removal');
-      }
+    if (!force && status.agents) {
+      block(`${status.agents} agent session${status.agents === 1 ? ' is' : 's are'} still running in this project — end ${status.agents === 1 ? 'it' : 'them'} first (exit Claude in its pane), or force the removal`);
     }
 
     // Everything below protects work from being deleted unsaved, which is exactly
@@ -1758,14 +949,6 @@ export class SessionManager {
       // containing it commits the gitlink pointing at it, or the outer repo's
       // history references a commit that only this disk has.
       for (const repo of [...status.repos].reverse()) await save(repo);
-    }
-
-    // Stop the processes before the directory goes away: a `claude` whose cwd has
-    // been deleted keeps running against a working directory that no longer
-    // exists, which fails in far more confusing ways than being stopped here.
-    for (const conv of this.#liveIn(path)) {
-      conv.stop();
-      this.#forget(conv);
     }
 
     await rm(path, { recursive: true, force: true });
@@ -2019,7 +1202,6 @@ export class SessionManager {
 export {
   PROJECTS_ROOT,
   CLAUDE_HOME,
-  DEFAULT_MODEL,
   mangleCwd,
   transcriptDir,
   projectPlaces,

@@ -243,8 +243,6 @@ test('env: the default contract, exactly', () => {
     ['TRIPLEC_MUX_PANES', '8'],
     ['TRIPLEC_MUX_WORKSPACES', '5'],
     ['CLAUDE_AUTH_MODE', 'login'],
-    ['DEFAULT_PERMISSION_MODE', 'manual'],
-    ['DEFAULT_EFFORT', 'high'],
     ['TRIPLEC_LOGIN_PATH', '1'],
     ['PORT', '9997'],
     ['BIND_ADDRESS', '127.0.0.1'],
@@ -252,7 +250,6 @@ test('env: the default contract, exactly', () => {
     ['CW_AUTH_MODE', 'password'],
     ['CW_SINGLE_OWNER', '1'],
     ['TRIPLEC_SECRETS_FILE', '/home/dev/.config/triplec/secrets.env'],
-    ['MAX_LIVE_SESSIONS', '8'],
     ['PWA_NAME', ''],
     ['TRIPLEC_AUDIT', '1'],
     ['CW_PUSH_DIR', '/home/dev/.local/state/triplec/push'],
@@ -264,8 +261,11 @@ test('env: the default contract, exactly', () => {
 test('env: no projects means no projects file', () => {
   assert.equal(env(withChange('projects', [])).TRIPLEC_PROJECTS_FILE, undefined);
 });
-test('env: "default" permission mode is written as manual', () => {
-  assert.equal(env(withChange('claude.permissionMode', 'default')).DEFAULT_PERMISSION_MODE, 'manual');
+test('env: the chat-only keys are still accepted but written nowhere', () => {
+  const e = env(withChange('claude.permissionMode', 'acceptEdits'));
+  assert.equal(e.DEFAULT_PERMISSION_MODE, undefined);
+  assert.equal(e.DEFAULT_EFFORT, undefined);
+  assert.equal(e.MAX_LIVE_SESSIONS, undefined);
 });
 test('env: model line only when set', () => {
   assert.equal(env(example).ANTHROPIC_MODEL, undefined);

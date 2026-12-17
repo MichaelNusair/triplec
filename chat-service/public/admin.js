@@ -1,10 +1,10 @@
 /*
  * The operations page: what is running on this box, and how to stop one of it.
  *
- * Dependency-free and separate from app.js on purpose. This is the page you open
- * when the chat is misbehaving, so it must not share a bundle with the chat — a
- * load-time error in one would otherwise take the other with it, and this is the
- * surface you would be using to find out why.
+ * Dependency-free and separate from mux.js on purpose. This is the page you open
+ * when the mux is misbehaving, so it must not share a bundle with it — a load-time
+ * error in one would otherwise take the other with it, and this is the surface you
+ * would be using to find out why.
  *
  * Everything it shows comes from GET /api/admin/overview. See chat-service/admin.js
  * for where the numbers come from and why the broker is inspected from outside.
@@ -12,7 +12,7 @@
 
 const $ = (sel) => document.querySelector(sel);
 
-// A deliberate copy of app.js's helper rather than a shared module: these pages
+// A deliberate copy of the other pages' helper rather than a shared module: these pages
 // load as plain scripts, and any session can expire while this one is polling. The
 // failure it prevents — a dashboard showing stale rows forever after the cookie
 // died — is the same one, so the handling is the same.
@@ -57,7 +57,7 @@ function duration(seconds) {
   return `${Math.round(seconds / 86400)}d`;
 }
 
-/** Rendered into the same `.row` shape the chat list uses, so it reads as one app. */
+/** Rendered into style.css's `.row` shape, so it reads as one app. */
 function row({ title, sub, badges = [], action = null }) {
   const el = document.createElement('div');
   el.className = 'row admin-row';
@@ -195,16 +195,6 @@ async function kill(kind, target, label) {
  * still enforces them, and still refuses anything this page gets wrong.
  */
 const SURFACES = {
-  chat: {
-    noun: 'chat conversation',
-    verb: 'Stop',
-    risk: 'a turn in flight cannot be recovered',
-    targets: (list) => list.map((s) => ({
-      target: s.id,
-      group: groupKey(s),
-      live: s.busy ? 'working right now' : null,
-    })),
-  },
   broker: {
     noun: 'editor panel session',
     verb: 'Stop',
@@ -727,7 +717,7 @@ async function postSettings(form, body) {
 
 async function applySettings() {
   const paths = settings.last?.pendingApply || [];
-  if (!confirm(`Install ${paths.join(', ')} on this box now?\n\nThis restarts the chat service, which ends any chat turn in progress. Terminals and the editor keep running.`)) return;
+  if (!confirm(`Install ${paths.join(', ')} on this box now?\n\nThis restarts the chat service, which serves these pages. Terminals and the editor keep running.`)) return;
   settings.applying = true;
   paintSettings($('#settings-form'));
   try {
@@ -789,33 +779,6 @@ function renderUnits(units) {
       </div>`,
     )
     .join('');
-}
-
-function renderChat(sessions) {
-  const el = $('#surface-chat');
-  el.innerHTML = '';
-  if (!sessions.length) {
-    el.appendChild(empty('No chat conversations running.'));
-    return;
-  }
-  for (const [name, group] of byProject(sessions)) {
-    if (group.length > 1) el.appendChild(groupHeading('chat', name, group));
-    for (const s of group) el.appendChild(chatRow(s));
-  }
-}
-
-function chatRow(s) {
-  const badges = [];
-  if (s.busy) badges.push(badge('working', 'hot'));
-  if (!s.alive) badges.push(badge('process gone', 'warn'));
-  return row({
-    title: groupKey(s),
-    sub:
-      `${escapeHtml(s.sessionId ? `${s.sessionId.slice(0, 8)}…` : 'starting')} · ` +
-      `${rss(s.rssKb)} · ${duration(s.ageSeconds)} · ${escapeHtml(s.permissionMode)}`,
-    badges,
-    action: { label: 'Stop', onClick: () => kill('chat', s.id, `the ${s.project} chat`) },
-  });
 }
 
 function renderBroker(sessions) {
@@ -948,19 +911,17 @@ async function refresh() {
     renderUpdates(data.updates);
     renderSettings(data.config, data.updates?.applied || null);
     renderUnits(data.units);
-    renderChat(data.surfaces.chat);
     renderBroker(data.surfaces.broker);
     renderTmux(data.surfaces.tmux);
     for (const kind of Object.keys(SURFACES)) setStopAll(kind, data.surfaces[kind]);
 
     const total =
-      data.surfaces.chat.length + data.surfaces.broker.length + data.surfaces.tmux.length;
+      data.surfaces.broker.length + data.surfaces.tmux.length;
     $('#admin-sub').textContent = `${total} session${total === 1 ? '' : 's'} · updated ${new Date(data.generatedAt).toLocaleTimeString()}`;
     $('#admin-footer').textContent =
       'Stopping a conversation here does not delete its transcript, so it can be '
-      + 'resumed from the chat list afterwards. A deploy restarts claude-chat, which '
-      + 'ends every chat conversation on this page — the editor and terminal '
-      + 'surfaces survive it.';
+      + 'resumed afterwards (claude --resume). A deploy restarts the chat service, '
+      + 'which serves these pages; the editor and terminal sessions survive it.';
   } catch (err) {
     if (redirecting) return;
     failures += 1;

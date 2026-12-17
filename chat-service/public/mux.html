@@ -4,12 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#141413">
 <meta name="deployment" content="">
 <meta name="build" content="">
 <!-- slots=N panes=N workspaces=N: the deployment's `mux` setting, filled in by server.js. -->
 <meta name="limits" content="">
 <title>Mux · TripleC</title>
 <link rel="icon" href="/chat/pwa-icons/icon-192.png">
+<!-- The app's manifest. This page is where TripleC is installed from, now that the
+     chat page that used to link it is gone (2026-12-17): its start_url is this page.
+     use-credentials is required: a manifest is fetched with credentials omitted by
+     default, which means a 401 behind the login and no install prompt. The overlay
+     leaves it alone here (mobile-overlay.js only re-links manifests outside the mux). -->
+<link rel="manifest" href="/chat/manifest.webmanifest" crossorigin="use-credentials">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TripleC">
+<link rel="apple-touch-icon" href="/chat/pwa-icons/icon-192.png">
 <link rel="stylesheet" href="/chat/style.css">
 <link rel="stylesheet" href="/chat/mux.css">
 </head>
@@ -29,10 +40,9 @@
 
 <!--
   The desktop surface: every project's worktree slots down the side, and the
-  conversations in them side by side. Each pane is the chat app itself, framed
-  (`/chat/?embed=1`), so a conversation started here is the same conversation the
-  phone opens from its list — owned by claude-chat.service, not by this page, and
-  still running after the laptop that started it has shut. See mux.js.
+  agents in them side by side. Each pane frames a terminal page (`/chat/term?embed=1`)
+  on that slot's tmux session — owned by the tmux unit, not by this page, and still
+  running after the laptop that started it has shut. See mux.js.
 -->
 <aside id="mux-side" class="mux-side">
   <header class="mux-head">
@@ -61,8 +71,7 @@
 
   <!-- What a + opens: a terminal with the real Claude Code CLI — or Codex's — in
        the tmux session `cc` keeps for that slot, or a shell, a bare bash in the slot
-       in a tmux session of its own beside the agent's. The chat is not offered: it is
-       deprecated, and a chat pane left in a saved layout only offers a way out. -->
+       in a tmux session of its own beside the agent's. -->
   <div class="mux-kinds" role="group" aria-label="New panes open as">
     <span class="mux-kinds-label">New</span>
     <button type="button" data-kind="terminal" data-agent="claude" title="New panes open Claude Code in a terminal">Claude</button>
@@ -70,8 +79,7 @@
     <button type="button" data-kind="shell" title="New panes open a bare shell in the slot — no Claude">Shell</button>
   </div>
 
-  <!-- Adding a project lives beside the list it adds to. It used to be only in the
-       chat's "New chat" screen, which is deprecated with the chat. -->
+  <!-- Adding a project lives beside the list it adds to. -->
   <div class="mux-filter-row">
     <input id="mux-filter" class="mux-filter" type="search" placeholder="Filter projects" autocomplete="off">
     <button type="button" id="mux-new-project" class="mux-add" title="Add a project: clone one from GitHub, or create one" aria-label="Add a project">+</button>
@@ -92,8 +100,8 @@
 
 <main id="mux-grid" class="mux-grid"></main>
 
-<!-- Adding a project: clone a repository, or start an empty one. The same routes
-     the chat's New chat screen used, and the same server-side checks behind them. -->
+<!-- Adding a project: clone a repository, or start an empty one. The checks that
+     matter are the server's. -->
 <div id="mux-add-sheet" class="sheet hidden">
   <div class="sheet-backdrop" data-close-add></div>
   <div class="sheet-body mux-dialog" role="dialog" aria-modal="true" aria-labelledby="mux-add-title">

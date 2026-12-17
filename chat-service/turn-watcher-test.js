@@ -113,11 +113,10 @@ async function write(cwd, session, ...lines) {
 }
 
 /** A watcher wired to fakes: one subscribed device, and a notify that just records. */
-function watcherWith({ live = [], devices = 1, notify, mux = false } = {}) {
+function watcherWith({ devices = 1, notify, mux = false } = {}) {
   const sent = [];
   const watcher = createTurnWatcher({
     mux,
-    liveSessions: () => live,
     subscriptions: async () => Array.from({ length: devices }, (_, i) => ({ endpoint: `https://push.example/${i}` })),
     notify: notify || (async (payload, opts) => { sent.push({ payload, opts }); }),
     log: () => {},
@@ -422,27 +421,20 @@ section('A turn that stopped to ask you something is the one buzz worth having:'
   ok(sent.length === 4, 'a question left unanswered half an hour ago woke the phone now');
 }
 
-section('The conversations this app drives are the app\'s business, not the lock screen\'s:');
+section('Every conversation on the box is announced, whichever surface runs it:');
 {
-  const live = [{ cwd: OTHER, sessionId: S3, busy: false }];
-  const { watcher, sent } = watcherWith({ live });
+  // Until 2026-12-17 the chat app's own conversations were left out, by session id;
+  // with the chat gone nothing on the box announces itself, so nothing is left out.
+  const { watcher, sent } = watcherWith();
   await watcher.scan();
 
-  await write(OTHER, S3, userText('hello'), assistant('Hello — this one is in the chat app.'));
+  await write(OTHER, S3, userText('hello'), assistant('Hello from a terminal.'));
   await watcher.scan();
-  ok(sent.length === 0, 'a conversation held in the chat app was pushed to the phone as well');
+  ok(sent.length === 1 && sent[0].payload.title === 'personal: other', 'a terminal conversation was not pushed');
 
-  // The process has exited, so it is no longer live — but its final message is
-  // still on screen in the app that ran it.
-  live.length = 0;
-  await write(OTHER, S3, userText('hello'), assistant('Hello — this one is in the chat app.'), assistant('And a last word.'));
-  await watcher.scan();
-  ok(sent.length === 0, 'a chat conversation that has just exited was announced after the fact');
-
-  // A different session in the same project is not the app's, and must still work.
   await write(OTHER, S1, userText('from the panel'), assistant('Panel answer.'));
   await watcher.scan();
-  ok(sent.length === 1 && sent[0].payload.title === 'personal: other', 'a panel session in a project the app is also using was suppressed');
+  ok(sent.length === 2, 'a second conversation in the same project was suppressed');
 }
 
 section('Old news is not news:');

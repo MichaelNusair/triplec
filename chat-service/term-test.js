@@ -992,7 +992,8 @@ console.log('terminal panes in the mux');
   w.Notification = undefined;
   w.localStorage.setItem('triplec-mux', JSON.stringify({
     layout: 2, expanded: ['demo'],
-    // Saved before terminals existed: no `kind` on the pane.
+    // Saved before terminals existed — no `kind` on the pane — and so a chat, which
+    // was removed on 2026-12-17.
     panes: [{ project: 'demo', slot: 4, cwd: slotCwd(4), sessionId: 's4', title: 'old chat' }],
   }));
   const errors = [];
@@ -1003,8 +1004,9 @@ console.log('terminal panes in the mux');
   const doc = w.document;
 
   check('the mux boots', errors.length === 0, errors.join('; '));
-  check('a layout from before terminals loads as chats', mux.state.panes[0].kind === 'chat'
-    && new URL(mux.state.panes[0].frame.src).pathname === '/chat/');
+  check('a layout from before terminals loads as that slot\'s terminal, the chat being gone',
+    mux.state.panes[0].kind === 'terminal' && new URL(mux.state.panes[0].frame.src).pathname === '/chat/term'
+      && new URL(mux.state.panes[0].frame.src).searchParams.get('slot') === '4', mux.state.panes[0].frame?.src);
   const row2 = doc.querySelector(`.mux-slot[data-cwd="${slotCwd(2)}"]`);
   check('a slot with a terminal session says so, and is not "somewhere else"',
     /terminal/.test(row2?.querySelector('.mux-slot-facts')?.textContent || '')
@@ -1074,18 +1076,7 @@ console.log('terminal panes in the mux');
   await mux.pollTerminals();
   check('and when it stops, unwatched, its ring lights', !pane0.busy && pane0.attention);
 
-  // Switching kinds keeps the place and stops nothing. Slot 2 has no chat yet, so the
-  // chat would be a new agent beside the terminal's Claude — which is asked about.
-  let asked = 0;
-  w.confirm = () => { asked++; return true; };
-  const before = calls.length;
-  mux.switchKind(pane0);
-  await sleep(20);
-  check('a chat beside a running terminal is asked about first', asked === 1, `asked ${asked}`);
-  check('the header switch puts the same slot\'s chat in the pane', pane0.kind === 'chat' && pane0.slot === 2
-    && new URL(pane0.frame.src).pathname === '/chat/');
-  check('a chat pane has no 📎 — that is a terminal\'s', pane0.el.querySelector('[data-act="attach"]').hidden);
-  check('…and stops nothing on the way', calls.slice(before).every((c) => c.method === 'GET' || c.url === '/api/slots/prepare'));
+  check('a terminal pane has 📎', !pane0.el.querySelector('[data-act="attach"]').hidden);
   check('the layout saves each pane\'s kind', JSON.parse(w.localStorage.getItem('triplec-mux')).panes[1].kind === 'terminal');
 
   // A bare shell on a slot: from the row's $, beside a running Claude, asking nothing.
@@ -1125,7 +1116,7 @@ console.log('terminal panes in the mux');
   check("…and its Codex puts the slot's terminal back, starting Codex",
     pane0.kind === 'terminal' && pane0.agent === 'codex' && new URL(pane0.frame.src).searchParams.get('agent') === 'codex', pane0.frame?.src);
   check('a terminal pane has no way to a chat', pane0.el.querySelector('[data-act="kind"]').hidden
-    && pane0.el.querySelector('[data-act="codex"]').hidden && pane0.el.querySelector('[data-act="new"]').hidden);
+    && pane0.el.querySelector('[data-act="codex"]').hidden && !pane0.el.querySelector('[data-act="new"]'));
   w.close();
 }
 

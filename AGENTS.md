@@ -25,9 +25,9 @@ same session can run OpenAI's Codex CLI instead (`CC_AGENT=codex` in
 `claude-<name>` name either way, because slot occupancy and the reset on exit look
 for that name. The pane can also be a plain shell, a command line of your own, or the box's own Chrome. On a
 phone it is one pane at a time. A full VS Code (code-server) is at `/editor/`, and
-`/chat/admin` is the operations page. The older chat — a UI over `claude` driven
-through `--input-format stream-json`, one process per conversation — is still
-served at `/chat/` but is deprecated in favour of the Mux. Claude runs with
+`/chat/admin` is the operations page. (The older chat — a UI over `claude` driven
+through `--input-format stream-json` — was removed on 2026-12-17; `/chat/` now
+redirects to the Mux.) Claude runs with
 `--permission-mode bypassPermissions` by default, so it executes shell commands
 without prompting.
 
@@ -203,10 +203,7 @@ itself is not something you will do on an internet-facing deployment.
 ```bash
 npm run test:auth      # must be 122/122 or better; never fewer checks than before
 npm run test:host      # 95/95; host mode against a fake CLI — providers, relay, registry, trusted-header
-npm run test:client    # the chat client booted in jsdom
-npm run test:panes     # several projects at once; what closing a tab must not do
-npm run test:read      # 94 checks; Read aloud in the chat
-npm run test:talk      # 110 checks; Talk it over, and that it never reaches Claude
+npm run test:load      # the box-load sampler behind the Mux's "still waiting" line
 npm run test:overlay   # 664/664; the editor overlay: chords, drafts, clipboard, speech
 npm run test:polish    # 19/19; the dictation cleanup's bounds, and its failure paths
 npm run test:speak     # 198/198; where a read-aloud message is cut, and every refusal
@@ -311,8 +308,8 @@ Two things to know about it:
 
 Several Claude sessions run on this box at once, and more than one of them is
 usually in *this* directory: the tmux session `cc triplec` opens (which is also the
-Mux's terminal on the main checkout), every conversation in the editor's panel and
-in the chat — one `claude` process each, keyed by cwd and conversation id — and
+Mux's terminal on the main checkout), every conversation in the editor's panel —
+one `claude` process each, keyed by cwd and conversation id — and
 whatever a phone has open. They hold separate context, they cannot see each other,
 and they share one working tree, one index and one stash stack. Nothing arbitrates
 between them. (The Mux's slots are the exception: each is a worktree of its own —
@@ -395,8 +392,11 @@ chat-service/            The chat backend + PWA client. The security boundary.
   test-port.js           freePort(), for a test that boots a server: the kernel
                          picks, so test files can run side by side.
   server.js              HTTP routes, static files, WebSocket upgrade gate.
-  session-manager.js     One `claude` process per conversation; transcripts;
-                         the project lifecycle (create, clone, remove).
+  session-manager.js     Projects and their lifecycle (create, clone, remove),
+                         transcripts on disk, slots. Runs no `claude` itself.
+  load.js                How busy the box is (CPU, PSI, swap, event-loop lag),
+                         sampled every 2s and served from memory at /api/load
+                         so the Mux can say why a read is slow.
   slots.js               Standing worktrees per project (.claude/worktrees/slot-N,
                          ten by default, `mux.slots`), made on clone/create and
                          on first use; starting something new in one
@@ -456,9 +456,8 @@ chat-service/            The chat backend + PWA client. The security boundary.
                          an unanswered `AskUserQuestion` at the tail is
                          `'question'`, which neither source can see on its own.
                          Depends on nothing in this service but the transcript
-                         path helper and the synthetic-prompt filter — the chat
-                         service is meant to be retired, and this should move
-                         rather than be rewritten.
+                         path helper and the synthetic-prompt filter, so it
+                         can move rather than be rewritten.
   status-test.js         That the two sources stay separated: a broker answer
                          wins, a missing one falls back, and neither may claim a
                          conversation is idle when that is not known. That a
@@ -503,10 +502,6 @@ chat-service/            The chat backend + PWA client. The security boundary.
                          ~2s after the tap, cached by a hash of what it says, and
                          capped by a daily character budget per provider, since
                          two of the three bill per character.
-  smoke-test.js          Boots app.js in jsdom — catches load-time breakage.
-                         Also the notification switch, against stubbed
-                         Notification/PushManager/serviceWorker: every way that
-                         switch can lie is invisible from a desktop browser.
   polish-test.js         The cleanup's guard rails: what `looksLikeCleanup`
                          must reject, and that every failure path hands the
                          raw transcript back.
@@ -527,14 +522,12 @@ chat-service/            The chat backend + PWA client. The security boundary.
   admin-test.js          Both halves of /chat/admin against a fake box having
                          every failure this project has had, at once. What it
                          refuses to signal is the code under test.
-  pane-test.js           Several projects open at once — a tab is a project, not
-                         a conversation: a background project rendering off
-                         screen, the live cap, switching chats inside one tab,
-                         and that neither that nor closing a tab stops anything.
   mux-test.js            Slots and workspaces against real git (a refresh never
                          loses an edit or a commit; removal refuses over a dirty
                          slot), the mux in jsdom — layouts, two windows, swaps,
-                         project management — and the chat embedded in its panes.
+                         project management, and that no chat is offered.
+  load-test.js           The load sampler's /proc parsers and verdicts, and the
+                         Mux's waiting line in jsdom.
   term-test.js           Terminal and shell panes from `cc` to the page: exact
                          tmux targets against a fake tmux, the relay on a real
                          pty, /ws/term end to end through a fake `cc`, a command
@@ -543,8 +536,7 @@ chat-service/            The chat backend + PWA client. The security boundary.
                          view; term.html + term.js + term.css for a terminal pane;
                          browser.html + browser.js + browser.css for the Browser
                          pane; admin.html + admin.js for the operations surface;
-                         login.html; and index.html + app.js + style.css, the
-                         deprecated chat (style.css is shared with the Mux).
+                         login.html; style.css, shared by all of them.
 
 deploy/host/             Host mode: install onto an existing Ubuntu 24.04 VM as its
                          developer (install.sh, upgrade.sh, uninstall.sh), the
@@ -667,9 +659,7 @@ is "keep running full deploys from here, not from the workspace".
 
 First settle whether the new build is even live, because "deployed" and "running"
 are different facts and half of this section is wasted on the gap. The box page,
-`/chat/admin`, names the running build (`v3.0.0 · 33d370b · deployed 2h ago`), and
-the deprecated chat's Settings carries the same line and says so again if the open
-tab was served by an older one. From a shell on the box, the stamp itself is the
+`/chat/admin`, names the running build (`v3.0.0 · 33d370b · deployed 2h ago`). From a shell on the box, the stamp itself is the
 answer: `cat /opt/claude-web/chat-service/build.json` — `/api/version` serves the
 same thing but is gated like every other route, so curl gets the login. If the id is the
 commit you expected, the deploy worked and the bug is yours.
@@ -691,54 +681,27 @@ deliberately when `AUTH_PASSWORD` or `SESSION_SECRET` is missing, and the error
 message says so. That is correct behaviour, not a crash — find out why
 `/etc/claude-auth.env` is empty.
 
-### "Add a feature to the chat"
+### "Add a feature for working with an agent"
 
-First ask whether it belongs in the Mux instead. The chat list and chat panes are
-deprecated — each carries a banner pointing at the Mux, and the Mux marks the Chat
-kind of pane the same way — so a new feature for working with an agent goes in
-`public/mux.js` (the sidebar, panes, layouts) or `public/term.js` (a terminal
-pane), with routes in `server.js` and `terminal.js`; see
-[The mux and its slots](#the-mux-and-its-slots). A fix to the chat itself still
-goes where it always did:
+It goes in the Mux: `public/mux.js` (the sidebar, panes, layouts) or
+`public/term.js` (a terminal pane), with routes in `server.js` and `terminal.js`;
+see [The mux and its slots](#the-mux-and-its-slots). Client requests go through
+the `api()` wrapper so a 401 redirects to login; use it rather than bare `fetch`.
 
-`server.js` routes → `session-manager.js` for anything touching the `claude`
-process → `public/app.js` for UI. Client requests go through the `api()` wrapper
-so a 401 redirects to login; use it rather than bare `fetch`.
-
-**In the client there is no "the chat" any more.** A window onto a project is a
-*pane* — its socket, its thread element, the bubble being streamed into, the tool
-cards still waiting for their results — and several are open at once as tabs.
-Every render function takes the pane it draws into, because a background project
-keeps rendering while you are looking at a different one; that is the whole reason
-tabs exist. `activePane()` is the one on screen and the only thing the composer,
-the header and the mic belong to. If you reach for "the thread" or "the socket" as
-a module-level thing, that is the bug the pane model exists to make impossible.
-
-**A tab is a project, not a conversation** — `paneKey(cwd) === cwd`, so a
-directory has exactly one tab, and `pane.sessionId` is which of that project's
-chats the window currently shows. This is deliberate and was the second design:
-tabs per conversation gave a box with 17 projects and 32 chats a chip strip nobody
-could read. Switching conversation inside a tab (`showConversation`) drops the old
-socket and joins another; it never stops what it left, and the toast says so.
-Drafts stay keyed per conversation (`convKey(cwd, sessionId)`), not per tab, so
-text always resurfaces in the chat it was typed in — as do list rows, `/api/live`
-and everything the server keys by session. The price, accepted: two chats in one
-project cannot be on screen at the same time.
-
-Three panes hold a socket (`MAX_LIVE`); past that the least recently used *idle*
-one is cooled to a tab — socket closed, thread dropped, nothing stopped. Cooling
-is never applied to a pane that is working: the cap is exceeded and the user told
-instead, because a tab going quiet while the box is still spending on it is the
-one outcome worse than four sockets. Closing a tab is not stopping either, and
-neither is switching conversations; ending a conversation is `/chat/admin`'s job,
-on purpose. `pane-test.js` holds all of that down and `deploy.sh` runs it.
+There is no chat to add it to. It was removed on 2026-12-17 — the owner uses only
+the Mux and tmux — along with its client (`app.js`, `index.html`), its socket
+(`/ws`), its routes (`/api/live`, `/api/transcript`, `/api/models`,
+`/api/push/status`, `/api/client-error`) and the conversations the server used to
+spawn. Do not bring a `spawn('claude', …)` back into the server: an agent the
+server starts lives in the server's cgroup and competes with the API for the CPU
+share the unit is given (`CPUWeight=1000`) precisely so that it does not.
 
 ### "Delete a project I'm done with"
 
 `POST /api/projects/remove` — commit, push every branch and tag, verify with the
 remote that it landed, then `rm -rf` the directory. Reachable from the Mux: the ⋯
 on a project's row opens its sheet, which ends in **Push & delete from this
-machine** (the deprecated chat's New chat screen has the same sheet).
+machine**.
 
 The order matters and the verification is not decoration. A `git push` that exits
 0 is not proof the remote has anything: the remote-tracking ref it updated is a
@@ -747,7 +710,8 @@ commit on disk is compared against `git ls-remote`, over the network, and anythi
 short of a match refuses to delete.
 
 It returns **409, not 500**, when something exists only on that machine — no
-remote, a stash, a push that partly failed, a chat still working in the directory.
+remote, a stash, a push that partly failed, an agent still running in the directory
+(any `claude` process whose cwd is inside it — end it in its pane first).
 That is a refusal the user can answer, and the client turns it into a specific
 question with `force` as the answer. If you add a new way for work to be
 local-only, add a check for it *and* a case to `project-test.js`. `force` must
@@ -758,10 +722,10 @@ in the same sheet: no commit, no push, no verification, just `rm -rf`. It exists
 the folder whose work is already merged — a workspace cloned for one feature, ten
 slots and all — where pushing is pointless and the user wants the disk back. The
 client asks first and names what goes with it (unpushed commits, uncommitted
-changes, stashes). A chat still working there still refuses it without `force`.
+changes, stashes). An agent still running there still refuses it without `force`.
 Like `force`, it is never inferred, and a failed push never turns into one.
 
-Chat transcripts under `CLAUDE_HOME` are deliberately left behind. They are small,
+Conversation transcripts under `CLAUDE_HOME` are deliberately left behind. They are small,
 they are the record of what was done, and keeping them means re-cloning the repo
 later lands next to its own history.
 
@@ -785,13 +749,14 @@ that, the fix is to scope the credential helper to github.com first.
 Read the comment block above the nginx config in `bootstrap.sh` first. The layout
 is not arbitrary:
 
-- The chat's assets are namespaced under `/chat/` and the catch-all `/` belongs to
+- The app's assets are namespaced under `/chat/` and the catch-all `/` belongs to
   code-server, because code-server emits absolute asset URLs and has no supported
   nginx sub-path configuration.
-- `index.html` references `/chat/app.js`, and `server.js` rewrites those exact
-  strings for cache-busting. Change one, change both.
+- The shells reference `/chat/mux.js`, `/chat/style.css` and so on, and
+  `serveStatic` in `server.js` stamps every such URL in an `.html` file for
+  cache-busting, by pattern.
 - `/editor/` strips its prefix and uses `proxy_redirect` so code-server's
-  root-relative redirects do not bounce the user back to the chat.
+  root-relative redirects do not bounce the user back to the Mux.
 - `/p/<name>/` is that same editor behind a per-project path, and the only regex
   location in the file — it matches one path segment and nothing below it, so
   code-server's absolute asset URLs still fall to the catch-all. It exists so a
@@ -855,16 +820,15 @@ Know this before answering any question about long-running work:
 
 | Surface | Who owns `claude` | Survives closing the app | Shared live across devices |
 | --- | --- | --- | --- |
-| Mux (`/chat/mux`) — **the app's main view**, where `/` lands | a terminal pane (the default): the tmux server, exactly as `cc`. A chat pane (deprecated): `claude-chat`, exactly as the chat | yes | yes — a terminal pane is `cc <project>/slot-N`, so any other terminal or device joins it; a chat pane *is* the chat, framed |
+| Mux (`/chat/mux`) — **the app's main view**, where `/` lands | the tmux server, exactly as `cc` | yes | yes — a terminal pane is `cc <project>/slot-N`, so any other terminal or device joins it |
 | `cc` / tmux | the tmux server, owned by `claude-tmux.service` | yes | yes — multiple tmux clients, one session |
 | Extension panel — **the editor's default** | `claude-broker.service`, reached through the wrapper | yes | yes — one process per conversation, every page attached |
 | Extension panel, broker stopped | extension host, tied to the browser | **no — dies in ~5s** | **no — it forks** |
-| Chat (`/chat/`, deprecated) | `claude-chat` systemd service | yes | yes — `getBySession` hands both sockets the same process |
 
 The mux is not a fifth owner, and that is deliberate: each kind of pane that runs
-Claude is an existing surface in a frame — a tmux client running `cc`, or the chat
-app — so it inherits that surface's ownership and its `--session-id` and
-`sessionOwner` checks below rather than needing its own. A shell pane is a tmux
+Claude is an existing surface in a frame — a tmux client running `cc` — so it
+inherits that surface's ownership rather than needing its own. (The chat was a
+fifth owner, `claude-chat` itself, until it was removed on 2026-12-17.) A shell pane is a tmux
 session too, and a Browser pane runs no Claude at all. See
 [The mux and its slots](#the-mux-and-its-slots).
 
@@ -966,19 +930,19 @@ chat had no id in its argv at all, because `chat-service` let the CLI name it an
 only learned the name from the `init` event a second later.
 
 So a conversation is now identifiable from outside the process holding it, and
-both owners ask before resuming one:
+the broker asks before resuming one. (The chat, the other side of that incident,
+was removed on 2026-12-17; `cc` in tmux and the broker are what is left.)
 
-- `chat-service` passes `--session-id` for every chat it starts, which is what
-  puts the id in `/proc` from the first instant. Taking that flag away does not
-  break a test you will notice — it makes the two guards below silently blind,
-  which is exactly the state that produced the incident.
-- `ownerOutside` (broker.js) and `sessionOwner` (claude-status.js) ask the same
-  question from the two sides: is a `claude` outside *this* service already
+- Whatever starts a conversation passes `--session-id`, which is what puts the id
+  in `/proc` from the first instant. Taking that flag away does not break a test
+  you will notice — it makes the guard below silently blind, which is exactly the
+  state that produced the incident.
+- `ownerOutside` (broker.js) asks: is a `claude` outside *this* service already
   holding this id. Where one is, the conversation is resumed with
   `--fork-session` — same history, new id, its own transcript — instead of
-  becoming the second writer on someone else's. The chat says so in the thread
-  when it happens, because silence is what made the original expensive.
-- Both also match a live conversation on the id alone when the directory does not
+  becoming the second writer on someone else's. The box page lists every
+  `--resume` it finds outside the broker as a possible fork for the same reason.
+- It also matches a live conversation on the id alone when the directory does not
   match (`liveBySessionId`, `liveSession`). A session that moves into a worktree
   mid-conversation keeps the directory it was keyed under while its transcript
   moves below it, so the pair legitimately misses — and a miss used to mean a
@@ -986,7 +950,7 @@ both owners ask before resuming one:
 
 A fork is the fallback, not the goal: it is what this can offer because there is
 no joining a process another unit owns. If you are adding a fifth surface, give it
-`--session-id` and these two questions before it resumes anything.
+`--session-id` and this question before it resumes anything.
 
 `cc` / tmux stays as the surface that depends on nothing — no broker, no wrapper,
 no extension setting — and is the real CLI rather than a UI over it. Verified on
@@ -1015,20 +979,19 @@ deliberate restart, chosen at a moment when losing the running work is acceptabl
 ### The mux and its slots
 
 `/chat/mux` is the app's main view: the bare domain redirects there, so does a
-bare `/chat/`, and it is the installed PWA's `start_url`. Every project is down
+bare `/chat/` (the chat that used to live there is gone), and it is the installed
+PWA's `start_url`. Every project is down
 the side with its worktree slots (ten by default, `mux.slots`), a light on each
 (orange working, blue ring finished while nobody looked, amber another surface has
 a process there), and panes side by side — eight by default (`mux.panes`), shown
 one to eight at a time (layouts 1, 2, 3, 4, 6 and 8). The sidebar's head links to
-the deprecated chat list (**Chats**), the box page (**Box**) and, when this install
-has one, the **Browser**.
+the box page (**Box**) and, when this install has one, the **Browser**.
 
 **Projects are managed from the sidebar.** The `+` beside the filter is **Add a
 project** — clone `owner/repo`, browse the token's repositories, or create an
 empty one with an optional GitHub repository — and the ⋯ on a project opens its
 sheet: what it still holds, cloning another repository into it, a new workspace,
-and push & delete. These are the same routes and server-side checks the chat's
-New chat screen uses.
+and push & delete.
 
 **A workspace is another full clone of a project**, for a second task on its own
 branch: `mono` on `master` with its ten slots, `mono · Feature A` on `feat/a` with
@@ -1052,7 +1015,7 @@ change, and follows the other window's saves through the `storage` event, so two
 windows never undo each other. ⇄ in a pane's header (or Alt+Shift+N) swaps it one
 for one with any pane, one in the other window included.
 
-**On a phone** (≤760px, the width app.js calls narrow) it is one pane at a time:
+**On a phone** (≤760px) it is one pane at a time:
 mux.css hides every pane but the focused one, the sidebar becomes a drawer behind ☰,
 and `renderTabs` puts a tab per pane in a bar on top. Which panes exist is still the
 layout's, and the layout is per device (localStorage), so a phone's never touches a
@@ -1082,16 +1045,16 @@ server voices and speed, Talk it over, the answered-question note, and following
 the sheet while it is open, which reads out each new message as it lands (unless
 Previous has paused it on an earlier one; see "The sheet is a live player"). It
 puts `cmoHost.open({ cwd, sessionId })` on the host. Each pane's 🔊 button calls it
-with that pane's slot, plus its conversation if it is a chat. A terminal pane pins
-nothing, so the answer is the slot's most recent transcript, which is the CLI in it.
+with that pane's slot. A terminal pane pins nothing, so the answer is the slot's most recent transcript, which is the CLI in it.
 The sheet stays on the pane it was opened for, and changing panes forgets the last
 one before asking, so the poll never reads another slot's history out as news. The
 floating bar is there only while something is playing. Once the sheet is dismissed
 it is the only Stop. Dictation is deliberately not offered here.
 
-A pane is a **terminal** (the default), a **shell**, or a **chat** (deprecated) —
-the sidebar's "New" switch picks what a `+` opens, and each pane's header switches
-its own slot between Claude and a shell, or moves a chat pane to a terminal. Every
+A pane is a **terminal** (the default) or a **shell** — the sidebar's "New" switch
+picks what a `+` opens, and each pane's header switches its own slot between
+Claude and a shell. A layout saved while chat panes existed loads them as
+terminals on the same slot. Every
 kind is a frame on something that already exists, never a second implementation of
 it. A terminal pane's header also has 📎 (attach any file: it is uploaded through
 `/api/term/paste` and its path typed in), `❯…` (a command line of your own in place
@@ -1107,8 +1070,7 @@ on a host install (`browser.enabled`, `features.browser`);
 
 **The main checkout takes a terminal too**, for read-only work with an agent: its
 row's `+` and a click start one there with no slot to prepare, and the pane notes
-that feature work belongs in a slot, since every session shares that tree. A chat
-does not start there.
+that feature work belongs in a slot, since every session shares that tree.
 
 **A shell pane is a bare `bash -l`** in the slot (or the main checkout), in a tmux
 session of its own, `shell-<project>[/slot-N]`, in the same tmux server as
@@ -1123,18 +1085,6 @@ restarts the session's program with tmux's `respawn-pane`, keeping the session, 
 nothing is reset and every attached device sees the new program. It is never a
 shell string: the line is split into words with quotes honoured and nothing
 expanded, pipes, `$` and globs are refused, and the words reach tmux as argv.
-
-**A chat pane is the chat app in a frame** — `/chat/?embed=1&cwd=<slot>&session=<id>`
-— not a second client. It is deprecated with the chat: the pane shows a line saying
-so with a **Switch to terminal** button, and choosing Chat for new panes says so too.
-It stays a frame for two reasons. The conversation is owned by
-`claude-chat.service` the moment it starts, so shutting the laptop mid-turn loses
-nothing. And there is one renderer, one voice stack and one set of tool cards to
-keep right. `EMBED` in app.js is what an embedded page leaves out: it writes no
-device tabs (eight frames would clobber the phone-style set), holds no wake lock,
-repairs no push subscription, loads no list and polls nothing, and it shows no
-deprecation banner. It reports its state to the mux with `postMessage`,
-same-origin only, and the mux does the rings.
 
 **A terminal pane is `cc` in a frame** — `/chat/term?embed=1&project=<p>&slot=<n>`,
 an xterm.js page whose socket is `/ws/term`. `chat-service/terminal.js` runs
@@ -1184,7 +1134,7 @@ found. The rules that keep them safe:
 - `.claude/worktrees/` goes in the project's `.git/info/exclude`, not its
   .gitignore — no project is left with an uncommitted change by being cloned, and
   the main checkout's `git add -A` never records a set of nested checkouts.
-- Starting a new terminal or chat in a slot first fast-forwards it to its base,
+- Starting a new terminal in a slot first fast-forwards it to its base,
   after a fetch, **only** if it is clean and has no commit the base lacks. The
   base is the remote's default branch, or a workspace's own branch. `--ff-only` is
   the argument: there is no reset anywhere in this code, so a slot holding work is
@@ -1205,8 +1155,8 @@ A slot is "held" when any `claude` on the box has its cwd there, read from `/pro
 (`claudeCwds`), so one taken by the panel or a tmux session reads as taken, and
 `/api/slots` says which slots have a terminal or a shell session (`terminal`,
 `shell`, and `rootTerminal`, `rootShell` for the main checkout).
-Starting a second agent in a held slot — a chat beside a terminal, or the reverse —
-asks first; joining a slot's running terminal does not, because that is what a tmux
+Starting a second agent in a held slot — one some other surface already has a
+`claude` in — asks first; joining a slot's running terminal does not, because that is what a tmux
 session is for. The `+` on a project picks a free, clean one. A slot a pane names
 that does not exist yet (a restored layout, a removed worktree) is made on demand by
 both kinds of pane, instead of failing as `spawn claude ENOENT`.
@@ -1222,7 +1172,7 @@ and stopping one thing at a time. Four decisions in it are load-bearing.
 
 **It is a screen inside the chat service, not an app of its own.** A second app
 would be a second authentication implementation, and this repository's founding bug
-was auth living in the wrong place. It is behind the same gate as `/ws` and adds no
+was auth living in the wrong place. It is behind the same gate as every other route and adds no
 authority the caller did not already have — that gate hands out a shell with
 `bypassPermissions`. Every one of its routes is in the `guarded` list in
 `auth-test.js`; unauthenticated, `/api/admin/overview` would be a remote inventory
@@ -1279,16 +1229,14 @@ at night.
 **A conversation on screen announces itself there.** In the Mux, a pane whose turn
 ends while nobody is looking gets the blue ring, in its header, on its slot and in
 the tab title, until someone focuses it — from the transcript and the terminal bell
-for a terminal pane, from the frame's `postMessage` for a chat pane — and the
-footer's **Desktop alerts** adds a browser notification while the page is hidden.
-In the deprecated chat it is `announce()` in `app.js`: a toast, and a buzz through
-the Vibration API. Both are the page's own, so neither can reach a phone in a
-pocket; that is the next answer's job.
+— and the footer's **Desktop alerts** adds a browser notification while the page
+is hidden. Both are the page's own, so neither can reach a phone in a pocket; that
+is the next answer's job.
 
 **A conversation this app is *not* running is watched from the transcripts.**
 `chat-service/turn-watcher.js`, started by `server.js`, polls every five seconds
-and sends a Web Push notification when a session in the editor panel or under tmux
-finishes a turn. It reads the same `lastExchange()` as `claude-status.js` rather
+and sends a Web Push notification when any session on the box — the editor panel's
+or a Mux/tmux one — finishes a turn. It reads the same `lastExchange()` as `claude-status.js` rather
 than asking the broker, because the broker has no such event to subscribe to and
 adding one means restarting it — which ends every live conversation, the cgroup rule
 again. Its whole design is about not buzzing for nothing, and each rule is there
@@ -1296,10 +1244,9 @@ because the failure it prevents would make the feature something you turn off:
 
 - **Nothing is announced for what was already finished when the watcher started.**
   The first scan seeds silently, so a deploy does not replay the day.
-- **This app's own conversations are excluded**, by session id from
-  `manager.liveSummary()`, *including after they exit* — otherwise a chat you were
-  just reading buzzes as you close the app. That is also why `announce()` keeps its
-  toast and its buzz: the two surfaces do not overlap, so neither is redundant.
+- **Every conversation is announced**, now that the app runs none of its own. Until
+  the chat was removed (2026-12-17) its sessions were excluded, so one you were just
+  reading did not buzz as you closed it; nothing on the box is that case any more.
 - **One notification per conversation**, with a per-conversation `Topic` and `tag`
   and `renotify: true`, so a second answer replaces the first rather than stacking
   behind it.
@@ -1335,9 +1282,8 @@ ask with nothing running it is idle in the ordinary way, because there is nothin
 to answer *to*. Downstream, all three surfaces say so — the watcher buzzes with the
 question and its option labels, the overlay's chip says "Claude is waiting for your
 answer · \<header\>" with a steady amber dot rather than a blinking one, its sheet
-prints the question, and a list row reads "waiting on you". The chat app is not
-involved: it runs `claude --print`, which is not offered this tool at all, so a
-question only ever belongs to the panel or to tmux.
+prints the question, and a list row reads "waiting on you". A question only ever
+belongs to the panel or to tmux.
 
 **An answered question that the panel redraws is the other half of it, and it can only
 be fixed from outside.** Reopening a conversation makes the panel re-render every
@@ -1377,10 +1323,9 @@ wrong; a tap that does nothing is indistinguishable from a broken app. So:
 - **The payload carries a `url`, and the server is the only side that can build it.**
   `projectStartUrl(name, path)` plus `&session=<id>`: the phone has a mangled transcript
   directory name, and `?folder=` needs the real path. A transcript whose directory is
-  not a project gets no URL and falls back to `/chat/`, which is also where the test
+  not a project gets no URL and falls back to `/chat/mux`, which is also where the test
   notification goes.
-- **The tap opens that project's editor window, or the Mux, as each device chooses
-  — never the chat app.** Every notification carries both addresses: the project's
+- **The tap opens that project's editor window, or the Mux, as each device chooses.** Every notification carries both addresses: the project's
   window, and `muxUrl`, `/chat/mux?project=&slot=` for the slot the conversation is
   in. The service worker picks one at the moment of the tap from this device's
   choice (`opens()` in `pwa/sw.js`, kept in a `triplec-prefs` cache entry the worker
@@ -1388,15 +1333,13 @@ wrong; a tap that does nothing is indistinguishable from a broken app. So:
   the overlay's notification sheet; the default is the editor. A Mux arriving from a
   tap joins what is running — it focuses a pane already on that slot, or opens the
   slot's live terminal in a free pane, and otherwise shows the slot in the sidebar
-  without starting a second Claude. The chat app is never the answer: notifications
-  only ever fire for sessions this app is *not* driving, so resuming one there would
-  start a second `claude --resume` against the same transcript — the thing
-  `claude-broker` exists to prevent. `/p/<project>/` is an installed app with one
+  without starting a second Claude — a second `claude --resume` against the same
+  transcript is the thing `claude-broker` exists to prevent. `/p/<project>/` is an installed app with one
   window, so an existing window for that project is focused rather than navigated: the
   session id then travels by `postMessage` (`cw-notification-click`), because the URL
   of a window that already exists cannot be changed without the workbench reload that
   focusing was meant to avoid. Anything that is not a path on this origin is refused in
-  favour of `/chat/` — the value arrives over the network, and `//elsewhere/` reads like
+  favour of `/chat/mux` — the value arrives over the network, and `//elsewhere/` reads like
   a path.
 - **The overlay is what turns an address into a conversation.** It reads `?session=`
   before its first status fetch, pins it (`pinnedSession`, the same override the
@@ -1408,24 +1351,20 @@ wrong; a tap that does nothing is indistinguishable from a broken app. So:
   URL; a service worker has no console anyone reads, so both of those failures look
   exactly like a phone ignoring the tap.
 
-**Notifications are switched on from either surface, and there is only one of
-them.** The overlay's status sheet has a button (`toggleNotify` in
-`pwa/mobile-overlay.js`), in the editor and over the Mux, where a pane's 🔊 opens
-that sheet; the deprecated chat's Settings sheet has a checkbox. (The Mux footer's
+**Notifications are switched on from the overlay, in the editor and over the Mux.**
+The overlay's status sheet has a button (`toggleNotify` in
+`pwa/mobile-overlay.js`); over the Mux a pane's 🔊 opens that sheet. (The Mux footer's
 **Desktop alerts** is something else: page notifications while the Mux is open,
 not Web Push.) Same origin, same worker under `/chat/`, same subscription, same row
-in the device list — turning it on in one place turns it on in both, which is why
-the wording says "this device" and never "this app". The editor needed its own
-switch because the sessions being watched are the editor's: someone who only ever opens `/editor/` could not reach the one
-feature written for them. The plumbing is deliberately duplicated rather than
-imported — the overlay is a plain script nginx injects into code-server's HTML, and a
-switch that depends on a second request and on code-server's CSP is a switch that
-fails where it is needed. Both copies obey the same two rules: ask
+in the device list wherever it is turned on, which is why the wording says "this
+device" and never "this app". The overlay is a plain script nginx injects into
+code-server's HTML, so the switch depends on no second request and on nothing in
+code-server's CSP. It obeys two rules: ask
 `Notification.requestPermission()` before anything is awaited (mobile Chrome refuses a
 prompt that is no longer the consequence of the tap), and tell the server *before*
 the browser drops a subscription (the endpoint is what identifies the device, and it
-is gone afterwards). `overlay-test.js` and `smoke-test.js` each assert that order
-from a log of acts, and both checks were confirmed to fail when the order is swapped.
+is gone afterwards). `overlay-test.js` asserts that order from a log of acts, and the
+check was confirmed to fail when the order is swapped.
 One thing the overlay must not do: `await navigator.serviceWorker.ready`. That
 resolves for the worker controlling *this* page, and `/chat/sw.js` will never control
 `/editor/` — it hangs forever. `register()` returns the registration; use it.
@@ -1450,8 +1389,7 @@ notifications refused, and notifications work with the sheet never opened.
 **The prompt a conversation began with is on the same sheet, copyable.** It is the
 message most worth sending again — the brief, the standing instructions — and the one
 a long conversation puts furthest out of reach: once it has been compacted the CLI's
-own history no longer holds it, the chat app renders only the last 400 messages of a
-transcript, and nobody scrolls a 12MB conversation back to the top on a phone. What
+own history no longer holds it, and nobody scrolls a 12MB conversation back to the top on a phone. What
 is easy to miss is that nothing deleted it. **Compaction appends** — 8 compact
 summaries in one file on this box — so the opening prompt is still sitting a kilobyte
 from the start of the transcript, in full, for every conversation that already
@@ -1538,34 +1476,34 @@ after a lapsed session shows Chrome's toolbar until the redirect lands. A scope 
 enough to hold the login page is wide enough to collide with every other project.
 
 **The `<link rel="manifest">` has to be injected into the editor's document**, which
-is why `pwa/mobile-overlay.js` does it (`linkProjectManifest`) rather than the chat
-app: a browser installs the manifest linked from the page you install *from*, and
+is why `pwa/mobile-overlay.js` does it (`linkProjectManifest`) rather than the
+TripleC app: a browser installs the manifest linked from the page you install *from*, and
 that page is code-server's, which ships no manifest at all. The overlay replaces any
 existing link rather than appending — the first one found wins, so appending would
 silently install the wrong app — and keeps `crossorigin="use-credentials"` for the
-same reason the chat's own link does. The install itself is a button in the project
+same reason `mux.html`'s own link does. The install itself is a button in the project
 sheet, using `beforeinstallprompt` where Chrome offers it and telling the user which
 menu item to use where it does not (every iOS browser).
 
-**A path per project was still not enough, and the other half is that the chat app
-had to get out of the way.** Its manifest claimed `scope: '/'` — the whole origin,
+**A path per project was still not enough, and the other half is that the TripleC app
+— then the chat — had to get out of the way.** Its manifest claimed `scope: '/'` — the whole origin,
 every `/p/<name>/` URL included — and an installed app claims every URL inside its
 scope, so one chat icon on a home screen claimed every project and Chrome answered
 each project install after it with "already installed". The phone reported exactly
 that, on a freshly moved domain where the chat icon was the first thing installed.
-So the chat app now lives at `/chat/`:
+So the app lives at `/chat/`:
 
 - `pwa/manifest.webmanifest`: `scope` is `/chat/`, `start_url` is `/chat/mux` —
   the Mux, the app's main view — and `id` is pinned to `"/"`. The `id` is explicit
   because it otherwise defaults to `start_url`, and a changed `id` is a *different
   application*: every phone with the icon already on it would keep a dead one and
   install a second beside it instead of updating the one it has. On a host install
-  without the mux feature `start_url` is `/chat/` (`chatManifest`).
+  without the mux feature `start_url` is `/chat/admin` (`chatManifest`).
 - `infra/userdata/bootstrap.sh`: `location = /` is a path-only 302 to `/chat/mux`,
   and the service sends a bare `/chat/` there too, so an app installed with `/chat/`
   as its address opens the Mux as well (a Safari web app keeps the URL it was added
-  with). Anything with a query still gets the chat: a conversation link, a mux
-  pane, or `?chat=1`, which is the Mux's **Chats** link. The bare-domain redirect is
+  with), its query carried along. `mux.html` is the page that links the manifest
+  now that the chat's `index.html` is gone. The bare-domain redirect is
   not a courtesy. An install can only be offered from a page inside the scope of
   the manifest it links, so a bare domain serving the app in place would be an app
   nobody could add to a home screen.
@@ -1580,7 +1518,7 @@ So the chat app now lives at `/chat/`:
 The same accepted cost applies as for a project: `/login` is outside `/chat/`, so
 signing in after a lapsed session shows Chrome's toolbar until it lands back.
 
-A phone that installed the chat icon *before* this shipped still holds a WebAPK
+A phone that installed the app's icon *before* this shipped still holds a WebAPK
 claiming `/`, and will keep refusing project installs until Chrome updates it.
 Removing the icon and adding it again is the immediate fix, and **Check this install**
 in the project sheet (`explainInstall`) is how to confirm that is what is happening
@@ -1589,7 +1527,7 @@ links and what the server says is in it, whether this page is inside that manife
 scope, whether this is a browser tab at all, whether `beforeinstallprompt` fired, and
 — via `navigator.getInstalledRelatedApps()` — which installed app Chrome thinks this
 page belongs to. That last answer is only possible because `manifest.js` declares the
-chat app in `related_applications`; the API answers about nothing else.
+TripleC app in `related_applications`; the API answers about nothing else.
 `prefer_related_applications: false` is stated explicitly there, because `true` is the
 one member that would suppress the install offer this is trying to explain.
 
@@ -1642,7 +1580,7 @@ Things that have burned people, in this codebase specifically:
 - **`./deploy.sh --app-only` is how you deploy from the box itself.** It runs
   every test, packages both extensions, pushes the payload to the instance that
   is already running, and skips `cdk deploy` — so it cannot race its own
-  replacement. Use it for the chat service, the extensions, the overlay and `cc`.
+  replacement. Use it for the app server (`chat-service`), the extensions, the overlay and `cc`.
   It reads the running stack's outputs into `dist/outputs.json` so the stages
   after it are the same code path as a full deploy. **It applies edits to
   `infra/userdata/bootstrap.sh` too**, since 2026-09-18: the script ships in the
@@ -1664,14 +1602,11 @@ Things that have burned people, in this codebase specifically:
   `deploy.sh`'s SSM command, or updates and deploys install differently. Both take
   `/run/triplec-install.lock`. The payload also carries `deployment/config.json`,
   the resolved config, because the updater builds the next payload with it.
-- **A deploy disturbs the chat *and* the editor, and agents are working in both.**
-  `deploy.sh` restarts `claude-chat` and `code-server` on consecutive lines (580-581),
-  and each one costs something different.
-  The chat half is the loud one: a conversation is a child of the claude-chat unit, so
-  its cgroup takes all of them with it — the cgroup rule above, seen from the other
-  side. Nothing is corrupted (the transcripts are on disk and every session is still
-  offered in the chat list) but a turn in flight is lost, and the client's tabs come
-  back attached to fresh processes.
+- **A deploy disturbs the editor, and agents may be working in it.**
+  `scripts/install-payload.sh` restarts `claude-chat` and `code-server` on
+  consecutive lines. The first is cheap since the chat was removed (2026-12-17): the
+  unit runs no conversations any more, so a restart costs the Mux a reconnect and
+  nothing else. (It used to end every chat conversation, a child of the unit.)
   The editor half is quiet, and this file claimed for a long time that a deploy ended
   "only the chat's" conversations. It does not. Restarting code-server tears down every
   extension host, and a Claude session running in an editor panel gets `Read`, `Edit`,
@@ -1690,14 +1625,12 @@ Things that have burned people, in this codebase specifically:
   are about to disturb rather than being clever about it when someone asks to
   deploy mid-task, and tell the other live sessions first: `ListAgents` shows them,
   and they cannot see your deploy coming.
-  `/chat/admin` prints this under the chat's own conversations for the same reason.
 - **`/api/projects` reads every transcript, so nothing may poll it.** It stats and
   opens each `.jsonl` to build the titles — fine once per screen, ruinous every few
-  seconds. Anything that needs to know what is *running* asks `/api/live`, which is
-  a walk of the in-memory conversation map, and the client updates the list's badges
-  in place from that rather than redrawing the list. If you add ambient state to the
-  UI, add it to `/api/live`; do not reach for the list route because it already has
-  a field you want.
+  seconds. The Mux polls `/api/slots` and `/api/claude-status` for what is running,
+  and `/api/load` for how busy the box is (answered from memory). If you add ambient
+  state to the UI, give it a route of that kind; do not reach for the list route
+  because it already has a field you want.
 - **The CDK CLI reads a narrower slice of `~/.aws/config` than the AWS CLI.** A
   profile whose credentials come from `credential_source = Ec2InstanceMetadata`
   fails the CDK step with "Unable to resolve AWS account to use" while every `aws`
@@ -1758,8 +1691,8 @@ Things that have burned people, in this codebase specifically:
   directory) and it is what "it refreshed a few times and deleted what I typed"
   means. Two rules follow. Never navigate to arrive where you already are — the
   project switcher checks the current `?folder=` first. And nothing may hold typed
-  text as its only copy: the chat composer and the overlay's dictation textarea both
-  write to localStorage as you type, because the reload is not this app's decision.
+  text as its only copy: the overlay's dictation textarea writes to localStorage as
+  you type, because the reload is not this app's decision.
   When a report like that comes in again, the Layout sheet shows this tab's recent
   loads with `navigation.type` for each — `navigate` means something assigned to
   `location`, `reload` means the page or the OS did it, `bfcache-restore` means the
@@ -1833,11 +1766,11 @@ Things that have burned people, in this codebase specifically:
   (battery saver) with no event to say you may have it back. So there is one
   `syncWakeLock()` reconciler called from `visibilitychange`, `pageshow`, `focus`
   and a 30s timer — not an `acquireWakeLock()` called once at startup, which is
-  awake for exactly one screen-off and asleep forever after. The same reconciler is
-  duplicated in `pwa/mobile-overlay.js` (injected raw into code-server, imports
-  nothing) and reads the same `claude-keep-awake` localStorage key, so one switch
-  governs both surfaces. Covered in `smoke-test.js` against a fake `navigator.wakeLock`,
-  because whether a display sleeps is invisible to the page.
+  awake for exactly one screen-off and asleep forever after. It lives in
+  `pwa/mobile-overlay.js` (injected raw into code-server, imports nothing) and reads
+  the `claude-keep-awake` localStorage key. The switch for that key was in the
+  chat's Settings, removed with it on 2026-12-17, so a device keeps whatever it last
+  stored, and the default otherwise.
 - **Dictation stops when the page is hidden, on purpose.** A phone being dictated
   into is a phone nobody is touching, so the display sleeps and the recognizer
   goes with it — silently, because the screen showing "recording" is what turned
@@ -1845,8 +1778,8 @@ Things that have burned people, in this codebase specifically:
   they did not ask for as an event to announce: beep, vibrate, and a banner that
   outlives the screen going dark. Do not "improve" this by letting dictation carry
   on through `visibilitychange` and hoping — that is the original bug, and the
-  failure is invisible from a desktop browser. The interruption path is covered in
-  `smoke-test.js` for exactly that reason.
+  failure is invisible from a desktop browser. (The interruption path was covered in
+  the chat's `smoke-test.js`, which went with it.)
 - **The `record` (whisper) dictation path stops by transcribing.** An interrupted
   recording still yields the words spoken before the interruption, so an unexpected
   stop must call `recorder.stop()` rather than discarding the chunks.
@@ -1864,14 +1797,11 @@ Things that have burned people, in this codebase specifically:
   rejects a model that answered instead of editing. In the overlay the clipboard
   write happens inside the tap, *before* the pass, both because iOS refuses a write
   issued after an `await` and because the copy is the only handover. Covered in
-  `smoke-test.js` (span guards, the switch, a send that waits) and `overlay-test.js`
-  (copy order, a 503).
-- **The CLI's flags are process arguments**, so model, permission mode and effort
-  are fixed for the life of a conversation. Settings changes apply to new
-  conversations only. This is not a bug to fix.
+  `overlay-test.js` (copy order, a 503). The on/off switch (`claude-polish-dictation`)
+  was the chat's, so it now stays at whatever a device last stored.
 - **The broker is byte-transparent, and must stay that way.**
-  `chat-service/session-manager.js` translates stream-json into a small vocabulary
-  for its own UI; `claude-broker/broker.js` deliberately does not, because it is
+  The chat (removed 2026-12-17) translated stream-json into a small vocabulary for
+  its own UI; `claude-broker/broker.js` deliberately does not, because it is
   standing in for a pipe in front of a UI it does not own. It parses exactly one
   thing — the `system` event carrying `session_id`, so a session opened with no id
   can be re-keyed and found by the next device resuming that id. Everything else is
@@ -2014,8 +1944,7 @@ Things that have burned people, in this codebase specifically:
   because that read starts after a fetch. Later steps are synchronous.
 - **How fast it reads is changed on this side, never on the server's.** The status
   sheet has a minus / readout / plus stepper (`#cmo-speed`, remembered per device in
-  `cmo-speed`) and the chat app's Settings has the same ladder as a picker
-  (`#select-speed`, in `claude-chat`'s `speed`); the stops are the ones a podcast
+  `cmo-speed`); the stops are the ones a podcast
   player offers, 0.5 to 3, with normal in the middle. Nothing about a rate reaches
   `/api/speak`, and that is the point: cached audio is keyed by `(engine, voice,
   text)` — see `VoiceCache` in `chat-service/speak.js` — so asking the server for a
@@ -2070,9 +1999,9 @@ Things that have burned people, in this codebase specifically:
   on a one-line chip, and a sentence boundary out loud. What *is* shared is the one
   rule none of them may break, which is that a message from a model is text.
   `renderMarkdown` returns a `DocumentFragment` built with `createElement` and
-  `textContent`; it never assembles markup, and the escape-then-`innerHTML` pattern
-  in `chat-service/public/app.js` is not the precedent to copy into the editor,
-  because this script runs in a page that can drive the workbench. The single
+  `textContent`; it never assembles markup — never an escape-then-`innerHTML`, which
+  the removed chat client did — because this script runs in a page that can drive
+  the workbench. The single
   attribute taken from a message is a link's `href`, and it is only set when it
   matches `/^(https?:\/\/|\/)/` — a `javascript:` URL in a reply must never become
   something a tap runs. `overlay-test.js` puts an `<img onerror=…>`, a `<b>` inside a

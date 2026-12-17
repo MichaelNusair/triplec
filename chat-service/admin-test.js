@@ -49,7 +49,7 @@ async function refusal(promise) {
 
 // --- the fake box -----------------------------------------------------------
 
-const CHAT_PID = 800;
+const ELSEWHERE_PID = 800;
 const CODE_SERVER_PID = 600;
 const STRAY_CLAUDE_PID = 700;
 const BROKER_PID = 900;
@@ -65,17 +65,19 @@ function makeState() {
       // which is exactly why parentage is what the kill path checks.
       // Launched by the editor extension, so `--resume=<id>` is JOINED. The two
       // spellings on this box are not a style choice and the fixture must carry
-      // both: the extension writes `--resume=<id>` (2.1.278), chat-service writes
-      // `--resume <id>` (session-manager.js). A fixture that used only the spaced
+      // both: the extension writes `--resume=<id>` (2.1.278), a terminal's
+      // `claude --resume <id>` the spaced one. A fixture that used only the spaced
       // form is why the parser shipped reading only the spaced form, which made
       // every conversation on the box read "no session" and quietly disabled the
       // fork finding this file is mostly about.
       { pid: STRAY_CLAUDE_PID, ppid: CODE_SERVER_PID, rssKb: 205_000, ageSeconds: 400, args: `${CLAUDE} --resume=other-session --permission-mode bypassPermissions`, cwd: `${ROOT}/demo` },
-      { pid: CHAT_PID, ppid: 100, rssKb: 210_000, ageSeconds: 1200, args: `${CLAUDE} --resume dup-session --permission-mode bypassPermissions`, cwd: `${ROOT}/demo` },
+      // A claude outside the broker — a terminal's — resuming the id the broker's 901
+      // has: the fork finding below.
+      { pid: ELSEWHERE_PID, ppid: 100, rssKb: 210_000, ageSeconds: 1200, args: `${CLAUDE} --resume dup-session --permission-mode bypassPermissions`, cwd: `${ROOT}/demo` },
       { pid: BROKER_PID, ppid: 1, rssKb: 40_000, ageSeconds: 90_000, args: 'node /opt/claude-broker/broker.js' },
       // The broker's own children: one live conversation resuming the same id the
-      // chat is resuming — in the other spelling, which is how the fork really
-      // looks — and three probes nobody has ever spoken to.
+      // claude above is resuming — in the other spelling, which is how the fork
+      // really looks — and three probes nobody has ever spoken to.
       { pid: 901, ppid: BROKER_PID, rssKb: 208_000, ageSeconds: 900, args: `${CLAUDE} --resume=dup-session --permission-mode bypassPermissions --model us.anthropic.claude-opus-5`, cwd: `${ROOT}/demo` },
       { pid: 902, ppid: BROKER_PID, rssKb: 205_000, ageSeconds: 880, args: `${CLAUDE} --permission-mode default`, cwd: `${ROOT}/demo` },
       { pid: 903, ppid: BROKER_PID, rssKb: 204_000, ageSeconds: 500, args: `${CLAUDE} --permission-mode default`, cwd: `${ROOT}/demo` },
@@ -282,34 +284,6 @@ function makeDeps(state) {
   };
 }
 
-function makeManager(conversations) {
-  return {
-    inventory: () => conversations.map((c) => ({ ...c })),
-    stopConversation: (id) => {
-      const i = conversations.findIndex((c) => c.id === id);
-      if (i < 0) return null;
-      const [conv] = conversations.splice(i, 1);
-      return { id: conv.id, cwd: conv.cwd, sessionId: conv.sessionId, wasBusy: conv.busy };
-    },
-  };
-}
-
-const conversation = (over = {}) => ({
-  id: 'c1',
-  cwd: `${ROOT}/demo`,
-  project: 'demo',
-  sessionId: 'dup-session',
-  model: 'us.anthropic.claude-opus-5',
-  permissionMode: 'bypassPermissions',
-  effort: 'high',
-  busy: false,
-  exited: false,
-  pid: CHAT_PID,
-  lastActivity: 1_699_999_999_000,
-  events: 42,
-  ...over,
-});
-
 // --- 1. Reading a command line ----------------------------------------------
 
 console.log('\nTells a probe from a conversation:');
@@ -364,8 +338,7 @@ console.log('\nTells a probe from a conversation:');
 
 console.log('\nSees what is on the box:');
 const state = makeState();
-const conversations = [conversation(), conversation({ id: 'c2', project: 'gone', sessionId: 'lonely', pid: 99_999, busy: true })];
-const admin = createAdmin({ manager: makeManager(conversations), deps: makeDeps(state) });
+const admin = createAdmin({ deps: makeDeps(state) });
 const overview = await admin.overview();
 {
   check('lists all five units', overview.units.length === 5, String(overview.units.length));
@@ -375,7 +348,7 @@ const overview = await admin.overview();
   check('one ps for the whole page', state.commands.filter((c) => c.startsWith('ps ')).length === 1,
     state.commands.filter((c) => c.startsWith('ps ')).join(' | '));
 
-  const { chat, broker, tmux } = overview.surfaces;
+  const { broker, tmux } = overview.surfaces;
   check('finds the broker conversations', broker.length === 5, String(broker.length));
   check('three of them are probes', broker.filter((s) => s.probe).length === 3);
   // Parentage, not argv: the identical claude under code-server is not the
@@ -403,10 +376,7 @@ const overview = await admin.overview();
   check('a resumed one keeps the id argv gave it', broker[0].sessionId === 'dup-session', String(broker[0].sessionId));
   check('and is asked for one client, not two', broker[0].clients === 1 && broker[0].working === false);
 
-  check('lists the chat\'s own conversations', chat.length === 2);
-  check('costs the live one from the process table', chat[0].rssKb === 210_000 && chat[0].alive);
-  // What "the chat says session ended" looks like from this side.
-  check('a conversation whose process has gone reads as not alive', chat[1].alive === false);
+  check('there is no chat surface any more', !('chat' in overview.surfaces));
 
   check('lists both tmux sessions', tmux.length === 2);
   const demo = tmux.find((s) => s.name === 'claude-demo');
@@ -461,7 +431,7 @@ console.log('\nSays what is down, and what that silently costs:');
   const down = makeState();
   down.units['claude-broker'] = { active: false, sub: 'dead', mainPid: 0, memoryBytes: null };
   down.units['claude-tmux'] = { active: false, sub: 'dead', mainPid: 0, memoryBytes: null };
-  const quiet = createAdmin({ manager: makeManager([]), deps: makeDeps(down) });
+  const quiet = createAdmin({ deps: makeDeps(down) });
   const view = await quiet.overview();
   const detail = (name) => view.findings.find((f) => f.text.startsWith(name))?.detail || '';
 
@@ -481,7 +451,7 @@ console.log('\nStill draws the page when the broker will not say who is who:');
   // collapses into one: no socket, a restart in progress, a timeout.
   const mute = makeState();
   const deps = { ...makeDeps(mute), liveSessions: async () => null };
-  const view = await createAdmin({ manager: makeManager([conversation()]), deps }).overview();
+  const view = await createAdmin({ deps }).overview();
   const broker = view.surfaces.broker;
 
   check('every conversation is still listed', broker.length === 5, String(broker.length));
@@ -510,21 +480,21 @@ console.log('\nSays how this box updates:');
 
   const off = makeState();
   off.units['triplec-update.timer'] = { active: false, sub: 'dead', mainPid: 0, memoryBytes: null };
-  const view = await createAdmin({ manager: makeManager([]), deps: makeDeps(off) }).overview();
+  const view = await createAdmin({ deps: makeDeps(off) }).overview();
   check('a stopped timer while the mode is on is an error',
     view.findings.some((f) => f.level === 'error' && f.text.includes('triplec-update.timer is inactive')),
     view.findings.map((f) => f.text).join(' | '));
   off.update = { ...off.update, settings: { ...off.update.settings, mode: 'off' } };
-  const quietOff = await createAdmin({ manager: makeManager([]), deps: makeDeps(off) }).overview();
+  const quietOff = await createAdmin({ deps: makeDeps(off) }).overview();
   check('but not while the mode is off', !quietOff.findings.some((f) => f.text.includes('triplec-update')));
 
   const failedBox = makeState();
   failedBox.update = { ...failedBox.update, current: false, last: { at: Date.now(), outcome: 'failed', detail: 'def5678 at tests: npm test exited 1. Nothing was installed.' } };
-  const failedView = await createAdmin({ manager: makeManager([]), deps: makeDeps(failedBox) }).overview();
+  const failedView = await createAdmin({ deps: makeDeps(failedBox) }).overview();
   check('a failed update is a finding, with what failed',
     failedView.findings.some((f) => f.level === 'warn' && f.text === 'the last update failed' && /npm test exited 1/.test(f.detail)));
   failedBox.update.last = { at: Date.now(), outcome: 'held', detail: 'change the stack itself' };
-  const heldView = await createAdmin({ manager: makeManager([]), deps: makeDeps(failedBox) }).overview();
+  const heldView = await createAdmin({ deps: makeDeps(failedBox) }).overview();
   check('so is a held one', heldView.findings.some((f) => f.text === 'updates are held'));
 
   check('every setting is on the overview', overview.config?.fields?.length === 9 && overview.config.fields.some((f) => f.path === 'instanceType'));
@@ -532,7 +502,7 @@ console.log('\nSays how this box updates:');
 
   const edits = makeState();
   edits.update.applied = { at: 1, outcome: 'applied', values: { defaultModel: 'opus', 'oidc.allowedEmails': ['<b>a</b>@example.com'] } };
-  const editor = createAdmin({ manager: makeManager([]), deps: makeDeps(edits) });
+  const editor = createAdmin({ deps: makeDeps(edits) });
   const installedView = await editor.overview();
   check('a setting the last apply installed is not pending', installedView.config.pendingApply.length === 0, JSON.stringify(installedView.config.pendingApply));
   await editor.saveConfig({ changes: { defaultModel: 'haiku', 'oidc.allowedEmails': ['a@example.com'] } });
@@ -555,36 +525,17 @@ console.log('\nSays how this box updates:');
 
   const old = makeState();
   old.update = null;
-  const oldView = await createAdmin({ manager: makeManager([]), deps: makeDeps(old) }).overview();
+  const oldView = await createAdmin({ deps: makeDeps(old) }).overview();
   check('a box without the updater says so instead of failing the page',
     /not installed/.test(oldView.updates?.error) && oldView.units.length === 5, JSON.stringify(oldView.updates));
 }
 
 // --- 3. The refusals --------------------------------------------------------
 
-console.log('\nRefuses to stop a chat that is mid-turn:');
-{
-  const busy = makeState();
-  const convs = [conversation({ busy: true })];
-  const a = createAdmin({ manager: makeManager(convs), deps: makeDeps(busy) });
-
-  const blocked = await refusal(a.kill({ kind: 'chat', target: 'c1' }));
-  check('a busy chat is refused', Boolean(blocked), 'it was stopped without asking');
-  check('the refusal says what would be lost', blocked?.message.includes('turn in flight'), blocked?.message);
-  check('and the conversation is still running', convs.length === 1);
-
-  const forced = await a.kill({ kind: 'chat', target: 'c1', force: true });
-  check('force stops it', forced.stopped && forced.wasBusy);
-  check('and it is gone from the manager', convs.length === 0);
-
-  const missing = await refusal(a.kill({ kind: 'chat', target: 'c1' }));
-  check('stopping it twice is refused, not a crash', missing?.message.includes('no longer running'));
-}
-
 console.log('\nOnly signals a pid it has just re-found under the broker:');
 {
   const s = makeState();
-  const a = createAdmin({ manager: makeManager([conversation()]), deps: makeDeps(s) });
+  const a = createAdmin({ deps: makeDeps(s) });
 
   // The one that matters: an identical claude, same user, same argv, different
   // parent. If parentage were not re-checked this would be a remote kill of any
@@ -619,7 +570,7 @@ console.log('\nOnly signals a pid it has just re-found under the broker:');
 console.log('\nTreats a tmux session as unrecoverable, because it is:');
 {
   const s = makeState();
-  const a = createAdmin({ manager: makeManager([]), deps: makeDeps(s) });
+  const a = createAdmin({ deps: makeDeps(s) });
 
   // This string reaches `tmux kill-session -t`. tmux target syntax has its own
   // sigils, and a caller-supplied name is not the place to find out which.
@@ -657,7 +608,7 @@ console.log('\nTreats a tmux session as unrecoverable, because it is:');
 console.log('\nReaps only what has never been spoken to:');
 {
   const s = makeState();
-  const a = createAdmin({ manager: makeManager([conversation()]), deps: makeDeps(s) });
+  const a = createAdmin({ deps: makeDeps(s) });
   const result = await a.reap();
 
   check('stops every probe', result.stopped === 3, String(result.stopped));
@@ -669,7 +620,7 @@ console.log('\nReaps only what has never been spoken to:');
 
   const down = makeState();
   down.units['claude-broker'] = { active: false, sub: 'dead', mainPid: 0, memoryBytes: null };
-  const quiet = createAdmin({ manager: makeManager([]), deps: makeDeps(down) });
+  const quiet = createAdmin({ deps: makeDeps(down) });
   check('with no broker there is nothing to reap', (await quiet.reap()).stopped === 0);
   check('and nothing was signalled', down.signals.length === 0);
 }
@@ -688,7 +639,7 @@ console.log('\nReaps only what has never been spoken to:');
     }
     return run(cmd, args, opts);
   };
-  const view = await createAdmin({ manager: makeManager([]), deps }).overview();
+  const view = await createAdmin({ deps }).overview();
   check('a missing data dir falls back to its parent', view.host.disk?.percent === 40, JSON.stringify(view.host.disk));
   check('and says which path it measured', view.host.disk?.path === dirname(asked[0]), JSON.stringify(asked));
 }
@@ -706,8 +657,7 @@ console.log('\nReaps only what has never been spoken to:');
 
 // --- 4. The page ------------------------------------------------------------
 //
-// Booted in jsdom for the same reason smoke-test.js boots app.js: a runtime error
-// at load leaves a page that looks like the server is down, and this is the page
+// Booted in jsdom because a runtime error at load leaves a page that looks like the server is down, and this is the page
 // you would be opening to find out whether it is.
 
 console.log('\nThe page renders that box:');
@@ -767,7 +717,7 @@ await new Promise((resolve) => setTimeout(resolve, 50));
 const $ = (sel) => w.document.querySelector(sel);
 {
   check('the header stops saying loading', !$('#admin-sub').textContent.includes('loading'), $('#admin-sub').textContent);
-  check('it counts the sessions', $('#admin-sub').textContent.startsWith('9 sessions'), $('#admin-sub').textContent);
+  check('it counts the sessions', $('#admin-sub').textContent.startsWith('7 sessions'), $('#admin-sub').textContent);
 
   const findings = $('#findings');
   check('every finding is shown', findings.querySelectorAll('.finding').length === overview.findings.length);
@@ -872,9 +822,7 @@ const $ = (sel) => w.document.querySelector(sel);
   check('five service rows', $('#units').querySelectorAll('.unit').length === 5);
   check('all up, so none marked down', $('#units').querySelectorAll('.unit.down').length === 0);
 
-  check('the chat conversations are listed', $('#surface-chat').querySelectorAll('.row').length === 2);
-  check('a working chat says so', $('#surface-chat').innerHTML.includes('working'));
-  check('a dead process says so', $('#surface-chat').innerHTML.includes('process gone'));
+  check('there is no chat section on the page', !$('#surface-chat') && !$('#stop-all-chat'));
 
   const brokerRows = [...$('#surface-broker').querySelectorAll('.row')];
   check('the panel conversations are listed', brokerRows.length === 5);
@@ -911,8 +859,6 @@ const $ = (sel) => w.document.querySelector(sel);
   // repeat the project name that row already carries — hence a single band here.
   check('the surface offers to stop the lot', $('#stop-all-broker').textContent === 'Stop all 5'
     && !$('#stop-all-broker').classList.contains('hidden'), $('#stop-all-broker').textContent);
-  check('so does the chat surface', $('#stop-all-chat').textContent === 'Stop all 2'
-    && !$('#stop-all-chat').classList.contains('hidden'), $('#stop-all-chat').textContent);
   // One cc session and someone's own shell: a stop-all over one thing is a bigger
   // gesture than the thing it does, and the shell is not ours to end.
   check('the terminal surface does not, with one session on it',
@@ -933,7 +879,7 @@ const $ = (sel) => w.document.querySelector(sel);
     demoRow?.querySelectorAll('.pill.hot').length === 1, demoRow?.innerHTML);
   check('an idle one says nothing about working', !shellRow?.textContent.includes('working'), shellRow?.innerHTML);
 
-  check('the footer says a deploy ends every chat here', $('#admin-footer').textContent.includes('deploy'));
+  check('the footer says what a deploy restarts', $('#admin-footer').textContent.includes('deploy'));
   check('and that transcripts survive being stopped', $('#admin-footer').textContent.includes('transcript'));
 }
 
@@ -944,12 +890,12 @@ console.log('\nThe page asks before forcing anything:');
   posts.length = 0;
   confirmed.length = 0;
   confirmAnswer = false;
-  killReplies = [{ status: 409, body: { error: 'that chat is working right now — stopping it loses the turn in flight', canForce: true } }];
-  await kill('chat', 'c1', 'the demo chat');
+  killReplies = [{ status: 409, body: { error: 'that is a live conversation — a device may be mid-turn in it', canForce: true } }];
+  await kill('broker', '901', 'the demo session');
   check('the first attempt never sends force', posts[0]?.body.force === false, JSON.stringify(posts[0]?.body));
   // The server's reason, verbatim, as the question. Rewriting it here would be a
   // second copy of the rules, drifting from the ones actually enforced.
-  check('the server\'s refusal is the question', confirmed[0]?.includes('loses the turn in flight'), confirmed[0]);
+  check('the server\'s refusal is the question', confirmed[0]?.includes('a device may be mid-turn in it'), confirmed[0]);
   check('answering no sends nothing more', posts.length === 1, `${posts.length} posts`);
 
   posts.length = 0;
@@ -967,7 +913,7 @@ console.log('\nThe page asks before forcing anything:');
   posts.length = 0;
   confirmed.length = 0;
   killReplies = [{ status: 500, body: { error: 'something else broke' } }];
-  await kill('chat', 'c1', 'the demo chat');
+  await kill('broker', '901', 'the demo session');
   check('a non-409 failure is not turned into a force prompt', confirmed.length === 0 && posts.length === 1);
   check('and is reported', $('#toast').textContent.includes('something else broke'), $('#toast').textContent);
 
@@ -1007,7 +953,7 @@ console.log('\nThe page asks before forcing anything:');
   posts.length = 0;
   confirmed.length = 0;
   confirmAnswer = false;
-  await w.__adminForTest.stopAll('chat');
+  await w.__adminForTest.stopAll('broker');
   check('answering no to a bulk stop stops nothing', posts.length === 0, `${posts.length} posts`);
   confirmAnswer = true;
 
@@ -1097,7 +1043,7 @@ console.log('\nSays which terminals are working, waiting on you, or cannot be as
   const ask = deps.claudeStatus;
   // A status that throws is a status that cannot say; it must not take the page down.
   deps.claudeStatus = async (pid) => (pid === 995 ? Promise.reject(new Error('boom')) : ask(pid));
-  const view = await createAdmin({ manager: makeManager([]), deps }).overview();
+  const view = await createAdmin({ deps }).overview();
   const by = (name) => view.surfaces.tmux.find((t) => t.name === name);
   check('an unanswered question is waiting on you', by('claude-demo').awaiting === 'question'
     && by('claude-demo').working === false, JSON.stringify(by('claude-demo')));
@@ -1127,15 +1073,14 @@ console.log('\nDoes not hand a project name to the DOM as HTML:');
   // and this page renders one into a row title. `git clone` will happily create
   // `<img src=x onerror=...>` as a directory name.
   const nasty = JSON.parse(JSON.stringify(payload));
-  nasty.surfaces.chat = [{ ...conversation({ project: '<img src=x onerror=alert(1)>' }), kind: 'chat', rssKb: 1000, ageSeconds: 5, alive: true }];
-  nasty.surfaces.broker = [];
+  nasty.surfaces.broker = [{ ...payload.surfaces.broker[0], project: '<img src=x onerror=alert(1)>' }];
   nasty.surfaces.tmux = [];
   nasty.findings = [{ level: 'warn', text: '<b>not bold</b>', detail: '<i>nor italic</i>' }];
   w.fetch = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(nasty) });
   await w.__adminForTest.refresh();
 
-  check('a project name is escaped in a row', !$('#surface-chat').innerHTML.includes('<img'), $('#surface-chat').innerHTML);
-  check('and the text still reads correctly', $('#surface-chat').textContent.includes('<img src=x'));
+  check('a project name is escaped in a row', !$('#surface-broker').innerHTML.includes('<img'), $('#surface-broker').innerHTML);
+  check('and the text still reads correctly', $('#surface-broker').textContent.includes('<img src=x'));
   check('a finding is escaped too', !$('#findings').innerHTML.includes('<b>'));
 }
 

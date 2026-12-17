@@ -27,7 +27,7 @@ import { join, extname, normalize, sep } from 'path';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
 import { WebSocketServer } from 'ws';
-import { SessionManager, PROJECTS_ROOT, DEFAULT_MODEL } from './session-manager.js';
+import { SessionManager, PROJECTS_ROOT } from './session-manager.js';
 import { transcribe, voiceStatus, resetConfigCache } from './transcribe.js';
 import { polish } from './polish.js';
 import {
@@ -39,14 +39,14 @@ import {
 } from './speak.js';
 import { mintSession, realtimeStatus } from './realtime.js';
 import { buildInfo, applyBuildStamp } from './build.js';
-import { claudeStatus, firstPromptFor, recentMessagesFor, sessionOwner } from './claude-status.js';
+import { claudeStatus, firstPromptFor, recentMessagesFor } from './claude-status.js';
 import {
   manifestForProject,
   chatManifest,
   applyDeploymentName,
   deploymentName,
 } from './manifest.js';
-import { vapidPublicKey, addSubscription, removeSubscription, listSubscriptions, notifyAll, topicFor, wasGone, describeDevice, recordReceipt, lastReceipt } from './push.js';
+import { vapidPublicKey, addSubscription, removeSubscription, listSubscriptions, notifyAll, topicFor, wasGone, describeDevice, recordReceipt } from './push.js';
 import { startTurnWatcher } from './turn-watcher.js';
 import { createAdmin } from './admin.js';
 import { PASTE_LIMIT, RUN_LIMIT, runInTerminal, savePaste, serveTerminal, vendorFile, withTerminals } from './terminal.js';
@@ -68,7 +68,6 @@ import {
   recordSuccess,
   clientIp,
   passwordLoginEnabled,
-  trustedIdentity,
 } from './auth.js';
 
 // Fail fast and loudly: a misconfigured deployment must not boot into an open
@@ -88,7 +87,7 @@ const loadSampler = startLoadSampler();
 // app at /admin would mean a second authentication implementation, and the reason
 // this file authenticates at all is that the last thing to own that decision was
 // a proxy comment. See admin.js.
-const admin = createAdmin({ manager });
+const admin = createAdmin();
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -141,6 +140,13 @@ const featureOff = (pathname) => {
 };
 
 /**
+ * Where the app opens: the mux, or the operations page on an install without one.
+ * The chat that used to live at /chat/ itself is gone (2026-12-17), so every page
+ * path nothing serves lands here rather than on a shell.
+ */
+const homePath = () => (feature('mux') ? '/chat/mux' : '/chat/admin');
+
+/**
  * A refusal from the voice, answered with the status it carries.
  *
  * None of these are bugs, and each one has something the client can do about it:
@@ -174,12 +180,12 @@ async function readBody(req, limit = 32 * 1024 * 1024) {
 
 // Asset URLs are stamped with the build's mtime so a client holding a stale
 // copy under the old URL can never serve it for the new one. Browsers that
-// cached app.js while it was still `max-age=3600` would otherwise never
+// cached a script while it was still `max-age=3600` would otherwise never
 // re-request it, and no server-side header change can reach them.
 let assetVersion = null;
 async function getAssetVersion() {
   if (assetVersion) return assetVersion;
-  const files = ['app.js', 'style.css', 'admin.js'];
+  const files = ['mux.js', 'style.css', 'admin.js'];
   let newest = 0;
   for (const f of files) {
     try {
@@ -195,7 +201,7 @@ async function getAssetVersion() {
 
 async function serveStatic(req, res, pathname) {
   // Resolve inside PUBLIC_DIR only — never trust the request path.
-  const rel = normalize(pathname === '/' ? '/index.html' : pathname).replace(/^(\.\.[/\\])+/, '');
+  const rel = normalize(pathname).replace(/^(\.\.[/\\])+/, '');
   const file = join(PUBLIC_DIR, rel);
   // Compare against the directory *plus a separator*: a bare startsWith would
   // also accept a sibling directory whose name merely begins with PUBLIC_DIR.
@@ -212,8 +218,8 @@ async function serveStatic(req, res, pathname) {
     // there and strips the prefix before it reaches us; the catch-all at /
     // belongs to code-server.
     //
-    // Matched by pattern rather than by exact string. There are two shells now
-    // (index.html and admin.html), and the failure mode of the old exact-string
+    // Matched by pattern rather than by exact string. There are several shells
+    // (mux, term, admin, browser), and the failure mode of the old exact-string
     // pair was silent — an unstamped asset is only visible as a browser holding a
     // stale copy days later — so a second copy of that hazard is not worth the
     // literal it saves.
@@ -255,7 +261,7 @@ async function serveStatic(req, res, pathname) {
       }
     }
 
-    // Revalidate app code and the shell on every load. A stale app.js paired
+    // Revalidate app code and the shell on every load. A stale script paired
     // with fresh HTML is a silent breakage that looks like "stuck loading", and
     // these files are small enough that a 304 round-trip costs nothing.
     const revalidate = /\.(html|js|css|webmanifest)$/.test(file);
@@ -266,16 +272,14 @@ async function serveStatic(req, res, pathname) {
     });
     res.end(data);
   } catch {
-    // Single-page app: unknown paths fall back to the shell.
-    try {
-      const shell = await readFile(join(PUBLIC_DIR, 'index.html'));
-      res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
-      // Named here too: a tab that opened on an unknown path is still this
-      // deployment's app, and the client reads its own name out of this shell.
-      res.end(applyDeploymentName(shell.toString()));
-    } catch {
-      json(res, 404, { error: 'not found' });
+    // A page nothing serves — an old link into the chat, a typo — goes to where the
+    // app opens rather than to a JSON 404 in a browser tab. Files keep their 404.
+    if (req.method === 'GET' && !extname(rel) && (req.headers.accept || '').includes('text/html')) {
+      res.writeHead(302, { Location: homePath(), 'Cache-Control': 'no-store' });
+      res.end();
+      return;
     }
+    json(res, 404, { error: 'not found' });
   }
 }
 
@@ -362,8 +366,7 @@ async function handleLogin(req, res) {
  */
 function routedPath(pathname) {
   if (!HOST_MODE) return { pathname, redirect: null };
-  if (pathname === '/') return { pathname, redirect: feature('mux') ? '/chat/mux' : '/chat/' };
-  if (pathname === '/chat') return { pathname, redirect: '/chat/' };
+  if (pathname === '/' || pathname === '/chat') return { pathname, redirect: homePath() };
   if (pathname.startsWith('/chat/')) return { pathname: pathname.slice('/chat'.length), redirect: null };
   return { pathname, redirect: null };
 }
@@ -419,16 +422,15 @@ const server = http.createServer(async (req, res) => {
     }
 
     /*
-     * The chat app is deprecated; the mux is where the app opens. A bare /chat/ is
-     * what an app installed before the mux was the default still launches — a
-     * Safari web app keeps the URL it was added with, and Chrome refreshes a
-     * manifest's start_url only now and then — and it is what every "back" link
-     * points at. So it goes to the mux. Anything with a query still gets the chat: a
-     * link to a conversation (?cwd=&session=), a mux pane (?embed=1), or someone
-     * asking for the list (?chat=1, the mux's own Chats link).
+     * /chat/ itself was the chat app until 2026-12-17, when it was removed: only the
+     * mux is used. A bare /chat/ is still what an app installed before the mux was
+     * the default launches — a Safari web app keeps the URL it was added with, and
+     * Chrome refreshes a manifest's start_url only now and then — so it goes to where
+     * the app opens now. The query goes along: ?project=&slot= is the mux's own
+     * arrival, and anything else is ignored there.
      */
-    if ((pathname === '/' || pathname === '/index.html') && req.method === 'GET' && !url.search && feature('mux')) {
-      res.writeHead(302, { Location: '/chat/mux', 'Cache-Control': 'no-store' });
+    if ((pathname === '/' || pathname === '/index.html') && req.method === 'GET') {
+      res.writeHead(302, { Location: `${homePath()}${feature('mux') ? url.search : ''}`, 'Cache-Control': 'no-store' });
       res.end();
       return;
     }
@@ -448,8 +450,6 @@ const server = http.createServer(async (req, res) => {
         features: features(),
         host: HOST_MODE,
         claudeAuth: CLAUDE_AUTH_MODE,
-        defaultModel: DEFAULT_MODEL || '',
-        defaultPermissionMode: process.env.DEFAULT_PERMISSION_MODE || 'bypassPermissions',
       });
       return;
     }
@@ -464,7 +464,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/projects' && req.method === 'GET') {
-      json(res, 200, { projects: await manager.listProjects(), defaultModel: DEFAULT_MODEL || '' });
+      json(res, 200, { projects: await manager.listProjects() });
       return;
     }
 
@@ -739,27 +739,6 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (pathname === '/api/transcript' && req.method === 'GET') {
-      const cwd = url.searchParams.get('cwd');
-      const sessionId = url.searchParams.get('sessionId');
-      if (!cwd || !sessionId) {
-        json(res, 400, { error: 'cwd and sessionId are required' });
-        return;
-      }
-      json(res, 200, { messages: await manager.loadTranscript(cwd, sessionId) });
-      return;
-    }
-
-    // Client-side errors land here so a failure that only happens on one device
-    // is visible in `journalctl -u claude-chat` instead of being invisible.
-    if (pathname === '/api/client-error' && req.method === 'POST') {
-      const body = (await readBody(req, 64 * 1024)).toString();
-      console.error('CLIENT ERROR:', body.slice(0, 1200));
-      res.writeHead(204);
-      res.end();
-      return;
-    }
-
     /*
      * Whether a project could be installed, answered by the phone that could not
      * install it.
@@ -999,23 +978,6 @@ const server = http.createServer(async (req, res) => {
     }
 
     /*
-     * Who is live and who is working, and nothing else.
-     *
-     * The chat list and the tab strip both need to keep a badge honest while the
-     * user is looking at a different conversation, and `GET /api/projects` cannot
-     * be polled for it: that route stats every transcript and reads each file from
-     * the start to build a title. This one touches no disk at all.
-     */
-    if (pathname === '/api/live' && req.method === 'GET') {
-      res.writeHead(200, {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-      });
-      res.end(JSON.stringify({ sessions: manager.liveSummary(), at: Date.now() }));
-      return;
-    }
-
-    /*
      * Which build is running, so the app can show it and a stale tab can notice.
      *
      * Behind the gate with everything else: it names a commit of a private
@@ -1178,38 +1140,6 @@ const server = http.createServer(async (req, res) => {
      */
     if (pathname === '/api/push/key' && req.method === 'GET') {
       json(res, 200, { key: await vapidPublicKey(), devices: (await listSubscriptions()).length });
-      return;
-    }
-
-    /*
-     * Whether the box agrees that *this* device is subscribed.
-     *
-     * The switch in settings used to be painted from `pushManager.getSubscription()`
-     * alone, on the reasoning that a stored flag can disagree with the browser while
-     * the browser cannot be wrong. It can: a subscription whose endpoint the push
-     * service has forgotten, or that the box has pruned, is still handed back looking
-     * perfectly healthy — right shape, right key — and the switch reads "on" over a
-     * device the box cannot reach. That is the lie this answers.
-     *
-     * A POST because an endpoint is far too long to put in a query string and has no
-     * business in an access log. It returns a count and a yes/no, never the list: the
-     * endpoints are capabilities to write to someone's lock screen, as the note on
-     * /api/push/key says.
-     *
-     * `receipt` is the same answer in the other direction: what this device last said
-     * about a notification sent to it. The switch polls for it after a test, because
-     * what the push service accepted and what the phone displayed had until now
-     * produced one indistinguishable "sent" on screen.
-     */
-    if (pathname === '/api/push/status' && req.method === 'POST') {
-      const body = JSON.parse((await readBody(req, 8 * 1024)).toString() || '{}');
-      const devices = await listSubscriptions();
-      const endpoint = String(body.endpoint || '');
-      json(res, 200, {
-        devices: devices.length,
-        known: Boolean(endpoint) && devices.some((d) => d.endpoint === endpoint),
-        receipt: endpoint ? lastReceipt(endpoint) : null,
-      });
       return;
     }
 
@@ -1435,47 +1365,8 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    /*
-     * What the picker offers, and what a chat that names no model gets.
-     *
-     * `default` is this deployment's own `defaultModel` — the same value the CLI
-     * and the editor are given in ANTHROPIC_MODEL — rather than a model named in
-     * the client. That is the point of answering it here at all: a device that has
-     * never chosen a model follows the box it is talking to, so raising the default
-     * is a config change on one deployment instead of a code change shared by every
-     * deployment built from this repository.
-     *
-     * The configured default is forced into the list because the picker selects by
-     * matching an <option>: a model missing from the list leaves the select showing
-     * its first entry, which would then be reporting a model new chats do not use.
-     */
-    if (pathname === '/api/models' && req.method === 'GET') {
-      // Bedrock wants its own ids; every other provider takes the CLI's aliases,
-      // and a host on `claude /login` with no defaultModel starts on the CLI's own
-      // choice — the empty id, which the client sends as "no model".
-      const models = CLAUDE_AUTH_MODE === 'bedrock'
-        ? [
-          { id: 'us.anthropic.claude-opus-5-5', label: 'Opus 5.5' },
-          { id: 'us.anthropic.claude-opus-5', label: 'Opus 5' },
-          { id: 'us.anthropic.claude-sonnet-5', label: 'Sonnet 5' },
-          { id: 'us.anthropic.claude-opus-4-8', label: 'Opus 4.8' },
-          { id: 'us.anthropic.claude-haiku-4-5', label: 'Haiku 4.5' },
-        ]
-        : [
-          { id: '', label: 'Claude Code default' },
-          { id: 'opus', label: 'Opus' },
-          { id: 'sonnet', label: 'Sonnet' },
-          { id: 'haiku', label: 'Haiku' },
-        ];
-      if (DEFAULT_MODEL && !models.some((m) => m.id === DEFAULT_MODEL)) {
-        models.unshift({ id: DEFAULT_MODEL, label: DEFAULT_MODEL });
-      }
-      json(res, 200, { default: DEFAULT_MODEL || '', models });
-      return;
-    }
-
-    // An API path nothing above answered. A 404 the caller can read, rather than the
-    // app's HTML shell, which is what the single-page fallback below would send.
+    // An API path nothing above answered: a 404 the caller can read, never the
+    // redirect a page path nothing serves gets below.
     if (pathname.startsWith('/api/')) {
       json(res, 404, { error: 'not found' });
       return;
@@ -1488,14 +1379,13 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-// --- WebSocket bridge -------------------------------------------------------
+// --- WebSockets ---------------------------------------------------------------
 // `noServer` rather than `{ server, path }` so the upgrade is authenticated
 // before the socket is accepted. Checking inside the 'connection' handler would
-// be too late: `ws` completes the handshake first, and this socket is the one
-// that can start a `claude` process.
-const wss = new WebSocketServer({ noServer: true });
+// be too late: `ws` completes the handshake first.
+//
 // The mux's terminal panes: a real terminal on this box, so a shell for whoever holds
-// one — behind exactly the same gate as the chat's socket, checked in the same place.
+// one — behind the same gate as every other route, checked in the upgrade below.
 // Under /ws so nginx's existing `location /ws` (a prefix match) already proxies it,
 // upgrade headers and all. See terminal.js.
 const termWss = new WebSocketServer({ noServer: true });
@@ -1512,7 +1402,7 @@ server.on('upgrade', async (req, socket, head) => {
   const parsed = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const { searchParams } = parsed;
   const { pathname } = routedPath(parsed.pathname);
-  if ((pathname !== '/ws' && pathname !== '/ws/term' && pathname !== '/ws/browser' && pathname !== '/ws/browser-video')
+  if ((pathname !== '/ws/term' && pathname !== '/ws/browser' && pathname !== '/ws/browser-video')
     || featureOff(pathname)) {
     socket.destroy();
     return;
@@ -1564,253 +1454,15 @@ server.on('upgrade', async (req, socket, head) => {
         }
       });
     });
-    return;
   }
-
-  wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
 });
-
-wss.on('connection', (ws, req) => {
-  let conv = null;
-  let onEvent = null;
-  // Who is answering permission prompts on this socket, for the audit trail. Read
-  // again rather than trusted from the upgrade: the same check, same answer.
-  let who = AUTH_MODE === 'password' ? 'password-session' : null;
-  if (AUTH_MODE === 'trusted-header') {
-    trustedIdentity(req).then((login) => { who = login || 'password-session'; }).catch(() => {});
-  }
-
-  const send = (msg) => {
-    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
-  };
-
-  // Acknowledge immediately so the client can distinguish "connected, waiting
-  // for me to send something" from "connection silently went nowhere".
-  send({ type: 'ready' });
-
-  // Keep-alive: mobile networks and the ALB will drop an idle connection, and
-  // without pings the client can sit on a dead socket believing it's live.
-  ws.isAlive = true;
-  ws.on('pong', () => { ws.isAlive = true; });
-
-  const attach = (conversation, replay) => {
-    if (conv && onEvent) conv.off('event', onEvent);
-    conv = conversation;
-    onEvent = (event) => send(event);
-    conv.on('event', onEvent);
-    send({ type: 'attached', conversationId: conv.id, cwd: conv.cwd, model: conv.model,
-           permissionMode: conv.permissionMode, busy: conv.busy,
-           sessionId: conv.sessionId });
-    if (replay) for (const event of conv.history) send(event);
-    // A question still waiting for an answer is asked of every device that arrives.
-    for (const event of conv.pendingPermissionEvents()) send(event);
-  };
-
-  ws.on('message', async (raw) => {
-    let msg;
-    try {
-      msg = JSON.parse(raw.toString());
-    } catch {
-      send({ type: 'error', message: 'malformed message' });
-      return;
-    }
-
-    try {
-      switch (msg.type) {
-        case 'start': {
-          // A mux pane restored from a laptop's saved layout can name a slot that
-          // has not been made yet, or was removed since. Made here, as a terminal's
-          // is, rather than failing as `spawn claude ENOENT` — which is how a
-          // missing working directory reads, and says nothing about the cause.
-          const slot = slotOf(msg.cwd, PROJECTS_ROOT);
-          if (slot && !(await stat(join(msg.cwd, '.git')).catch(() => null))) {
-            const made = await ensureSlot(slot.projectPath, slot.n);
-            if (!made.ok) {
-              send({ type: 'error', message: `could not make that slot: ${made.error}`, fatal: true });
-              return;
-            }
-          }
-
-          // Is this session already running? If so we are joining it, not
-          // restarting it, and the transcript alone would miss the turn in
-          // flight — so replay the live tail on top of it.
-          const live = msg.resumeSessionId
-            ? manager.liveSession(msg.resumeSessionId, msg.cwd)
-            : null;
-
-          /*
-           * Not ours, but somebody's: the editor's panel, a terminal, or a timer
-           * is running this conversation in a process this service cannot join.
-           * Resuming it anyway would put two processes on one transcript, which
-           * is how a chat came to overwrite its own work on 2026-10-25 — so the
-           * history is resumed into a fork instead, and the client is told, since
-           * the one thing that made that incident costly was that it was silent.
-           */
-          const owner = live
-            ? null
-            : await sessionOwner(msg.resumeSessionId, { ignorePids: manager.livePids() });
-
-          // Resuming a stored session: show recent history before going live.
-          // Sent as ONE batch rather than hundreds of frames — a phone building
-          // 400 bubbles one event at a time stalls long enough to look broken.
-          if (msg.resumeSessionId) {
-            const past = await manager.loadTranscript(msg.cwd, msg.resumeSessionId);
-            // Long transcripts are trimmed: the tail is what's readable on a
-            // phone, and Claude retains the full context regardless.
-            const recent = past.slice(-60);
-            send({
-              type: 'history',
-              messages: recent,
-              truncated: past.length - recent.length,
-            });
-          }
-
-          if (owner) {
-            send({
-              type: 'notice',
-              text:
-                'This chat is open somewhere else on this machine — the editor panel, '
-                + 'a terminal, or a scheduled run. Continuing here in a copy of it, so '
-                + 'the two cannot overwrite each other.',
-            });
-          }
-
-          let conversation;
-          try {
-            conversation = manager.create({
-              cwd: msg.cwd,
-              model: msg.model,
-              permissionMode: msg.permissionMode,
-              effort: msg.effort,
-              resumeSessionId: msg.resumeSessionId,
-              fork: Boolean(owner),
-            });
-          } catch (err) {
-            if (err.code !== 'ELIMIT') throw err;
-            send({ type: 'error', message: err.message, fatal: true, limit: true });
-            return;
-          }
-          announcePermissions(conversation);
-          attach(conversation, false);
-
-          if (live) {
-            // Joining a process mid-task: the transcript ends at the last
-            // completed turn, so hand over what has happened since.
-            const tail = live.liveTail();
-            for (const event of tail.events) send(event);
-            if (tail.partialText) send({ type: 'delta', text: tail.partialText });
-            send({ type: 'joined', busy: live.busy });
-          }
-          return;
-        }
-
-        case 'reattach': {
-          const existing = manager.get(msg.conversationId);
-          if (!existing) {
-            send({ type: 'error', message: 'conversation not found', fatal: true });
-            return;
-          }
-          attach(existing, true);
-          return;
-        }
-
-        case 'message': {
-          if (!conv) {
-            send({ type: 'error', message: 'no active conversation' });
-            return;
-          }
-          conv.send(msg.text);
-          return;
-        }
-
-        case 'interrupt': {
-          conv?.interrupt();
-          return;
-        }
-
-        // The answer to a permission_request: approve or deny one tool call.
-        case 'permission': {
-          if (!conv) {
-            send({ type: 'error', message: 'no active conversation' });
-            return;
-          }
-          const decision = msg.decision === 'allow' ? 'allow' : 'deny';
-          const answer = conv.answerPermission(String(msg.requestId || ''), decision, { by: who });
-          if (!answer) {
-            // Answered from another device a moment ago, or withdrawn by the CLI.
-            send({ type: 'permission_resolved', requestId: msg.requestId, decision: 'stale' });
-          }
-          return;
-        }
-
-        // The client's half of the application ping below. Nothing to do: arriving
-        // is the point.
-        case 'pong':
-          return;
-
-        default:
-          send({ type: 'error', message: `unknown message type: ${msg.type}` });
-      }
-    } catch (err) {
-      send({ type: 'error', message: err.message });
-    }
-  });
-
-  ws.on('close', () => {
-    // Detach the listener but leave the process running, so work continues
-    // when the phone locks and you can reattach later.
-    if (conv && onEvent) conv.off('event', onEvent);
-  });
-});
-
-/*
- * A phone that is not looking at the chat still has to hear that the chat is
- * waiting on it. A permission request stops the turn dead until somebody answers,
- * and the person who could is usually the one with the phone in a pocket — so it
- * goes out as a push, once per request, to every subscribed device. Hooked once
- * per conversation, whichever socket started or joined it.
- */
-const announced = new WeakSet();
-function announcePermissions(conversation) {
-  if (!feature('push') || announced.has(conversation)) return;
-  announced.add(conversation);
-  conversation.on('permission', (conv, pending) => {
-    const project = conv.cwd.split('/').filter(Boolean).pop();
-    notifyAll(
-      {
-        title: `${project}: approval needed`,
-        body: `${pending.toolName}${pending.description ? ` — ${pending.description}` : ''}`.slice(0, 180),
-        tag: `cw-permission-${conv.sessionId || conv.id}`,
-      },
-      { topic: topicFor(`permission-${conv.sessionId || conv.id}`) },
-    ).catch(() => {});
-  });
-}
-
-/*
- * An application-level ping on every chat socket, every 25 seconds.
- *
- * The protocol pings below keep proxies from timing a connection out, but a
- * browser never sees them: from inside a page a dead socket and a quiet one look
- * the same. A message the page does see lets it notice silence — and reconnect,
- * then reattach and replay — instead of sitting on a socket a proxy closed an
- * hour into a long, quiet turn.
- */
-const APP_PING_MS = Number(process.env.TRIPLEC_APP_PING_MS) || 25_000;
-const appPing = setInterval(() => {
-  const ping = JSON.stringify({ type: 'ping', at: Date.now() });
-  for (const ws of wss.clients) {
-    if (ws.readyState === ws.OPEN) ws.send(ping);
-  }
-}, APP_PING_MS);
-appPing.unref?.();
 
 // Drop sockets that stop responding to pings, so a phone that went to sleep on
 // a cell network doesn't leave a half-open connection behind.
 const heartbeat = setInterval(() => {
-  // A dead terminal socket matters more than a dead chat one: its relay holds a tmux
-  // client attached, and an attached client is what sizes the window.
-  for (const ws of [...wss.clients, ...termWss.clients, ...browserWss.clients, ...videoWss.clients]) {
+  // A dead terminal socket matters most: its relay holds a tmux client attached, and
+  // an attached client is what sizes the window.
+  for (const ws of [...termWss.clients, ...browserWss.clients, ...videoWss.clients]) {
     if (ws.isAlive === false) {
       ws.terminate();
       continue;
@@ -1822,18 +1474,17 @@ const heartbeat = setInterval(() => {
 heartbeat.unref?.();
 
 /*
- * Watch for turns ending in sessions this app is not driving, and push them.
+ * Watch for turns ending in the box's Claude sessions — the mux's terminals, cc, the
+ * editor's panel — and push them.
  *
  * Started unconditionally and costs nothing until a device subscribes: with an
- * empty subscription list the scan returns without touching the disk. The
- * conversations held in this process are excluded by handing it `liveSummary()` —
- * those already announce themselves on screen.
+ * empty subscription list the scan returns without touching the disk.
  *
  * Nothing shuts it down. Its timer is unref'd, so it never holds the process open,
  * and a signal handler here would only put a scan — possibly one waiting out an
  * unreachable push service — between systemd and a restart during every deploy.
  */
-if (feature('push')) startTurnWatcher({ liveSessions: () => manager.liveSummary(), mux: feature('mux') });
+if (feature('push')) startTurnWatcher({ mux: feature('mux') });
 
 server.listen(PORT, LISTEN_ADDRESS, () => {
   console.log(`chat service on ${LISTEN_ADDRESS}:${PORT} (projects: ${PROJECTS_ROOT})`);
@@ -1842,7 +1493,6 @@ server.listen(PORT, LISTEN_ADDRESS, () => {
     claudeAuth: CLAUDE_AUTH_MODE,
     auth: AUTH_MODE,
     features: Object.entries(features()).filter(([, on]) => on).map(([name]) => name).join(','),
-    defaultPermissionMode: process.env.DEFAULT_PERMISSION_MODE || 'bypassPermissions',
   });
   // "0 device(s) subscribed, watching for turns to end" was true and read as healthy.
   // Nothing is being watched for in that state, so it says what it will do instead.

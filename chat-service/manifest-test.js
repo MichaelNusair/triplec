@@ -139,7 +139,7 @@ ok(
   'launch_handler is pinned, which would stop a desktop opening a second window later',
 );
 
-section('The chat app is declared, so a phone can be asked what is installed:');
+section('The TripleC app is declared, so a phone can be asked what is installed:');
 /*
  * getInstalledRelatedApps() only answers about applications the page's manifest
  * declares as related, and on Android the one question worth asking is which
@@ -157,7 +157,7 @@ ok(
 );
 ok(
   demo.related_applications?.[0]?.url === '/chat/manifest.webmanifest',
-  'the declared related app does not point at the chat manifest that index.html links',
+  'the declared related app does not point at the app manifest that mux.html links',
 );
 ok(
   demo.prefer_related_applications === false,
@@ -228,7 +228,7 @@ section('A named deployment says so in every title, and changes nothing else:');
  * deployment must not orphan an icon.
  */
 const shells = Object.fromEntries(
-  ['index.html', 'login.html', 'admin.html'].map((f) => [
+  ['mux.html', 'login.html', 'admin.html'].map((f) => [
     f,
     fs.readFileSync(path.join(here, 'public', f), 'utf8'),
   ]),
@@ -309,12 +309,12 @@ ok(chat.name === 'work' && chat.short_name === 'work', 'the chat app is not name
 
 /*
  * The app opens the mux, the default view — but only where there is one. A host
- * install without the mux feature 404s /chat/mux, so its icon must open the chat list.
+ * install without the mux feature 404s /chat/mux, so its icon opens the box page.
  */
 ok(base.start_url === '/chat/mux', 'the installed app no longer opens the mux, which is the default view');
 const noMux = chatManifest(base, { mux: false });
 ok(
-  noMux.start_url === '/chat/' && noMux.id === base.id && noMux.scope === base.scope,
+  noMux.start_url === '/chat/admin' && noMux.id === base.id && noMux.scope === base.scope,
   'an install without the mux opens a route it does not serve, or lost its identity on the way',
 );
 
@@ -330,8 +330,7 @@ ok(
 /*
  * Each shell writes APP_NAME where it means "this deployment's app", so the word is
  * what gets replaced and each page keeps its own phrasing. The meta tag is the one
- * addition: it is how app.js learns the name, so a tab can read "<name>: <project>"
- * once a project is on screen (setTabTitle in public/app.js).
+ * addition: it is how a page's script can learn the name.
  */
 const titleOf = (html) => /<title>([^<]*)<\/title>/.exec(html)?.[1];
 const metaOf = (html, name) =>
@@ -339,7 +338,7 @@ const metaOf = (html, name) =>
 const renamed = Object.fromEntries(
   Object.entries(shells).map(([f, html]) => [f, applyDeploymentName(html)]),
 );
-ok(titleOf(renamed['index.html']) === 'work', 'the chat app’s tab does not say which deployment it is');
+ok(titleOf(renamed['mux.html']) === 'Mux · work', 'the mux’s tab does not say which deployment it is');
 ok(
   titleOf(renamed['login.html']) === 'Sign in — work',
   'the login page does not say which deployment you are signing in to — with two of them ' +
@@ -350,21 +349,27 @@ ok(
   'the box page lost its own phrasing, or was not renamed at all',
 );
 ok(
-  metaOf(renamed['index.html'], 'deployment') === 'work',
+  metaOf(renamed['mux.html'], 'deployment') === 'work',
   'the shell does not carry the deployment name, so the client cannot title a tab with it',
 );
 ok(
-  metaOf(renamed['index.html'], 'apple-mobile-web-app-title') === 'work',
+  metaOf(renamed['mux.html'], 'apple-mobile-web-app-title') === 'work',
   `the iOS home-screen label still says ${APP_NAME} on a named deployment`,
 );
 ok(
-  metaOf(shells['index.html'], 'deployment') === '',
-  'public/index.html no longer ships an empty deployment meta tag for the server to fill, ' +
+  metaOf(shells['mux.html'], 'deployment') === '',
+  'public/mux.html no longer ships an empty deployment meta tag for the server to fill, ' +
     'so the client reads whatever was committed',
 );
 ok(
-  renamed['index.html'].includes('<script src="/chat/app.js"></script>'),
+  renamed['mux.html'].includes('<script src="/chat/mux.js"></script>'),
   'the rewrite disturbed something other than the titles',
+);
+// The mux is the one page the app is installed from since the chat page went: without
+// this link no page on the box offers TripleC's own install.
+ok(
+  /<link rel="manifest" href="\/chat\/manifest\.webmanifest" crossorigin="use-credentials">/.test(shells['mux.html']),
+  'mux.html no longer links the app manifest, so TripleC cannot be installed from anywhere',
 );
 
 /*
@@ -379,8 +384,8 @@ process.env.PWA_NAME = '<script>alert(1)</script>';
 ok(deploymentName() === '', 'a name that is not a name is used anyway');
 ok(appTitle('demo') === 'demo', 'a rejected name still reached a title');
 ok(
-  applyDeploymentName(shells['index.html']) === shells['index.html'],
-  'a rejected name still rewrote the shell — which is script injection into the chat app',
+  applyDeploymentName(shells['mux.html']) === shells['mux.html'],
+  'a rejected name still rewrote the shell — which is script injection into the mux',
 );
 process.env.PWA_NAME = 'x'.repeat(25);
 ok(deploymentName() === '', 'a name past the length limit is used anyway');

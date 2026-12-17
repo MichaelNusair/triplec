@@ -217,10 +217,8 @@ self.addEventListener('push', (event) => {
  * app per project from chat-service/manifest.js — and hands the session id to the
  * overlay in it, which *can* say which conversation this was about: it pins that
  * conversation and opens its status sheet, with the message, the opening prompt and
- * Read aloud. Deliberately not the chat app: notifications only ever fire for
- * sessions this app is not driving (see turn-watcher.js), and opening one of those in
- * the chat app would start a second `claude --resume` against the same transcript —
- * the thing claude-broker exists to prevent.
+ * Read aloud. It starts nothing: a second `claude --resume` against the same
+ * transcript is the thing claude-broker exists to prevent.
  *
  * An existing window for that project is focused rather than replaced. A phone gives
  * an installed web app one window, so "open" would mean navigating the workbench that
@@ -228,9 +226,9 @@ self.addEventListener('push', (event) => {
  * The session id therefore travels by postMessage as well as in the URL, because the
  * URL of a window that already exists cannot be changed without reloading it.
  *
- * Or the mux, when this device has said so (`opens`, above). That is not the chat
- * app's hazard either: the mux joins the slot's tmux session if one is running and
- * starts nothing otherwise, so a tap there cannot fork a conversation. The same
+ * Or the mux, when this device has said so (`opens`, above). That cannot fork a
+ * conversation either: the mux joins the slot's tmux session if one is running and
+ * starts nothing otherwise. The same
  * focus-or-open rule applies, and an open mux gets the same message.
  */
 self.addEventListener('notificationclick', (event) => {
@@ -241,7 +239,8 @@ self.addEventListener('notificationclick', (event) => {
 /**
  * Where a notification points, as a path on this origin.
  *
- * `/chat/` is the fallback, and it covers two real cases rather than being defensive
+ * `/chat/mux` is the fallback (the chat that `/chat/` used to be was removed on
+ * 2026-12-17), and it covers two real cases rather than being defensive
  * for its own sake: the test notification from the switch, which is about no
  * conversation at all, and a notification for a transcript whose directory is not a
  * project (someone's home directory, a checkout elsewhere) — that has no project
@@ -255,7 +254,7 @@ function destination(data, prefer = 'editor') {
   // otherwise, which is also what every notification sent before the choice carried.
   if (prefer === 'mux' && onOrigin(data.muxUrl)) return data.muxUrl;
   if (prefer === 'mux' && !onOrigin(data.url)) return '/chat/mux';
-  return onOrigin(data.url) ? data.url : '/chat/';
+  return onOrigin(data.url) ? data.url : '/chat/mux';
 }
 
 /** Is this window already the app the notification is pointing at? */
