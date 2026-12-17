@@ -431,7 +431,8 @@ console.log('mux page');
   check('a chat pane says chats are deprecated, with the way to a terminal',
     !chatWarn.classList.contains('hidden') && /deprecated/.test(chatWarn.textContent)
       && Boolean(chatWarn.querySelector('[data-act="to-terminal"]')), chatWarn.outerHTML);
-  check('and so does the Chat choice for new panes', /deprecated/.test(doc.querySelector('[data-kind="chat"]').textContent));
+  check('and no chat is offered for new panes', !doc.querySelector('.mux-kinds [data-kind="chat"]')
+    && Boolean(doc.querySelector('.mux-kinds [data-agent="codex"]')) && pane0.el.querySelector('[data-act="new"]').hidden);
   mux.openIn(1, { project: 'demo', slot: 2, cwd: slotCwd(2), sessionId: 'old-2', title: 'slot two chat' });
   check('the terminal is what a + opens, unless chosen otherwise', mux.state.newKind === 'terminal');
 
