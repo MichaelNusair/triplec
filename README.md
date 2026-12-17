@@ -145,6 +145,14 @@ holds, cloning another repository into it, making a workspace, and **push & dele
 - **a terminal**, the default, running the real Claude Code CLI in the permanent
   tmux session `cc` keeps for that slot. Every device that opens the slot attaches
   to the same session.
+- **Codex in a terminal** (**New: Codex** at the top): the same, with OpenAI's
+  Codex CLI in the slot in place of Claude, started with
+  `--dangerously-bypass-approvals-and-sandbox`, Codex's equivalent of the
+  permission mode Claude runs in here. You sign in on Codex's first screen
+  (**Sign in with Device Code** works from a phone; an API key works too), and the
+  sign-in is kept in `~/.codex`. `cc <project> --codex` opens the same thing from
+  any terminal. The working ring, **🔊** and push notifications read Claude's
+  transcripts, so a Codex pane has none of them yet.
 - **a shell** (`$` on a slot row, or **$ Shell** in a pane's header): a plain
   `bash -l` in a tmux session of its own beside the slot's Claude, so you can run
   the tests while it works. **Claude** in the header switches back.

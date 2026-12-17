@@ -65,8 +65,13 @@ printf '%s\\n' "$*" >> "${tmuxLog}"
 case "$1" in
   has-session) for t in $FAKE_TMUX_HAS; do [ "$3" = "$t" ] && exit 0; done; exit 1 ;;
   display-message) [ -e "${root}/no-server" ] && exit 1
-    case "$*" in *mouse_any_flag*) [ -e "${root}/pane-mouse" ] && echo "1 1" || echo "0 0" ;; *) echo 4242 ;; esac ;;
-  list-sessions) [ -e "${root}/no-server" ] && exit 1; printf 'claude-demo/slot-2\\nshell\\nshell-demo/slot-6\\n' ;;
+    case "$*" in *mouse_any_flag*) [ -e "${root}/pane-mouse" ] && echo "1 1" || echo "0 0" ;;
+      *pane_start_command*) cat "${root}/pane-start" 2>/dev/null || echo 'bash -lc claude' ;; *) echo 4242 ;; esac ;;
+  list-sessions) [ -e "${root}/no-server" ] && exit 1
+    case "$*" in
+      *pane_start_command*) printf "claude-demo/slot-2\\tbash -lc claude\\nclaude-demo/slot-7\\tbash -lc 'codex --dangerously-bypass-approvals-and-sandbox'\\nshell\\tbash\\nshell-demo/slot-6\\tbash -l\\n" ;;
+      *) printf 'claude-demo/slot-2\\nclaude-demo/slot-7\\nshell\\nshell-demo/slot-6\\n' ;;
+    esac ;;
   attach-session) echo "FAKE-ATTACH:$3 IN:$(pwd)" ;;
   *) exit 0 ;;
 esac
@@ -80,7 +85,7 @@ stty -echo 2>/dev/null
 # The size is read before the marker is printed: the test resizes as soon as it sees
 # the marker, so a size read after it could be the new one on a busy machine.
 size="$(stty size)"
-echo "FAKE-CC:$1 IN:$(pwd)"
+echo "FAKE-CC:$1 IN:$(pwd) AGENT:\${CC_AGENT:-none}"
 echo "$size"
 while IFS= read -r line; do echo "TYPED:$line"; stty size; done
 `);
@@ -121,6 +126,16 @@ console.log('cc, naming a slot');
   const plain = await runCc(['demo']);
   check('`cc demo` is still `claude-demo`, matched exactly',
     plain.log.includes('has-session -t =claude-demo\n') && plain.log.includes('new-session -d -s claude-demo -c '), plain.log);
+
+  const codexStart = `new-session -d -s claude-demo/slot-3 -c ${slot3} bash -lc 'codex --dangerously-bypass-approvals-and-sandbox'`;
+  const codex = await runCc(['demo/slot-3'], { CC_AGENT: 'codex' });
+  check('CC_AGENT=codex starts Codex, unprompted and unsandboxed as Claude is, in the same session',
+    codex.ok && codex.log.includes(codexStart), codex.log + codex.out);
+  const codexFlag = await runCc(['demo/slot-3', '--codex']);
+  check('…and so does `cc <project> --codex`, by hand', codexFlag.ok && codexFlag.log.includes(codexStart), codexFlag.log);
+  const noAgent = await runCc(['demo/slot-3'], { CC_AGENT: 'gpt' });
+  check('an agent that is neither is refused before tmux is asked',
+    !noAgent.ok && /Not an agent: gpt/.test(noAgent.out) && !noAgent.log.includes('new-session'), noAgent.out + noAgent.log);
 
   const rejoin = await runCc(['demo/slot-3'], { FAKE_TMUX_HAS: '=claude-demo/slot-3' });
   check('a running slot session is rejoined, not restarted',
@@ -359,6 +374,30 @@ console.log('the socket, through the server');
   const badKind = await open('project=demo&slot=5&kind=root');
   check('a kind that is neither claude nor shell is refused',
     badKind.json.some((m) => m.type === 'error' && /kind/.test(m.message)) && !badKind.text, JSON.stringify(badKind.json));
+
+  // Codex: the same agent session, started by `cc` with CC_AGENT.
+  const codexPane = await open('project=demo&slot=4&agent=codex&cols=90&rows=20', { ms: 3000 });
+  const codexAttached = codexPane.json.find((m) => m.type === 'attached');
+  check('a Codex pane is the slot\'s agent session, started by `cc` with CC_AGENT=codex',
+    codexAttached?.session === 'claude-demo/slot-4' && codexAttached.agent === 'codex'
+      && codexPane.text.includes('FAKE-CC:demo/slot-4') && codexPane.text.includes('AGENT:codex'),
+    JSON.stringify(codexPane.json) + JSON.stringify(codexPane.text.slice(0, 300)));
+  const claudePane = await open('project=demo&slot=4&cols=90&rows=20', { ms: 3000 });
+  check('…and a pane that names no agent still starts Claude',
+    claudePane.text.includes('AGENT:claude') && claudePane.json.find((m) => m.type === 'attached')?.agent === 'claude',
+    JSON.stringify(claudePane.text.slice(0, 300)));
+  const badAgent = await open('project=demo&slot=4&agent=gpt');
+  check('an agent that is neither claude nor codex is refused',
+    badAgent.json.some((m) => m.type === 'error' && /agent/.test(m.message)) && !badAgent.text, JSON.stringify(badAgent.json));
+  await writeFile(join(root, 'pane-start'), "bash -lc 'codex --dangerously-bypass-approvals-and-sandbox'\n");
+  const rejoinCodex = await open('project=demo&slot=2&cols=90&rows=20', { ms: 3000 });
+  await rm(join(root, 'pane-start'));
+  check('a running session is rejoined as the agent it runs, whatever was asked for',
+    rejoinCodex.json.find((m) => m.type === 'attached')?.agent === 'codex', JSON.stringify(rejoinCodex.json));
+  const agentSlots = await (await fetch(`${BASE}/api/slots?project=demo`, { headers: { Cookie: cookie } })).json();
+  check('/api/slots says which agent each terminal session runs',
+    agentSlots.slots.find((s) => s.n === 7)?.agent === 'codex' && agentSlots.slots.find((s) => s.n === 2)?.agent === 'claude'
+      && !('agent' in agentSlots.slots.find((s) => s.n === 3)), JSON.stringify(agentSlots.slots?.map((s) => [s.n, s.agent])));
 
   // A command line of your own, in place of `claude`: the session's program is
   // replaced and the session kept, and the line reaches tmux as argv, never a shell.
@@ -997,6 +1036,31 @@ console.log('terminal panes in the mux');
   check('with "New: Terminal", + prepares a free slot and opens its terminal',
     calls.some((c) => c.url === '/api/slots/prepare') && pane1.kind === 'terminal' && pane1.slot === 1, JSON.stringify({ kind: pane1.kind, slot: pane1.slot }));
   check('the choice is remembered', JSON.parse(w.localStorage.getItem('triplec-mux')).newKind === 'terminal');
+  check('…and a terminal starts Claude unless Codex is chosen',
+    pane1.agent === 'claude' && !new URL(pane1.frame.src).searchParams.has('agent'), pane1.frame.src);
+
+  doc.querySelector('[data-kind="terminal"][data-agent="codex"]').click();
+  check('"New: Codex" is a terminal that starts Codex, and is what is shown as chosen',
+    mux.state.newKind === 'terminal' && mux.state.newAgent === 'codex'
+      && doc.querySelector('[data-agent="codex"]').classList.contains('active')
+      && !doc.querySelector('[data-agent="claude"]').classList.contains('active'));
+  await mux.newInFreeSlot('demo');
+  await sleep(20);
+  const codexPane = mux.state.panes[1];
+  check('…so + opens a terminal frame asking for Codex',
+    codexPane.kind === 'terminal' && codexPane.agent === 'codex' && new URL(codexPane.frame.src).searchParams.get('agent') === 'codex',
+    JSON.stringify({ kind: codexPane.kind, agent: codexPane.agent, slot: codexPane.slot, src: codexPane.src, focus: mux.state.focus }));
+  check('…titled for it', /Codex in a terminal/.test(codexPane.el.querySelector('.mux-pane-title').textContent));
+  const stored = JSON.parse(w.localStorage.getItem('triplec-mux'));
+  check('…and both the choice and the pane\'s agent are remembered',
+    stored.newAgent === 'codex' && stored.panes[1].agent === 'codex', JSON.stringify(stored.panes[1]));
+  w.dispatchEvent(new w.MessageEvent('message', {
+    data: { source: 'triplec-term', type: 'term-state', status: 'attached', text: 'rejoined', agent: 'claude' },
+    origin: 'https://claude.example.com', source: codexPane.frame.contentWindow,
+  }));
+  check('a pane that rejoined a running Claude says Claude, whatever it asked for',
+    codexPane.agent === 'claude' && JSON.parse(w.localStorage.getItem('triplec-mux')).panes[1].agent === 'claude', codexPane.agent);
+  doc.querySelector('[data-kind="terminal"][data-agent="claude"]').click();
 
   // The ring, from the bell and from the transcript.
   const fromTerm = (frameWin, data) => w.dispatchEvent(new w.MessageEvent('message', {

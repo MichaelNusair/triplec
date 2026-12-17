@@ -345,8 +345,11 @@ async function slotState(path) {
   return { branch: branch.ok ? branch.out : null, dirty, unpushed };
 }
 
+const isAgentArgv = (exe, script) => exe === 'claude' || exe === 'codex'
+  || (exe === 'node' && /\/claude(-code)?\/|\/claude$|\/codex(\.js)?$/.test(script));
+
 /**
- * The live `claude` processes on this box and the directory each runs in.
+ * The live agent processes — `claude`, or `codex` — on this box and the directory each runs in.
  *
  * From `/proc`, for the reason claude-status.js gives — a pid cannot go stale. This
  * is how a slot held by the editor's panel or a tmux session reads as taken, which
@@ -359,8 +362,9 @@ export async function claudeCwds({ proc = '/proc' } = {}) {
     try {
       const argv = (await readFile(join(proc, entry, 'cmdline'), 'utf8')).split('\0');
       const exe = argv[0]?.split('/').pop();
-      // The CLI runs as `claude`, or as node with the CLI's entry script.
-      if (exe !== 'claude' && !(exe === 'node' && /\/claude(-code)?\/|\/claude$/.test(argv[1] || ''))) continue;
+      // The CLI runs as `claude`, or as node with the CLI's entry script. Codex, the
+      // other agent a slot can hold, is a native `codex` under a node `codex.js`.
+      if (!isAgentArgv(exe, argv[1] || '')) continue;
       found.push({ pid: Number(entry), cwd: await readlink(join(proc, entry, 'cwd')) });
     } catch {
       /* gone between readdir and read, or not ours to see */

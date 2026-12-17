@@ -23,6 +23,12 @@
 # and the panel's `claude` is a child of the old one. So the options set below
 # are tuned for a phone attached to a long-lived session, not just for an ssm
 # shell.
+#
+# The agent is Claude Code unless asked otherwise: CC_AGENT=codex (which the Mux
+# sets for a Codex pane), or `cc <project> --codex` by hand, runs OpenAI's Codex
+# CLI in the same session instead. The session keeps its `claude-<name>` name
+# either way — it is the slot's agent session, and everything that asks whether a
+# slot is in use, or resets it when the agent exits, looks for that name.
 set -euo pipefail
 
 PROJECTS="${PROJECTS_ROOT:-/workspace/projects}"
@@ -39,6 +45,7 @@ if [ -z "$name" ]; then
   ls -1 "$PROJECTS" 2>/dev/null | sed 's/^/  /'
   printf '\nUsage: cc <project>              # start or rejoin\n'
   printf '       cc <project>/slot-3       # the same, in one of its worktree slots\n'
+  printf '       cc <project> --codex       # start it with Codex rather than Claude\n'
   printf '       cc <project> --kill        # end the session for good\n'
   exit 0
 fi
@@ -111,6 +118,16 @@ session="claude-$name"
 # name, so `cc api` with nothing running used to rejoin `claude-api-v2` — and with
 # slots, `cc demo` would walk into `claude-demo/slot-3`, another agent's terminal,
 # and report it as "Rejoining" yours. Verified against tmux 3.6a.
+agent="${CC_AGENT:-claude}"
+[ "${2:-}" = "--codex" ] && agent=codex
+case "$agent" in
+  # Codex's counterpart to the `bypassPermissions` mode Claude runs in on this box:
+  # no prompt before a command, and no sandbox of its own — the box is the sandbox.
+  codex) program="bash -lc 'codex --dangerously-bypass-approvals-and-sandbox'" ;;
+  claude) program='bash -lc claude' ;;
+  *) printf 'Not an agent: %s (claude or codex)\n' "$agent" >&2; exit 1 ;;
+esac
+
 if [ "${2:-}" = "--kill" ]; then
   tmux kill-session -t "=$session" 2>/dev/null && echo "Ended $name." || echo "No session for $name."
   exit 0
@@ -123,7 +140,7 @@ else
   # `bash -lc` so the session picks up /etc/profile.d: Bedrock config, region,
   # default model, and the GitHub token resolver. Without a login shell the CLI
   # starts without Bedrock credentials and fails on the first message.
-  tmux new-session -d -s "$session" -c "$dir" 'bash -lc claude'
+  tmux new-session -d -s "$session" -c "$dir" "$program"
   # Don't let a crashed CLI silently leave an empty shell that looks alive.
   tmux set-option -t "=$session:" remain-on-exit off >/dev/null 2>&1 || true
   # Size the window to the client that used it last, not to the smallest one
