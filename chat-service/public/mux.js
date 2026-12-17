@@ -265,12 +265,98 @@
 
   // --- the network ----------------------------------------------------------
   async function api(url, options) {
-    const res = await fetch(url, { credentials: 'same-origin', ...options });
-    if (res.status === 401) {
-      location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
-      throw new Error('signed out');
+    // A read should be quick, so a read that is not is one the page explains (see
+    // "A late answer" below). Writes — a clone, preparing a slot — may take as long
+    // as they take and say so themselves.
+    const watched = !options?.method || options.method === 'GET';
+    const id = watched ? trackPending(url) : null;
+    try {
+      const res = await fetch(url, { credentials: 'same-origin', ...options });
+      if (res.status === 401) {
+        location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
+        throw new Error('signed out');
+      }
+      return res;
+    } finally {
+      if (id != null) pending.delete(id);
     }
-    return res;
+  }
+
+  /*
+   * A late answer, and why.
+   *
+   * When the box is out of CPU or swapping, a request here can sit for minutes, and
+   * from the page that looks exactly like a network that dropped or a server that
+   * died: "Loading…", forever. Nothing here times out — the answer is coming — but
+   * the person should know which of those it is. The page cannot ask the server at
+   * that moment, because the question would queue behind the requests it is asking
+   * about, so it keeps a reading from GET /api/load (answered from memory, see
+   * load.js), polled while nothing is wrong, and says what that reading and its age
+   * mean once a read has been out for LATE_MS.
+   */
+  const LATE_MS = 4000;
+  const LOAD_POLL_MS = 5000;
+  // A reading older than this is the server not answering even that.
+  const LOAD_STALE_MS = 12000;
+  const pending = new Map(); // id -> { url, started }
+  let pendingSeq = 0;
+  let lastLoad = null; // { reading, receivedAt }
+  let loadInFlight = false;
+
+  function trackPending(url) {
+    const id = ++pendingSeq;
+    pending.set(id, { url, started: Date.now() });
+    return id;
+  }
+
+  async function pollLoad() {
+    if (loadInFlight) return;
+    loadInFlight = true;
+    try {
+      // Not through api(): this request is the explanation, not something to explain.
+      const res = await fetch('/api/load', { credentials: 'same-origin' });
+      if (res.ok) lastLoad = { reading: await res.json(), receivedAt: Date.now() };
+    } catch {
+      /* the age of the last reading says it */
+    } finally {
+      loadInFlight = false;
+    }
+  }
+
+  const seconds = (ms) => `${Math.max(1, Math.round(ms / 1000))} s`;
+
+  /** The words for a read that has been out `waited` ms, given the last reading. */
+  function lateText(waited, load, now) {
+    const head = `Waiting ${seconds(waited)} for the server`;
+    if (!load) return `${head}.`;
+    const reasons = load.reading.reasons || [];
+    const age = now - load.receivedAt;
+    if (age > LOAD_STALE_MS) {
+      return `${head} — it has answered nothing for ${seconds(age)}.`
+        + (reasons.length ? ` Last reading: the machine is busy — ${reasons.join(', ')}.` : '');
+    }
+    if (load.reading.busy) {
+      return `${head} — the machine is busy: ${reasons.join(', ')}. The answer is queued behind that work and will come.`;
+    }
+    return `${head} — the machine is not busy, so the wait is this request itself or the network.`;
+  }
+
+  function paintLate() {
+    const el = $('#mux-wait');
+    if (!el) return;
+    const now = Date.now();
+    let oldest = null;
+    for (const p of pending.values()) if (!oldest || p.started < oldest.started) oldest = p;
+    const waited = oldest ? now - oldest.started : 0;
+    if (waited < LATE_MS) {
+      el.hidden = true;
+      return;
+    }
+    // The moment a read goes late is the moment a fresh reading is worth the most.
+    if (!lastLoad || now - lastLoad.receivedAt > LOAD_POLL_MS) pollLoad();
+    el.textContent = lateText(waited, lastLoad, now);
+    el.classList.toggle('mux-wait-busy', Boolean(lastLoad?.reading.busy));
+    el.hidden = false;
   }
 
   async function loadProjects() {
@@ -2139,6 +2225,14 @@
   ready.then(pollLive);
   if (arrival) arrive(arrival);
   setInterval(pollLive, LIVE_POLL_MS);
+  pollLoad();
+  setInterval(() => {
+    if (document.visibilityState === 'visible') pollLoad();
+  }, LOAD_POLL_MS);
+  setInterval(paintLate, 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') pollLoad();
+  });
   setInterval(() => {
     if (document.visibilityState === 'visible') for (const name of state.expanded) loadSlots(name);
   }, SLOTS_POLL_MS);
@@ -2151,6 +2245,7 @@
     state, openIn, closePane, focusPane, showPanes, swapPanes, syncFromStorage, flag, renderGrid, renderSidebar, frameSrc, startIn, paneCount,
     newInFreeSlot, switchKind, pollTerminals, openSide, closeSide, listen, arrive, arrivalFrom,
     readOpens, writeOpens, openBrowser,
+    api, pending, lateText, paintLate, pollLoad, setLastLoad: (v) => { lastLoad = v; },
     openAddSheet, cloneRepo, createProject, openProjectSheet, removeProject, createWorkspace, projectTitle,
     // The name the first tests knew it by: a new chat, in a free slot.
     newChatInFreeSlot: (name) => newInFreeSlot(name, 'chat'),
