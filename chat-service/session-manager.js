@@ -1076,14 +1076,14 @@ export class SessionManager {
   async createWorkspace({ project, name, branch } = {}) {
     const parentPath = projectPathFor(project);
     if (!(await stat(parentPath).catch(() => null))?.isDirectory()) throw new Error(`no project named "${project}"`);
-    if (await readWorkspace(parentPath)) throw new Error(`"${project}" is a workspace itself; add one to the project it belongs to`);
+    if (await readWorkspace(parentPath)) throw new Error(`"${project}" is a feature itself; add one to the project it belongs to`);
     if (!(await stat(join(parentPath, '.git')).catch(() => null))?.isDirectory()) {
-      throw new Error(`"${project}" is not a git repository at its root, so it cannot be cloned into a workspace`);
+      throw new Error(`"${project}" is not a git repository at its root, so it cannot be cloned into a feature`);
     }
     const label = String(name || '').trim().replace(/\s+/g, ' ');
-    if (!label || label.length > 40) throw new Error('a workspace needs a name of 1 to 40 characters');
+    if (!label || label.length > 40) throw new Error('a feature needs a name of 1 to 40 characters');
     const slug = workspaceSlug(label);
-    if (!slug) throw new Error('a workspace name needs a letter or a digit in it');
+    if (!slug) throw new Error('a feature name needs a letter or a digit in it');
     const wanted = String(branch || '').trim();
     if (wanted) {
       const ok = await git(parentPath, ['check-ref-format', '--branch', wanted]);
@@ -1096,11 +1096,11 @@ export class SessionManager {
       if (ws?.parent === project) siblings.push(ws);
     }
     if (siblings.length + 1 >= MAX_WORKSPACES) {
-      throw new Error(`"${project}" already has ${MAX_WORKSPACES} workspaces, the most a repository can have — remove one first`);
+      throw new Error(`"${project}" already has ${MAX_WORKSPACES} features, the most a repository can have — remove one first`);
     }
     const target = assertSafeName(workspaceDirName(project, slug));
     const path = hasRegistry() ? newProjectPathFor(target) : join(PROJECTS_ROOT, target);
-    if (await stat(path).catch(() => null)) throw new Error(`"${project}" already has a workspace called ${label}`);
+    if (await stat(path).catch(() => null)) throw new Error(`"${project}" already has a feature called ${label}`);
     await mkdir(dirname(path), { recursive: true });
 
     const steps = [];

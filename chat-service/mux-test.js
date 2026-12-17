@@ -804,15 +804,15 @@ console.log('workspaces: another full clone of a project, with its own slots');
       return err.message;
     }
   };
-  check('a second workspace of the same name is refused', /already has a workspace/.test(await refusal({ project: 'ninja', name: 'feature a' })));
-  check('a workspace of a workspace is refused', /is a workspace itself/.test(await refusal({ project: 'ninja--feature-a', name: 'X' })));
+  check('a second workspace of the same name is refused', /already has a feature/.test(await refusal({ project: 'ninja', name: 'feature a' })));
+  check('a workspace of a workspace is refused', /is a feature itself/.test(await refusal({ project: 'ninja--feature-a', name: 'X' })));
   check('a branch git would not accept is refused', /not a branch name/.test(await refusal({ project: 'ninja', name: 'Y', branch: 'a..b' })));
   check('an option dressed as a branch is refused', /not a branch name/.test(await refusal({ project: 'ninja', name: 'Z', branch: '-f' })));
   check('a project name that is a path is refused', Boolean(await refusal({ project: '../etc', name: 'W' })));
   check('a name with nothing to name a folder by is refused', /letter or a digit/.test(await refusal({ project: 'ninja', name: '!!!' })));
   await manager.createWorkspace({ project: 'ninja', name: 'D' });
   await manager.createWorkspace({ project: 'ninja', name: 'E' });
-  check('five to a repository, the project included', /already has 5 workspaces/.test(await refusal({ project: 'ninja', name: 'F' })),
+  check('five to a repository, the project included', /already has 5 features/.test(await refusal({ project: 'ninja', name: 'F' })),
     String(await refusal({ project: 'ninja', name: 'F' })));
   check('and nothing is left behind by a refusal', !(await exists(join(root, 'ninja--f'))));
 }

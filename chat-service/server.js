@@ -39,7 +39,7 @@ import {
 } from './speak.js';
 import { mintSession, realtimeStatus } from './realtime.js';
 import { buildInfo, applyBuildStamp } from './build.js';
-import { claudeStatus, firstPromptFor, recentMessagesFor } from './claude-status.js';
+import { claudeStatus, firstPromptFor, recentMessagesFor, subagentsFor } from './claude-status.js';
 import {
   manifestForProject,
   chatManifest,
@@ -1041,9 +1041,16 @@ const server = http.createServer(async (req, res) => {
         json(res, 400, { error: 'sessionId is not a session id' });
         return;
       }
+      // Optional too: one of that conversation's sub-agents, whose message and state
+      // the answer then carries. Same shape check; it also becomes a filename.
+      const agentId = url.searchParams.get('agentId');
+      if (agentId && (!wanted || !/^[a-zA-Z0-9_-]{1,64}$/.test(agentId))) {
+        json(res, 400, { error: 'agentId needs a sessionId and must be an agent id' });
+        return;
+      }
       let status;
       try {
-        status = await claudeStatus(cwd, { sessionId: wanted || null });
+        status = await claudeStatus(cwd, { sessionId: wanted || null, agentId: agentId || null });
       } catch (err) {
         json(res, 400, { error: err.message });
         return;
@@ -1084,7 +1091,7 @@ const server = http.createServer(async (req, res) => {
       let answer;
       try {
         // Both become part of a filename; recentMessagesFor checks their shape.
-        answer = await recentMessagesFor(cwd, wanted);
+        answer = await recentMessagesFor(cwd, wanted, url.searchParams.get('agentId') || null);
       } catch (err) {
         json(res, 400, { error: err.message });
         return;
@@ -1094,6 +1101,30 @@ const server = http.createServer(async (req, res) => {
         // The text of a private conversation, and stale the moment a turn moves on.
         'Cache-Control': 'no-store',
       });
+      res.end(JSON.stringify(answer));
+      return;
+    }
+
+    /*
+     * Every sub-agent of one conversation, nested ones included, for the status
+     * sheet's tree. Reads only the small meta files Claude Code writes beside a
+     * transcript; see subagentsOf in claude-status.js.
+     */
+    if (pathname === '/api/subagents' && req.method === 'GET') {
+      const cwd = url.searchParams.get('cwd');
+      const wanted = url.searchParams.get('sessionId');
+      if (!cwd || !wanted) {
+        json(res, 400, { error: 'cwd and sessionId are required' });
+        return;
+      }
+      let answer;
+      try {
+        answer = await subagentsFor(cwd, wanted);
+      } catch (err) {
+        json(res, 400, { error: err.message });
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(answer));
       return;
     }
@@ -1109,7 +1140,7 @@ const server = http.createServer(async (req, res) => {
       try {
         // Both arguments become part of a filename; firstPromptFor checks their
         // shape and rejects anything else, as claudeStatus does.
-        answer = await firstPromptFor(cwd, wanted);
+        answer = await firstPromptFor(cwd, wanted, url.searchParams.get('agentId') || null);
       } catch (err) {
         json(res, 400, { error: err.message });
         return;

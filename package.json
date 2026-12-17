@@ -31,6 +31,7 @@
     "test:manifest": "cd chat-service && node manifest-test.js",
     "test:build": "cd chat-service && node build-test.js",
     "test:load": "cd chat-service && node load-test.js",
+    "test:subagents": "cd chat-service && node subagent-test.js",
     "test:admin": "cd chat-service && node admin-test.js",
     "test:status": "cd chat-service && node status-test.js",
     "test:push": "cd chat-service && node push-test.js",

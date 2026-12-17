@@ -31,6 +31,28 @@ redirects to the Mux.) Claude runs with
 `--permission-mode bypassPermissions` by default, so it executes shell commands
 without prompting.
 
+## The words, and where each thing is on disk
+
+The screens say **Project › Feature › Slot › Conversation › Sub-agent**, and use no
+other words for these. Settled with the owner on 2026-12-17; keep new UI to it.
+
+| Word on screen | What it is | On disk |
+| --- | --- | --- |
+| Project | A directory under the projects root, usually a clone of one GitHub repository | `/workspace/projects/<name>/` |
+| Main checkout | The project directory itself, as against its slots | the same |
+| Feature | A second full clone of a project, on a branch of its own, with its own slots. **The code and the API still call it a workspace** (`workspaces.js`, `/api/projects/add-workspace`, `mux.workspaces`); only the words people read changed | `/workspace/projects/<project>--<slug>/`, its note in `.git/triplec-workspace.json` |
+| Slot | A worktree of a project (or a feature) for one agent at a time | `<project>/.claude/worktrees/slot-N/`, branch `slot-N` |
+| Terminal | The tmux session running Claude Code (or Codex) in a slot | `claude-<project>`, `claude-<project>/slot-N`; a plain shell is `shell-…` |
+| Conversation | One Claude Code conversation, identified by its session id | `~/.claude/projects/<cwd with / and . as ->/<session-id>.jsonl` |
+| Sub-agent | An agent a conversation launched; may launch its own | `<session-id>/subagents/agent-<id>.jsonl` beside it, and `agent-<id>.meta.json` (description, type, `parentAgentId`, `finished`) |
+
+"Workspace" is the word to avoid on screen: it also names the `/workspace` volume and,
+in master-app, `workspaceOf()`. "Session" too, which is a conversation's id, a tmux
+terminal and a sign-in at once — say conversation or terminal. The status sheet's
+path line and tree (`openTree` in `pwa/mobile-overlay.js`, `/api/subagents`,
+`agentId` on `/api/claude-status`, `/api/claude-messages` and `/api/first-prompt`)
+are where all five levels appear together.
+
 ## "Finishing" is committed, pushed, and deployed
 
 **A change that is green on this box and nowhere else is not finished. It is a
