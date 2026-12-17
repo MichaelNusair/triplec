@@ -7,8 +7,8 @@
  * session carries on; open it again — here, in another mux pane, on a phone, or with
  * `cc` in the editor — and tmux redraws the same screen.
  *
- * Inside a mux pane (`?embed=1`) it reports to the mux the way the embedded chat
- * does: its state, a click inside it, and the terminal bell. On its own it is a page
+ * Inside a mux pane (`?embed=1`) it reports to the mux: its state, a click inside
+ * it, and the terminal bell. On its own it is a page
  * for a phone, with the keys a phone keyboard lacks.
  */
 (() => {
@@ -971,14 +971,13 @@
   // --- the bar, on its own ----------------------------------------------------
   /*
    * What a mux pane's header offers, for the page a phone (or a bookmark) opens on
-   * its own: this slot's chat, its shell or its Claude, Read aloud, 📎 and ❯…. In a
+   * its own: this slot's shell or its Claude, Read aloud, 📎 and ❯…. In a
    * mux pane the bar is hidden and the pane's header has the same buttons.
    */
   if (!EMBED) {
     const act = (name) => document.querySelector(`.term-acts [data-act="${name}"]`);
     const kindBtn = act('kind');
-    // No way to a chat from here: the chat is deprecated. A shell's way back is the
-    // slot's agent: Claude, or Codex beside it. Either rejoins a session already
+    // A shell's way back is the slot's agent: Claude, or Codex beside it. Either rejoins a session already
     // running there as whatever it runs, because a slot holds one.
     kindBtn.textContent = SHELL ? AGENT_NAMES[wantedAgent] : '';
     kindBtn.title = `Show this slot's ${AGENT_NAMES[wantedAgent]} terminal instead — the shell keeps running`;

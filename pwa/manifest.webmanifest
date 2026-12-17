@@ -32,10 +32,6 @@
   ],
   "shortcuts": [
     {
-      "name": "New chat",
-      "url": "/chat/?new=1"
-    },
-    {
       "name": "Editor",
       "url": "/chat/editor/"
     }

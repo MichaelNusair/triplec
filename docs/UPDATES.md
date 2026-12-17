@@ -116,7 +116,7 @@ Each step guards against something specific:
    `deploy/host/install.sh` from the updater's clone, so the box needs `sudo`
    without a password. Without that, the update is held with a message saying so.
 7. **Verify.** `/healthz` must answer. The API must refuse a request that has no
-   login (`/api/projects` and `/api/models` must not answer 200). The build the
+   login (`/api/projects` and `/api/features` must not answer 200). The build the
    service reports must be the commit that was just installed.
 8. **Roll back.** If the install or the verification fails, the commit that was
    running before is built and installed again the same way, and checked the same

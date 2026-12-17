@@ -2444,10 +2444,11 @@
    * idle timer while you are reading a diff or waiting on a task, and hiding the
    * page suspends dictation and freezes the workbench's socket.
    *
-   * Same reconciler as chat-service/public/app.js, and deliberately the same
-   * localStorage key — code-server and the chat are one origin behind nginx, so
-   * the switch in the chat's Settings governs both. Duplicated rather than shared
-   * because this file is injected raw into the workbench and imports nothing.
+   * The localStorage key is the one the chat's Settings used to set (code-server
+   * and the app are one origin behind nginx). That switch went with the chat on
+   * 2026-12-17, so a device keeps what it last stored. Written out here rather
+   * than shared because this file is injected raw into the workbench and imports
+   * nothing.
    *
    * The wake lock is released by the browser on every hide and never re-taken,
    * and the OS revokes it silently, so it has to be re-requested rather than
@@ -4471,8 +4472,8 @@
    * on here is the same act as turning it on there, which is why the wording says
    * "this device" and never "this app".
    *
-   * The plumbing is repeated from chat-service/public/app.js rather than imported.
-   * This file is a plain script that nginx injects into code-server's HTML; an
+   * The plumbing is written out here rather than imported (it was once a copy of
+   * the chat client's, removed 2026-12-17). This file is a plain script that nginx injects into code-server's HTML; an
    * import would make the button depend on a second request and on whatever CSP
    * code-server ships that week, and a notification switch that fails to load is
    * worse than sixty duplicated lines. push-test.js covers the server side of it

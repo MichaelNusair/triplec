@@ -1,12 +1,11 @@
 /**
  * Notice when a Claude session finishes a turn, and push it to the phone.
  *
- * Only sessions this app is *not* driving. A conversation held in the chat app
- * already announces itself on screen — the notification is for the ones the app
- * cannot see: the editor panel, and anything running under tmux. Those are the
- * sessions you start and then walk away from, which is the whole reason to want a
- * buzz in your pocket. The exclusion is by session id, taken from the manager's
- * own live list, so it stays right without either side knowing about the other.
+ * Every session on the box: the mux's terminals and anything else under tmux, and
+ * the editor panel. Those are the sessions you start and then walk away from, which
+ * is the whole reason to want a buzz in your pocket. (Until 2026-12-17 the chat app's
+ * own conversations were excluded by session id, because they announced themselves
+ * on screen; the chat is gone, and so is the exclusion.)
  *
  * Why transcripts and not the broker. claude-broker owns the panel's process and
  * could in principle be asked to announce a turn ending, but it is a long-lived
@@ -160,7 +159,7 @@ export function questionBody(question) {
  * The top level of PROJECTS_ROOT and each project's worktrees, and nothing else. A
  * project is no longer the same thing as a git repository — one can hold several — but
  * a conversation's cwd is still either a project root or a worktree inside one, because
- * those are what the chat app, the editor and `EnterWorktree` open. A worktree's
+ * those are what the mux, the editor and `EnterWorktree` open. A worktree's
  * conversations belong to the project they were branched from and are reported under
  * its name: the window a notification opens is the project's, and the overlay in it can
  * now pin a conversation recorded in any of the project's directories — see
@@ -254,12 +253,10 @@ export function notificationTitle(project, conversation, limit = TITLE_CHARS) {
 /**
  * The watcher, with its dependencies passed in.
  *
- * `liveSessions` is the manager's `liveSummary()`, and `notify` is push.js — both
- * injected so the test can drive a real scan over a real directory of transcripts
- * without a push service or a session manager anywhere near it.
+ * `notify` is push.js, injected so the test can drive a real scan over a real
+ * directory of transcripts without a push service anywhere near it.
  */
 export function createTurnWatcher({
-  liveSessions = () => [],
   notify = notifyAll,
   subscriptions = listSubscriptions,
   now = () => Date.now(),
@@ -278,15 +275,6 @@ export function createTurnWatcher({
    * forever.
    */
   const seen = new Map();
-  /**
-   * Every session id this app has ever driven.
-   *
-   * Not just the ones live *now*: a chat conversation whose process has already
-   * exited is no longer in `liveSummary()`, and its final message would otherwise
-   * be announced by the poll that follows — a notification for something the person
-   * is looking at.
-   */
-  const ours = new Set();
   /*
    * Whether the last scan had anywhere to send to.
    *
@@ -304,10 +292,6 @@ export function createTurnWatcher({
 
   /** One pass. Returns what it sent, which is what the test reads. */
   async function scan() {
-    for (const session of liveSessions()) {
-      if (session.sessionId) ours.add(session.sessionId);
-    }
-
     // Nothing subscribed: no reason to touch the disk at all. `seeded` is dropped so
     // that the first scan after a phone subscribes learns the current state silently
     // instead of announcing every conversation that finished while nobody was
@@ -409,7 +393,7 @@ export function createTurnWatcher({
         seen.set(file, record);
 
         // Read for its state, but never announced: the first pass of a process, a
-        // conversation this app is driving, a turn that is still going and not
+        // turn that is still going and not
         // waiting on anyone, a repeat of what was already sent, or something that
         // happened long ago.
         // A turn that ended by handing work to background agents is not finished: it
@@ -417,7 +401,7 @@ export function createTurnWatcher({
         // announce. See pendingAgents in claude-status.js.
         const waiting = exchange.state === 'idle' && exchange.agents?.length > 0;
         const worthSaying = (exchange.state === 'idle' && !waiting) || asking;
-        if (!seeded || !changed || ours.has(sessionId) || !worthSaying) continue;
+        if (!seeded || !changed || !worthSaying) continue;
         // A question's clock starts when it was asked, not when the last message was
         // said — that one is older, sometimes by the length of a turn, and a question
         // older than FRESH_MS would be dropped for the age of its own preamble.
@@ -461,7 +445,7 @@ export function createTurnWatcher({
            * Built here because this is the only side that can: the phone has a
            * mangled directory name, and `?folder=` needs the real path. A transcript
            * whose directory is not a project has no window to open and gets none —
-           * the worker falls back to the chat app.
+           * the worker falls back to the mux.
            */
           url: found
             ? `${projectStartUrl(found.name, found.path)}&session=${encodeURIComponent(sessionId)}`
@@ -525,7 +509,7 @@ export function createTurnWatcher({
     },
     /** For the test, and for the admin surface if it ever wants to show this. */
     stats() {
-      return { seeded, tracking: seen.size, ours: ours.size };
+      return { seeded, tracking: seen.size };
     },
   };
 }

@@ -11,10 +11,11 @@
  *     and a stamp that identifies nothing is refused rather than shown — a build
  *     id of `''` would make every tab agree it was current.
  *  2. **Staleness that cannot be seen.** The whole mechanism is one `<meta>` tag in
- *     the shell. If it is dropped from index.html, or the server stops filling it
- *     in, nothing breaks and nothing says so: the page compares the server's build
- *     with the server's build and always agrees. So the tag's presence is a test,
- *     and so is the client's behaviour when the two differ.
+ *     the shell. If it is dropped from mux.html, or the server stops filling it
+ *     in, nothing breaks and nothing says so. So the tag's presence is a test. (The
+ *     chat's settings sheet, which compared it with /api/version, went with the chat
+ *     on 2026-12-17; the tag stays for anything that reads it, and /api/version for
+ *     checking a deploy from the shell.)
  *
  * The stamp is also the one input here that is written by a *deploy box*, not by
  * this repository, and it is interpolated into an HTML attribute on every page the
@@ -26,7 +27,6 @@
 import { readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { JSDOM } from 'jsdom';
 import { buildInfo, applyBuildStamp } from './build.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -184,8 +184,8 @@ console.log('\nA build that cannot be identified at all:');
 
 console.log('\nThe tag the whole mechanism rests on:');
 {
-  const shell = readFileSync(join(publicDir, 'index.html'), 'utf8');
-  check('index.html still has <meta name="build">', /<meta name="build" content="">/.test(shell));
+  const shell = readFileSync(join(publicDir, 'mux.html'), 'utf8');
+  check('mux.html still has <meta name="build">', /<meta name="build" content="">/.test(shell));
   const stamped = applyBuildStamp(shell, 'deadbee');
   check('the server can fill it in', stamped.includes('<meta name="build" content="deadbee">'));
   check('and changes nothing else', stamped.length === shell.length + 'deadbee'.length);
@@ -194,138 +194,10 @@ console.log('\nThe tag the whole mechanism rests on:');
   check('a shell without the tag is untouched', applyBuildStamp(admin, 'deadbee') === admin);
 }
 
-// --- the client -------------------------------------------------------------
-/**
- * The tab that has been open since before a deploy.
- *
- * This is the state the feature exists for and the one no browser can be put into
- * on demand: the page was served by one build and the server is now another. Both
- * sides are faked at once — the shell is stamped, and /api/version answers with
- * something else — because what is being tested is the comparison between them.
- */
-function bootClient({ pageBuild, serverBuild }) {
-  const html = applyBuildStamp(readFileSync(join(publicDir, 'index.html'), 'utf8'), pageBuild);
-  const js = readFileSync(join(publicDir, 'app.js'), 'utf8');
-  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://claude.example.com/chat/' });
-  const w = dom.window;
-  const asked = [];
-  w.fetch = (url) => {
-    asked.push(String(url));
-    if (String(url).includes('/api/version')) {
-      return serverBuild
-        ? Promise.resolve({ ok: true, json: () => Promise.resolve(serverBuild) })
-        : Promise.reject(new Error('offline'));
-    }
-    if (String(url).includes('/api/live')) {
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({ sessions: [] }) });
-    }
-    if (String(url).includes('/api/projects')) {
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({ projects: [] }) });
-    }
-    return Promise.resolve({ ok: true, json: () => Promise.resolve({ models: [] }) });
-  };
-  w.WebSocket = function () {
-    this.addEventListener = () => {};
-    this.send = () => {};
-    this.close = () => {};
-    this.readyState = 0;
-  };
-  w.WebSocket.CONNECTING = 0;
-  w.WebSocket.OPEN = 1;
-  w.matchMedia = () => ({ matches: false, addEventListener() {} });
-  w.eval(js);
-  return { w, asked };
-}
-
-const settled = () => new Promise((resolve) => setTimeout(resolve, 60));
-
-console.log('\nThe settings sheet, on a tab that is current:');
-{
-  const { w, asked } = bootClient({
-    pageBuild: '33d370b',
-    serverBuild: { id: '33d370b', version: '3.0.0', commit: '33d370b', commitAt: Date.now(), subject: 'the commit on the box', dirty: false, builtAt: Date.now() - 3600_000, source: 'stamp' },
-  });
-  check('nothing is asked before the sheet is opened', !asked.some((u) => u.includes('/api/version')));
-
-  w.document.querySelector('#btn-settings').click();
-  await settled();
-  const line = w.document.querySelector('#build-line').textContent;
-  check('asked which build is running', asked.some((u) => u.includes('/api/version')));
-  check('shows the version', line.includes('v3.0.0'), line);
-  check('and the commit', line.includes('33d370b'), line);
-  check('and when it was deployed', /deployed .+ ago/.test(line), line);
-  check('says what that build contains', w.document.querySelector('#build-note').textContent.includes('the commit on the box'));
-  check(
-    'and offers no reload, because there is nothing to get',
-    w.document.querySelector('#btn-build-reload').classList.contains('hidden'),
-  );
-  check('nor marks the line', !w.document.querySelector('#build-line').classList.contains('stale'));
-}
-
-console.log('\nThe settings sheet, on a tab left open through a deploy:');
-{
-  const { w } = bootClient({
-    pageBuild: '33d370b',
-    serverBuild: { id: '9f21ab3', version: '3.0.0', commit: '9f21ab3', commitAt: Date.now(), subject: 'what was just deployed', dirty: false, builtAt: Date.now() - 120_000, source: 'stamp' },
-  });
-  w.document.querySelector('#btn-settings').click();
-  await settled();
-  const line = w.document.querySelector('#build-line').textContent;
-  check('names the build on the box', line.includes('9f21ab3'), line);
-  check('and the older one this tab is running', line.includes('33d370b'), line);
-  check('marks the line', w.document.querySelector('#build-line').classList.contains('stale'));
-  check(
-    'and offers the reload that fixes it',
-    !w.document.querySelector('#btn-build-reload').classList.contains('hidden'),
-  );
-}
-
-console.log('\nA tab that cannot be compared says so, instead of guessing:');
-{
-  // An unstamped page — a server too old to fill the tag in, or a shell opened
-  // from disk. Claiming "out of date" here would send somebody reloading a page
-  // that is already current, forever.
-  const { w } = bootClient({
-    pageBuild: '',
-    serverBuild: { id: '9f21ab3', version: '3.0.0', commit: '9f21ab3', commitAt: null, subject: '', dirty: false, builtAt: Date.now(), source: 'stamp' },
-  });
-  w.document.querySelector('#btn-settings').click();
-  await settled();
-  check('still shows what the server is running', w.document.querySelector('#build-line').textContent.includes('9f21ab3'));
-  check(
-    'but claims nothing about this tab',
-    w.document.querySelector('#btn-build-reload').classList.contains('hidden'),
-  );
-}
-
-console.log('\nAn unstamped build, and a server that cannot be reached:');
-{
-  const { w } = bootClient({
-    pageBuild: 't4000',
-    serverBuild: { id: 't4000', version: '3.0.0', commit: '', commitAt: null, subject: '', dirty: false, builtAt: 4000, source: 'assets' },
-  });
-  w.document.querySelector('#btn-settings').click();
-  await settled();
-  const line = w.document.querySelector('#build-line').textContent;
-  check('does not print an empty commit', !line.includes('· ·') && line.includes('unstamped'), line);
-
-  const offline = bootClient({ pageBuild: '33d370b', serverBuild: null });
-  offline.w.document.querySelector('#btn-settings').click();
-  await settled();
-  const text = offline.w.document.querySelector('#build-line').textContent;
-  check('a failed ask still says what this tab is', text.includes('33d370b'), text);
-  check(
-    'and does not offer a reload it cannot justify',
-    offline.w.document.querySelector('#btn-build-reload').classList.contains('hidden'),
-  );
-}
-
 console.log(`\n${checks - failures}/${checks} checks passed`);
 if (failures) {
   console.error(`${failures} FAILED`);
   process.exit(1);
 }
-// Explicit, as in overlay-test.js: closing the windows stops the client's own
-// timers but jsdom keeps enough of itself alive that node does not fall off the
-// end, and a suite that hangs green is indistinguishable from one that hangs red.
+// Explicit, as in overlay-test.js, so nothing left alive keeps node from exiting.
 process.exit(0);

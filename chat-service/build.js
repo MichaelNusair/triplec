@@ -51,7 +51,7 @@ const REPO = join(HERE, '..');
  * page, this one to identify a payload. They answer the same number today and
  * should be free to stop.
  */
-const ASSETS = ['public/app.js', 'public/style.css', 'server.js'];
+const ASSETS = ['public/mux.js', 'public/style.css', 'server.js'];
 
 const defaultDeps = {
   readStamp: () => readFile(join(HERE, 'build.json'), 'utf8'),
@@ -251,7 +251,7 @@ export function resetBuild() {
  * been replaced.
  *
  * A shell with no `<meta name="build">` is returned untouched. build-test.js
- * asserts the tag is still in index.html, because losing it would silently turn
+ * asserts the tag is still in mux.html, because losing it would silently turn
  * the staleness check off rather than break anything visibly.
  */
 export function applyBuildStamp(html, id) {

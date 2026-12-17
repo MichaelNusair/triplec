@@ -153,8 +153,8 @@ console.log('\nRefuses to start when misconfigured:');
 
 // --- 2. The gate, with a correctly configured server ------------------------
 // What this deployment's `defaultModel` is, as bootstrap.sh hands it to the
-// service. Deliberately a model the client's own list has never heard of — see
-// the /api/models checks below.
+// service. Nothing here reads it back any more (the chat's model picker went with
+// the chat); it is set so the server boots the way a deployment's does.
 const DEPLOYMENT_MODEL = 'us.anthropic.claude-test-only-model';
 const { child, ready, stderr } = await startServer({
   AUTH_PASSWORD: PASSWORD,
@@ -198,7 +198,6 @@ const guarded = [
   // writes a log line, but an open one is a stranger writing into this box's log
   // with a tag of their choosing, and a way to learn whether anyone is subscribed.
   ['POST', '/api/push/received'],
-  ['GET', '/api/transcript?cwd=/tmp&sessionId=x'],
   // Reads the tail of a transcript and asks claude-broker what it is running, so
   // an unauthenticated hit would be both a read of private conversations and an
   // inventory of every live one.
@@ -208,6 +207,9 @@ const guarded = [
   ['GET', '/api/first-prompt?cwd=/tmp&sessionId=x'],
   // Recent messages of a conversation, verbatim: the same private read, more of it.
   ['GET', '/api/claude-messages?cwd=/tmp&sessionId=x'],
+  ['GET', '/api/features'],
+  // Gone with the chat (2026-12-17); a route that no longer exists must still refuse.
+  ['GET', '/api/transcript?cwd=/tmp&sessionId=x'],
   ['GET', '/api/models'],
   ['GET', '/api/voice-status'],
   ['POST', '/api/transcribe'],
@@ -295,10 +297,10 @@ console.log('\nOpen paths stay open:');
 
 console.log('\nWebSocket upgrade requires a session:');
 {
+  // The chat's socket, which could start a `claude` process, was /ws itself. It went
+  // with the chat on 2026-12-17: the path is not a socket at all now, for anyone.
   const outcome = await wsOutcome(`ws://127.0.0.1:${PORT}/ws`);
-  // Specifically a 401: the socket must be refused at the handshake, before any
-  // frame can ask for a `claude` process.
-  check('unauthenticated /ws → rejected with 401', outcome.includes('401'), `got ${outcome}`);
+  check('the old chat socket /ws is dropped', !outcome.includes('opened') && !outcome.includes('101'), `got ${outcome}`);
 
   // The mux's terminal: a pty on this box, which is a shell for whoever holds it.
   // Refused at the same handshake, before a relay or a `cc` is ever started.
@@ -341,35 +343,43 @@ let cookie = null;
 
 console.log('\nWith a valid session:');
 {
-  const res = await fetch(`${BASE}/api/models`, { headers: { Cookie: cookie } });
-  check('GET /api/models → 200', res.status === 200, `got ${res.status}`);
-
-  /*
-   * Which model a chat gets when the client names none, and it has to be this
-   * deployment's configured one rather than anything the client decides. The
-   * client used to hold its own default, so raising `defaultModel` on a box moved
-   * the CLI and the editor and left every phone that had opened the app starting
-   * chats on the model it was shipped with.
-   */
-  const models = await res.json();
-  check(
-    'reports the deployment default, not a model named in the client',
-    models.default === DEPLOYMENT_MODEL,
-    JSON.stringify(models.default),
-  );
-  check(
-    'and offers it, so the picker can show what a new chat really runs',
-    (models.models || []).some((m) => m.id === DEPLOYMENT_MODEL),
-    JSON.stringify(models.models),
-  );
+  const res = await fetch(`${BASE}/api/features`, { headers: { Cookie: cookie } });
+  check('GET /api/features → 200', res.status === 200, `got ${res.status}`);
 
   const check2 = await fetch(`${BASE}/api/auth-check`, { headers: { Cookie: cookie } });
   check('GET /api/auth-check → 204', check2.status === 204, `got ${check2.status}`);
 
-  const outcome = await wsOutcome(`ws://127.0.0.1:${PORT}/ws`, {
+  // The gate admits a session at the handshake too: the Browser pane's picture is a
+  // socket that starts nothing of its own on the way in.
+  const outcome = await wsOutcome(`ws://127.0.0.1:${PORT}/ws/browser-video`, {
     headers: { Cookie: cookie },
   });
-  check('authenticated /ws → opens', outcome === 'opened', `got ${outcome}`);
+  check('authenticated /ws/browser-video → opens', outcome === 'opened', `got ${outcome}`);
+  const gone = await wsOutcome(`ws://127.0.0.1:${PORT}/ws`, { headers: { Cookie: cookie } });
+  check('and the old chat socket stays dropped with a session too', !gone.includes('opened'), `got ${gone}`);
+}
+
+console.log('\nThe chat\'s old addresses land in the mux:');
+{
+  // /chat/ was the chat app until 2026-12-17. A home-screen icon installed before
+  // the mux keeps that URL, and a page path nothing serves is an old link: both go
+  // where the app opens rather than to a JSON 404 or a shell that no longer exists.
+  const get = (path, accept = 'text/html') => fetch(`${BASE}${path}`, {
+    headers: { Cookie: cookie, Accept: accept }, redirect: 'manual',
+  });
+  const root = await get('/');
+  check('GET / → 302 to the mux', root.status === 302 && root.headers.get('location') === '/chat/mux',
+    `${root.status} ${root.headers.get('location')}`);
+  const arrival = await get('/?project=demo&slot=2');
+  check('carrying the mux\'s own arrival query', arrival.headers.get('location') === '/chat/mux?project=demo&slot=2',
+    String(arrival.headers.get('location')));
+  const old = await get('/some-old-chat-page');
+  check('an unknown page → 302 to the mux', old.status === 302 && old.headers.get('location') === '/chat/mux',
+    `${old.status} ${old.headers.get('location')}`);
+  const file = await get('/no-such-file.js', '*/*');
+  check('an unknown file is still a 404', file.status === 404, `got ${file.status}`);
+  const shell = await get('/app.js', '*/*');
+  check('the chat app\'s script is gone', shell.status === 404, `got ${shell.status}`);
 }
 
 console.log('\nSends a browser to the login page, preserving where it was going:');
@@ -395,7 +405,7 @@ console.log('\nRefuses to turn client input into arbitrary file paths:');
   // shell. Checked anyway: client-supplied values should never reach a path join
   // unvalidated, whoever is asking.
   const traversal = await fetch(
-    `${BASE}/api/transcript?cwd=/tmp&sessionId=${encodeURIComponent('../../../../etc/passwd')}`,
+    `${BASE}/api/first-prompt?cwd=/tmp&sessionId=${encodeURIComponent('../../../../etc/passwd')}`,
     { headers: { Cookie: cookie } },
   );
   const body = await traversal.text();
@@ -425,7 +435,7 @@ console.log('\nRejects forged and tampered cookies:');
     'cw_session=1.abc.' + 'A'.repeat(43),
   ];
   for (const c of forged) {
-    const res = await fetch(`${BASE}/api/models`, { headers: { Cookie: c } });
+    const res = await fetch(`${BASE}/api/features`, { headers: { Cookie: c } });
     check(`forged cookie rejected (${c.slice(0, 28)}…)`, res.status === 401, `got ${res.status}`);
   }
 }
@@ -521,7 +531,7 @@ console.log('\noidc mode with an allowlist serves, and still gates every route:'
     // No ALB in front of these, so no header: exactly what a caller reaching the
     // instance directly looks like. "Only the load balancer can reach the box" is
     // a security group rule, i.e. one console click from being false.
-    for (const path of ['/api/models', '/api/projects', '/admin', '/']) {
+    for (const path of ['/api/features', '/api/projects', '/admin', '/']) {
       const res = await fetch(`${BASE}${path}`, { redirect: 'manual' });
       check(
         `oidc: no x-amzn-oidc-data on ${path} → denied`,
@@ -530,8 +540,8 @@ console.log('\noidc mode with an allowlist serves, and still gates every route:'
       );
     }
 
-    const ws = await wsOutcome(`ws://127.0.0.1:${PORT}/ws`);
-    check('oidc: unauthenticated /ws → rejected with 401', ws.includes('401'), `got ${ws}`);
+    const ws = await wsOutcome(`ws://127.0.0.1:${PORT}/ws/term?project=demo&slot=1`);
+    check('oidc: unauthenticated /ws/term → rejected with 401', ws.includes('401'), `got ${ws}`);
 
     // A local password must not be a second door past the provider.
     const login = await fetch(`${BASE}/api/login`, {
@@ -557,7 +567,7 @@ console.log('\noidc mode with an allowlist serves, and still gates every route:'
       ['ES256 with an invented signature', `${b64({ alg: 'ES256', kid: 'k' })}.${b64(claims)}.${'A'.repeat(86)}`],
     ];
     for (const [name, token] of forged) {
-      const res = await fetch(`${BASE}/api/models`, {
+      const res = await fetch(`${BASE}/api/features`, {
         headers: { 'x-amzn-oidc-data': token },
       });
       check(`oidc: forged token rejected — ${name}`, res.status === 401, `got ${res.status}`);

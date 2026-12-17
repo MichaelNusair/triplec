@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>TripleC · box</title>
 <!-- No manifest link: this is a page you open when something is wrong, not a
-     second installable app competing with the chat for the home screen. -->
+     second installable app competing with the mux for the home screen. -->
 <link rel="stylesheet" href="/chat/style.css">
 </head>
 <body>
@@ -59,10 +59,6 @@
     <!-- The stop-all buttons live in the labels, as far from the per-row Stop as
          the section is tall. They are hidden until there are two things to stop,
          and admin.js writes the count into them. -->
-    <div class="section-label with-action">Chat conversations
-      <button id="stop-all-chat" class="label-btn hidden">Stop all</button></div>
-    <div id="surface-chat"></div>
-
     <div class="section-label with-action">Editor panel <span class="label-note">via the broker</span>
       <button id="stop-all-broker" class="label-btn hidden">Stop all</button></div>
     <div id="surface-broker"></div>

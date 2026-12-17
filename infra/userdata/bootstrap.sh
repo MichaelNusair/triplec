@@ -290,7 +290,7 @@ VOLLINK
 #
 # It states the one thing about this machine that no repository can state on its
 # own: several sessions are usually live in the same project directory at once —
-# the project's tmux session, every panel and chat conversation, a phone — and they
+# the project's tmux session, every Mux slot and panel conversation, a phone — and they
 # share one working tree, one index and one stash stack. A session that does not
 # know that collides quietly, by committing another's half-written file, and the
 # fix is a worktree, which no session reaches for unless it is told to.
@@ -311,7 +311,7 @@ of the machine.
 A project directory under /workspace/projects usually holds more than one live
 session: the tmux session `cc <project>` opens (which is also the terminal TripleC's
 Mux opens on a project's main checkout), every conversation in the editor's panel
-and in the chat — one `claude` process each — and whatever a phone has open. They
+— one `claude` process each — and whatever a phone has open. They
 hold separate context, they cannot see each other, and they share one working tree,
 one git index and one stash stack. Nothing arbitrates between them.
 
@@ -355,7 +355,7 @@ Every project TripleC clones or creates has standing worktrees for the agents in
 TripleC's Mux (`/chat/mux`, the app's main view): `slot-1` to `slot-N`, where N is
 the deployment's `mux.slots` (ten by default), each on a branch of the same name.
 A slot's agent is the Claude Code CLI in a terminal — the tmux session that
-`cc <project>/slot-N` opens — or, less often, a chat. If your working directory is
+`cc <project>/slot-N` opens. If your working directory is
 one of them, you are already isolated:
 
 - **Do not enter another worktree** and do not give yourself one. Work where you are.
@@ -976,21 +976,21 @@ chown_live "$DATA_MNT/claude"
 # Routing, and why it is shaped this way:
 #
 #   = /          a redirect to /chat/mux, so the bare domain opens the Mux
-#   /chat/       the chat app: its shell and its own static assets, prefix
-#                stripped by proxy_pass
+#   /chat/       the TripleC app (the Mux, its terminals, admin): its shells and
+#                static assets, prefix stripped by proxy_pass
 #   /login /api/ /ws   the chat service's endpoints
 #   /editor/     code-server's entry point, prefix stripped
 #   /p/<name>/   code-server again, on a path that belongs to one project
 #   /            catch-all to code-server, which serves its own absolute asset
 #                URLs (/static/..., /stable-.../...) from here
 #
-# The chat's assets are namespaced under /chat/ rather than code-server being
+# The app's assets are namespaced under /chat/ rather than code-server being
 # moved to a sub-path, because code-server has no supported nginx sub-path
 # configuration — it emits absolute asset URLs and expects to own the root.
-# Keeping the catch-all pointed at it means it still does, while the chat's
+# Keeping the catch-all pointed at it means it still does, while the app's
 # assets live somewhere the catch-all can never swallow. An earlier version
-# served the chat's index at /chat while its <script src="/app.js"> resolved to
-# the catch-all, so the chat shell loaded and its code did not.
+# served a shell at /chat while its <script src="/app.js"> resolved to the
+# catch-all, so the shell loaded and its code did not.
 #
 # SECURITY: no location here decides anything itself. The chat service
 # authenticates every request it serves (chat-service/auth.js), code-server checks
@@ -1158,8 +1158,10 @@ server {
         proxy_set_header X-Forwarded-Proto https;
     }
 
-    # --- Chat (primary interface) -------------------------------------------
-    # The bare domain sends you to the chat, which lives at /chat/ and not here.
+    # --- The Mux (primary interface) ----------------------------------------
+    # The bare domain sends you to the app, which lives at /chat/ and not here.
+    # (The path is the name of the chat it once was; the chat itself was removed
+    # on 2026-12-17, and /chat/ now redirects to /chat/mux in the app.)
     #
     # It used to be served here, and moving it is what lets a project be
     # installed at all. A manifest's scope is a path prefix, an installed web app
@@ -1175,18 +1177,17 @@ server {
     # same reason the project route is — nginx behind the load balancer would
     # otherwise name the port it listens on.
     #
-    # It lands on the mux (/chat/mux), not the chat list: the user asked for the
-    # desktop view to be what opens by default. It is inside the same scope, so the
-    # install offer above still holds, and the chat list is one link away from it.
+    # It lands on the mux (/chat/mux), inside the same scope, so the install offer
+    # above still holds.
     location = / {
         absolute_redirect off;
         port_in_redirect off;
         return 302 /chat/mux;
     }
 
-    # The chat app, and its own static assets. The trailing slash on proxy_pass
-    # strips /chat/, so the chat service sees / and /app.js while the browser asks
-    # for /chat/ and /chat/app.js.
+    # The app, and its own static assets. The trailing slash on proxy_pass strips
+    # /chat/, so the service sees /mux and /mux.js while the browser asks for
+    # /chat/mux and /chat/mux.js.
     location /chat/ {
         proxy_pass http://127.0.0.1:9997/;
         proxy_http_version 1.1;
@@ -1197,7 +1198,7 @@ server {
         proxy_buffering off;
     }
 
-    # The chat app's "Editor" shortcut, which has to live inside the app's scope.
+    # The app's "Editor" shortcut, which has to live inside the app's scope.
     # A browser drops a manifest shortcut whose URL is outside it — silently, so
     # pointing that shortcut straight at /editor/ would simply lose it. Nothing new
     # reaches code-server here: this answers with a redirect and the browser
@@ -1615,7 +1616,7 @@ SVC
 
 cat > /etc/systemd/system/claude-chat.service <<SVC
 [Unit]
-Description=Claude chat (mobile UI + transcription)
+Description=TripleC app server (Mux, terminals, transcription)
 After=network.target $DATA_MNT.mount
 Requires=$DATA_MNT.mount
 
@@ -1632,8 +1633,9 @@ Environment=PORT=9997
 Environment=PROJECTS_ROOT=$DATA_MNT/projects
 Environment=CLAUDE_HOME=$DATA_MNT/claude
 # systemd's default PATH plus ~/.local/bin, where the CLI is installed (see the
-# Claude Code section above). Every chat runs `spawn('claude', ...)`, and without
-# this the unit's PATH finds no claude at all.
+# Claude Code section above). The service runs no `claude` of its own any more, but
+# when the tmux server is not already up, the first pane it opens starts it from
+# here — and `cc` in that tmux needs to find the CLI on this PATH.
 Environment=PATH=/home/$USER_NAME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 # What the app calls itself. The chat service puts it in front of every title it
 # serves — the manifests, so a home screen icon says which deployment it opens, and

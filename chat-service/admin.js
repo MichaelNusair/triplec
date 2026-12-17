@@ -472,7 +472,7 @@ async function diskUsage(deps, path) {
  * The findings. This is the part worth having: each one is a failure this project
  * has already had, phrased as the thing you would want to be told.
  */
-function findings({ units, chat, broker, tmux, memory, disk, updates = null }) {
+function findings({ units, broker, others = [], tmux, memory, disk, updates = null }) {
   const out = [];
   const unit = (name) => units.find((u) => u.name === name);
 
@@ -497,8 +497,11 @@ function findings({ units, chat, broker, tmux, memory, disk, updates = null }) {
   // The fork. Two processes resuming one session id, both appending to one
   // transcript — what the user sees is two devices telling different stories, and
   // until now the only way to find it was to count processes by hand on the box.
+  // The broker's conversations against every other `claude` on the box: a terminal
+  // that ran `claude --resume <id>` on a conversation the panel holds is the fork
+  // that is left now the chat is gone.
   const byResume = new Map();
-  for (const proc of [...broker, ...chat]) {
+  for (const proc of [...broker, ...others]) {
     if (!proc.sessionId) continue;
     const list = byResume.get(proc.sessionId) || [];
     list.push(proc);
@@ -590,7 +593,20 @@ function findings({ units, chat, broker, tmux, memory, disk, updates = null }) {
   return out;
 }
 
-export function createAdmin({ manager, deps: overrides = {} } = {}) {
+/**
+ * Every `claude` resuming a conversation that is not one of the broker's children.
+ * Not the broker's wrapper either: an editor page's wrapper carries the real claude
+ * path and the extension's `--resume` in its own argv, and is the front end of a
+ * broker child rather than a second writer.
+ */
+function resumingElsewhere(table, brokerPid) {
+  return table
+    .filter((p) => p.ppid !== brokerPid && !/claude-broker\/wrapper/.test(p.args || ''))
+    .map((p) => ({ pid: p.pid, sessionId: parseClaudeArgs(p.args).resume, isClaude: parseClaudeArgs(p.args).isClaude }))
+    .filter((p) => p.isClaude && p.sessionId);
+}
+
+export function createAdmin({ deps: overrides = {} } = {}) {
   const deps = { ...defaultDeps, ...overrides };
 
   /** Everything the dashboard shows, in one round trip. */
@@ -601,23 +617,6 @@ export function createAdmin({ manager, deps: overrides = {} } = {}) {
     ]);
     const brokerUnit = units.find((u) => u.name === UNIT.broker) || { name: UNIT.broker, active: false, state: 'not installed' };
     const tmuxUnit = units.find((u) => u.name === UNIT.tmux) || { name: UNIT.tmux, active: false, state: 'not installed' };
-
-    const byPid = new Map(table.map((p) => [p.pid, p]));
-    // The chat's own conversations come from memory — this service owns them — and
-    // are enriched from the table, because how much a conversation costs is a
-    // question only the OS can answer.
-    const chat = (manager?.inventory() || []).map((conv) => {
-      const proc = conv.pid ? byPid.get(conv.pid) : null;
-      return {
-        kind: 'chat',
-        ...conv,
-        rssKb: proc?.rssKb ?? null,
-        ageSeconds: proc?.ageSeconds ?? null,
-        // A conversation whose process has gone is a row worth seeing: it is what
-        // "the chat says session ended" looks like from this side.
-        alive: Boolean(proc),
-      };
-    });
 
     const [broker, tmux, disk, build, updates, config] = await Promise.all([
       brokerSessions(deps, table, brokerUnit?.mainPid || null),
@@ -650,8 +649,8 @@ export function createAdmin({ manager, deps: overrides = {} } = {}) {
       units,
       updates,
       config,
-      surfaces: { chat, broker, tmux },
-      findings: findings({ units, chat, broker, tmux, memory, disk, updates }),
+      surfaces: { broker, tmux },
+      findings: findings({ units, broker, others: resumingElsewhere(table, brokerUnit?.mainPid || null), tmux, memory, disk, updates }),
     };
   }
 
@@ -665,19 +664,6 @@ export function createAdmin({ manager, deps: overrides = {} } = {}) {
    * definition has never been spoken to, goes on one tap.
    */
   async function kill({ kind, target, force = false } = {}) {
-    if (kind === 'chat') {
-      const conv = (manager?.inventory() || []).find((c) => c.id === target);
-      if (!conv) throw new AdminBlocked('that conversation is no longer running', { target });
-      if (conv.busy && !force) {
-        throw new AdminBlocked(
-          'that chat is working right now — stopping it loses the turn in flight',
-          { target },
-        );
-      }
-      const stopped = manager.stopConversation(target);
-      return { stopped: Boolean(stopped), kind, target, wasBusy: Boolean(stopped?.wasBusy) };
-    }
-
     if (kind === 'broker') {
       const pid = Number(target);
       if (!Number.isInteger(pid) || pid <= 1) throw new AdminBlocked('not a pid', { target });
