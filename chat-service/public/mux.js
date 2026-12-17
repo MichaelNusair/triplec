@@ -72,6 +72,10 @@
   // Both are the terminal page; a shell is the same page asking for `bash` instead.
   const TERM_KINDS = ['terminal', 'shell'];
   const isTerm = (kind) => TERM_KINDS.includes(kind);
+  // What a terminal pane's agent session runs: Claude Code, or OpenAI's Codex CLI.
+  // Asked only of a session being started; one already running says what it is.
+  const AGENTS = { claude: 'Claude', codex: 'Codex' };
+  const agentOf = (value) => (value === 'codex' ? 'codex' : 'claude');
   // The browser pane belongs to no project or slot. It is given this in place of a
   // directory, so everything that asks "is there something in this pane?" says yes,
   // and nothing that looks a directory up ever matches it.
@@ -101,6 +105,7 @@
     panes: [],                 // see emptyPane
     alerts: false,
     newKind: 'terminal',       // what a + opens
+    newAgent: 'claude',        // which agent a + that opens a terminal starts
   };
 
   // The first load of the projects, which anything arriving from a notification waits on.
@@ -109,6 +114,7 @@
   function emptyPane() {
     return {
       kind: 'chat',    // 'chat' | 'terminal' | 'shell'
+      agent: 'claude', // a terminal's: 'claude' | 'codex'
       project: null,   // project name, as /api/slots and /api/projects know it
       slot: null,      // 1-10, or 0 for the project's own checkout
       cwd: null,
@@ -137,6 +143,7 @@
   // other's.
   const paneRecord = (p) => ({
     kind: p.kind, project: p.project, slot: p.slot, cwd: p.cwd, sessionId: p.sessionId, title: p.title,
+    ...(p.kind === 'terminal' ? { agent: p.agent } : {}),
   });
   function save(touched = []) {
     const own = new Set([...visibleRange(), ...touched]);
@@ -149,6 +156,7 @@
         expanded: [...state.expanded],
         alerts: state.alerts,
         newKind: state.newKind,
+        newAgent: state.newAgent,
         panes: state.panes.map((p, i) => (own.has(i) || !theirs[i] ? paneRecord(p) : theirs[i])),
       }));
     } catch {
@@ -169,7 +177,7 @@
       // A layout saved before terminals existed has chats in it, and says nothing.
       kind: KINDS.includes(s.kind) ? s.kind : 'chat',
       project: s.project, slot: Number.isInteger(s.slot) ? s.slot : null,
-      cwd: s.cwd, sessionId: s.sessionId || null, title: s.title || '',
+      cwd: s.cwd, sessionId: s.sessionId || null, title: s.title || '', agent: agentOf(s.agent),
     });
     return pane;
   }
@@ -192,6 +200,7 @@
     state.expanded = new Set(Array.isArray(saved?.expanded) ? saved.expanded : []);
     state.alerts = Boolean(saved?.alerts) && 'Notification' in window && Notification.permission === 'granted';
     state.newKind = KINDS.includes(saved?.newKind) ? saved.newKind : 'terminal';
+    state.newAgent = agentOf(saved?.newAgent);
     const panes = Array.isArray(saved?.panes) ? saved.panes : [];
     state.panes = [];
     for (let i = 0; i < PANES; i++) state.panes.push(paneFrom(panes[i]));
@@ -340,7 +349,9 @@
    * ring can be seen.
    */
   async function pollTerminals() {
-    await Promise.all(visiblePanes().filter((p) => p.kind === 'terminal' && p.cwd).map(async (pane) => {
+    // Not a Codex pane: the answer is read from Claude's transcripts, and in a slot
+    // where Claude ran before it would be about that conversation, not this one.
+    await Promise.all(visiblePanes().filter((p) => p.kind === 'terminal' && p.cwd && p.agent !== 'codex').map(async (pane) => {
       let status;
       try {
         const res = await api(`/api/claude-status?cwd=${encodeURIComponent(pane.cwd)}`);
@@ -496,7 +507,7 @@
     const slots = state.slots.get(name);
     const places = [{
       n: 0, cwd: project.path, created: true, dirty: 0, unpushed: 0, held: false, busy: false, elsewhere: 0,
-      sessions: [], terminal: Boolean(slots?.rootTerminal), shell: Boolean(slots?.rootShell),
+      sessions: [], terminal: Boolean(slots?.rootTerminal), agent: slots?.rootAgent, shell: Boolean(slots?.rootShell),
     }];
     if (slots?.enabled) places.push(...slots.slots);
     return places;
@@ -607,7 +618,7 @@
     const inPane = state.panes.findIndex((p) => p.cwd === place.cwd);
     const pane = state.panes[inPane];
     const title = pane?.title
-      || (place.terminal ? 'Claude in a terminal' : '')
+      || (place.terminal ? `${AGENTS[place.agent] || 'Claude'} in a terminal` : '')
       || latest?.title
       || (place.created ? 'Nothing yet' : 'Not created yet');
     const facts = [];
@@ -642,7 +653,7 @@
         focusPane(shown);
         return;
       }
-      if (place.terminal) openIn(state.focus, { kind: 'terminal', project: project.name, slot: place.n, cwd: place.cwd });
+      if (place.terminal) openIn(state.focus, { kind: 'terminal', project: project.name, slot: place.n, cwd: place.cwd, agent: place.agent });
       else if (reopens) openIn(state.focus, { kind: 'chat', project: project.name, slot: place.n, cwd: place.cwd, sessionId: latest.sessionId, title: latest.title });
       else startIn(state.focus, project.name, place, viewOnly ? 'terminal' : state.newKind);
     });
@@ -721,7 +732,7 @@
       return;
     }
     if (kind === 'terminal' && place.terminal) {
-      openIn(index, { kind, project: name, slot: place.n, cwd: place.cwd, note: mainNote });
+      openIn(index, { kind, project: name, slot: place.n, cwd: place.cwd, note: mainNote, agent: place.agent });
       return;
     }
     // No chat starts in a project's own checkout once it has slots; a terminal can,
@@ -775,12 +786,12 @@
     openIn(index, { kind, project: name, slot: place.n, cwd, sessionId: null, title: '', note: note || (kind === 'terminal' ? mainNote : '') });
   }
 
-  function openIn(index, { kind = 'chat', project, slot, cwd, sessionId = null, title = '', note = '' }) {
+  function openIn(index, { kind = 'chat', project, slot, cwd, sessionId = null, title = '', note = '', agent = state.newAgent }) {
     const pane = state.panes[index];
     const sameKind = pane.kind === kind;
     Object.assign(pane, {
       kind, project, slot, cwd, sessionId: kind === 'chat' ? sessionId || null : null, title: title || '',
-      busy: false, sub: '', trouble: false, attention: false, note,
+      busy: false, sub: '', trouble: false, attention: false, note, agent: agentOf(agent),
     });
     unflag(cwd);
     pane.src = frameSrc(pane);
@@ -805,6 +816,7 @@
     if (isTerm(pane.kind)) {
       const q = new URLSearchParams({ embed: '1', project: pane.project, slot: String(pane.slot || 0) });
       if (pane.kind === 'shell') q.set('kind', 'shell');
+      if (pane.agent === 'codex') q.set('agent', 'codex');
       return `/chat/term?${q}`;
     }
     const q = new URLSearchParams({ embed: '1', cwd: pane.cwd, project: pane.project });
@@ -1099,8 +1111,10 @@
     }
     renderPages();
     for (const button of document.querySelectorAll('[data-kind]')) {
-      button.classList.toggle('active', button.dataset.kind === state.newKind);
-      button.setAttribute('aria-pressed', String(button.dataset.kind === state.newKind));
+      const on = button.dataset.kind === state.newKind
+        && (button.dataset.kind !== 'terminal' || agentOf(button.dataset.agent) === state.newAgent);
+      button.classList.toggle('active', on);
+      button.setAttribute('aria-pressed', String(on));
     }
 
     // Frames are moved, never rebuilt: rebuilding one reloads what is in it, which
@@ -1187,7 +1201,7 @@
     $('.mux-pane-label', el).textContent = isBrowser(pane) ? `${index + 1} · Browser` : pane.project
       ? `${index + 1} · ${projectTitle(pane.project)} · ${slotLabel(pane.slot)}${pane.kind === 'chat' ? '' : ` ·${kindMark(pane.kind)}`}`
       : `${index + 1}`;
-    const untitled = { terminal: 'Claude in a terminal', shell: 'Shell', chat: 'New chat', browser: 'Chrome on the box' }[pane.kind];
+    const untitled = { terminal: `${AGENTS[pane.agent] || 'Claude'} in a terminal`, shell: 'Shell', chat: 'New chat', browser: 'Chrome on the box' }[pane.kind];
     $('.mux-pane-title', el).textContent = pane.title || (pane.cwd ? untitled : '');
     $('.mux-pane-sub', el).textContent = pane.sub || '';
     for (const b of el.querySelectorAll('.mux-pane-btn')) b.hidden = !pane.cwd;
@@ -1299,6 +1313,11 @@
     if (msg.source === 'triplec-term') {
       if (msg.type === 'term-state') {
         pane.sub = msg.text || '';
+        // A session that was already running is whatever agent it is, not the one asked for.
+        if (pane.kind === 'terminal' && AGENTS[msg.agent] && msg.agent !== pane.agent) {
+          pane.agent = msg.agent;
+          save();
+        }
         pane.trouble = msg.status === 'error' || msg.status === 'reconnecting';
         paintPane(pane);
         // Claude exiting in a slot resets it (see resetSlot), so the title goes too.
@@ -1962,6 +1981,7 @@
   for (const button of document.querySelectorAll('[data-kind]')) {
     button.addEventListener('click', () => {
       state.newKind = KINDS.includes(button.dataset.kind) ? button.dataset.kind : 'terminal';
+      if (state.newKind === 'terminal') state.newAgent = agentOf(button.dataset.agent);
       if (state.newKind === 'chat') toast(CHAT_DEPRECATED, 6000);
       save();
       renderGrid();

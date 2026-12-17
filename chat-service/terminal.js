@@ -61,6 +61,26 @@ const TMUX = process.env.TMUX_BIN || 'tmux';
  */
 export const TERMINAL_KINDS = ['claude', 'shell'];
 
+/**
+ * What a `claude` kind of pane runs: Claude Code, or OpenAI's Codex CLI. Both are
+ * the slot's agent session, `claude-<name>`, started by `cc` (CC_AGENT); the name is
+ * kept so that every check of whether a slot is in use, and the reset when its
+ * agent exits, holds for either. Only a session being *started* is asked: one
+ * already running is rejoined as whatever it is.
+ */
+export const AGENTS = ['claude', 'codex'];
+
+export function agentFor(value) {
+  const agent = value == null || value === '' ? 'claude' : value;
+  if (!AGENTS.includes(agent)) throw new Error(`agent must be ${AGENTS.join(' or ')}`);
+  return agent;
+}
+
+/** Which agent a running session holds, from the command tmux started it with. */
+export function agentOfCommand(command) {
+  return /\bcodex\b/.test(String(command || '')) ? 'codex' : 'claude';
+}
+
 export function terminalTarget(project, slotValue, kindValue = 'claude') {
   const kind = kindValue == null || kindValue === '' ? 'claude' : kindValue;
   if (!TERMINAL_KINDS.includes(kind)) throw new Error('kind must be claude or shell');
@@ -90,17 +110,35 @@ async function tmux(args) {
  * pane's to rejoin, and the reason a slot reads as taken.
  */
 export async function withTerminals(answer) {
-  const sessions = await tmuxSessions();
+  const agents = await tmuxAgents();
+  const sessions = new Set(agents.keys());
+  const agentIn = (session) => (agents.has(session) ? { agent: agents.get(session) } : {});
   return {
     ...answer,
     rootTerminal: sessions.has(`claude-${answer.name}`),
+    ...(agents.has(`claude-${answer.name}`) ? { rootAgent: agents.get(`claude-${answer.name}`) } : {}),
     rootShell: sessions.has(`shell-${answer.name}`),
     slots: (answer.slots || []).map((s) => ({
       ...s,
       terminal: sessions.has(`claude-${answer.name}/slot-${s.n}`),
+      ...agentIn(`claude-${answer.name}/slot-${s.n}`),
       shell: sessions.has(`shell-${answer.name}/slot-${s.n}`),
     })),
   };
+}
+
+/**
+ * Every tmux session on this box, by name, with the agent an agent session runs.
+ * Read from the command tmux started its pane with, which is `cc`'s: see AGENTS.
+ */
+export async function tmuxAgents() {
+  const res = await tmux(['list-sessions', '-F', '#{session_name}\t#{pane_start_command}']);
+  const out = new Map();
+  for (const line of res.ok && res.out ? res.out.split('\n') : []) {
+    const [name, command = ''] = line.split('\t');
+    if (name) out.set(name, agentOfCommand(command));
+  }
+  return out;
 }
 
 /** Every tmux session on this box, by name. Empty when there is no server. */
@@ -185,6 +223,7 @@ export async function serveTerminal(ws, query) {
   let target;
   try {
     target = terminalTarget(query.get('project'), query.get('slot'), query.get('kind'));
+    target.agent = agentFor(query.get('agent'));
   } catch (err) {
     fail(err.message);
     return;
@@ -215,6 +254,10 @@ export async function serveTerminal(ws, query) {
   }
 
   const existed = (await tmuxSessions()).has(target.session);
+  if (existed && target.kind === 'claude') {
+    const started = await tmux(['display-message', '-p', '-t', `=${target.session}:`, '#{pane_start_command}']);
+    if (started.ok) target.agent = agentOfCommand(started.out);
+  }
   // Claude Code writes links as OSC 8 — a word on screen with the URL out of sight —
   // and tmux drops the URL for any outer terminal it is not told can take one, which
   // left a link with nothing behind it. The page's xterm.js takes them. A fixed index
@@ -248,7 +291,7 @@ export async function serveTerminal(ws, query) {
     cwd: target.dir,
     env: {
       ...process.env,
-      ...(target.kind === 'claude' ? { CC_SESSION_NAME: target.name } : {}),
+      ...(target.kind === 'claude' ? { CC_SESSION_NAME: target.name, CC_AGENT: target.agent } : {}),
       TERM: 'xterm-256color',
       COLORTERM: 'truecolor',
       LANG: process.env.LANG || 'C.UTF-8',
@@ -256,7 +299,10 @@ export async function serveTerminal(ws, query) {
     stdio: ['pipe', 'pipe', 'pipe'],
   });
 
-  sendJson({ type: 'attached', session: target.session, kind: target.kind, existed, dir: target.dir });
+  sendJson({
+    type: 'attached', session: target.session, kind: target.kind, existed, dir: target.dir,
+    ...(target.kind === 'claude' ? { agent: target.agent } : {}),
+  });
 
   relay.stdout.on('data', (chunk) => {
     if (ws.readyState !== ws.OPEN) return;

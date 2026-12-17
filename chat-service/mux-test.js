@@ -18,7 +18,7 @@
  * Run: node chat-service/mux-test.js
  */
 import { execFile } from 'child_process';
-import { mkdtemp, mkdir, writeFile, readFile, stat, rm, realpath } from 'fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, stat, rm, realpath, symlink } from 'fs/promises';
 import { readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
@@ -193,6 +193,23 @@ console.log('slots.js');
 
   const cwds = await slots.claudeCwds({ proc: join(root, 'no-proc-here') });
   check('the process scan survives a /proc it cannot read', Array.isArray(cwds) && cwds.length === 0);
+
+  // Either agent holds a slot: Claude, or Codex — its native binary, or the node
+  // wrapper npm installs in front of it. Anything else does not.
+  const fakeProc = join(root, 'fake-proc');
+  const procs = {
+    101: ['/home/u/.local/bin/claude', '--resume', 'x'],
+    102: ['/usr/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-arm64/vendor/aarch64-unknown-linux-musl/bin/codex', '--dangerously-bypass-approvals-and-sandbox'],
+    103: ['node', '/usr/bin/codex'],
+    104: ['vim', 'codex.md'],
+  };
+  for (const [pid, argv] of Object.entries(procs)) {
+    await mkdir(join(fakeProc, pid), { recursive: true });
+    await writeFile(join(fakeProc, pid, 'cmdline'), `${argv.join('\0')}\0`);
+    await symlink(slots.slotPath(p, Number(pid) - 100), join(fakeProc, pid, 'cwd'));
+  }
+  const agents = (await slots.claudeCwds({ proc: fakeProc })).map((c) => c.pid).sort();
+  check('a slot running Codex reads as held, as one running Claude does', JSON.stringify(agents) === '[101,102,103]', JSON.stringify(agents));
 }
 
 console.log('session-manager');

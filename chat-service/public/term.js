@@ -20,6 +20,10 @@
   // A bare shell in the same place, in a tmux session of its own — see terminal.js.
   const kind = params.get('kind') === 'shell' ? 'shell' : 'claude';
   const SHELL = kind === 'shell';
+  // Which agent a fresh session starts: Claude Code or Codex. A session already
+  // running is rejoined as whatever it is, and the server says which.
+  const AGENT_NAMES = { claude: 'Claude', codex: 'Codex' };
+  const wantedAgent = params.get('agent') === 'codex' ? 'codex' : 'claude';
   const place = slot ? `${project} · slot ${slot}` : project;
   // A finger rather than a mouse: the keys, the compose line and tap-to-choose are
   // for this, and nothing here changes for a desktop.
@@ -38,6 +42,7 @@
     session: null,
     existed: null,
     dir: '',                // the slot's directory, as the server reported it
+    agent: wantedAgent,     // claude | codex: what the session runs, once attached
     ended: false,           // the session's own end, not a dropped socket
     fatal: false,           // refused by the server; retrying would only repeat it
     delay: 500,
@@ -278,7 +283,7 @@
     const el = $('#term-status');
     el.textContent = text;
     el.classList.toggle('trouble', status === 'error' || status === 'reconnecting');
-    report('term-state', { status, text, session: state.session, existed: state.existed });
+    report('term-state', { status, text, session: state.session, existed: state.existed, ...(SHELL ? {} : { agent: state.agent }) });
   }
 
   // --- the socket -----------------------------------------------------------
@@ -293,6 +298,7 @@
     setStatus('connecting', 'connecting…');
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const q = new URLSearchParams({ project, slot: String(slot), kind, cols: String(term.cols), rows: String(term.rows) });
+    if (!SHELL) q.set('agent', wantedAgent);
     const ws = new WebSocket(`${proto}//${location.host}/ws/term?${q}`);
     ws.binaryType = 'arraybuffer';
     state.ws = ws;
@@ -317,6 +323,7 @@
         state.session = msg.session;
         state.existed = Boolean(msg.existed);
         if (typeof msg.dir === 'string' && msg.dir) state.dir = msg.dir;
+        if (AGENT_NAMES[msg.agent]) state.agent = msg.agent;
         state.delay = 500;
         setStatus('attached', msg.existed ? 'rejoined' : 'started');
         // The size the server was told at the start may be stale by now.
@@ -970,9 +977,9 @@
   if (!EMBED) {
     const act = (name) => document.querySelector(`.term-acts [data-act="${name}"]`);
     const kindBtn = act('kind');
-    kindBtn.textContent = SHELL ? 'Claude' : 'Chat';
+    kindBtn.textContent = SHELL ? AGENT_NAMES[wantedAgent] : 'Chat';
     kindBtn.title = SHELL
-      ? 'Show this slot\'s Claude terminal instead — the shell keeps running'
+      ? `Show this slot's ${AGENT_NAMES[wantedAgent]} terminal instead — the shell keeps running`
       : 'Open this slot\'s chat — the terminal keeps running';
     // A shell has no Claude to listen to or replace; its way back is the kind button.
     act('shell').hidden = SHELL;
@@ -982,6 +989,8 @@
     const termHref = (shell) => {
       const q = new URLSearchParams({ project, slot: String(slot) });
       if (shell) q.set('kind', 'shell');
+      // Carried both ways, so a shell opened from a Codex terminal comes back to Codex.
+      if (state.agent === 'codex') q.set('agent', 'codex');
       return `/chat/term?${q}`;
     };
     // Links, not buttons: the other kind is another page, and a phone's long press

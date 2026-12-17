@@ -692,6 +692,20 @@ if [ -e /usr/lib/node_modules/@anthropic-ai/claude-code ]; then
   npm uninstall -g @anthropic-ai/claude-code
 fi
 
+# ---------------------------------------------------------------------------
+# Codex CLI, the Mux's other agent
+# ---------------------------------------------------------------------------
+# A Mux pane can run OpenAI's Codex in a slot instead of Claude Code (CC_AGENT in
+# scripts/cc-session.sh). It is an npm package with a native arm64 binary inside,
+# installed globally as root and brought to the latest release on every payload
+# install, since nothing else updates it. Never fatal: Claude is the default agent,
+# and a box whose registry fetch failed is still a working box. Signing in is the
+# user's, on Codex's own first screen (device code, or an API key), and is kept in
+# ~/.codex on the root volume, so an instance replacement asks for it again.
+if ! timeout 600 npm install -g --no-fund --no-audit @openai/codex@latest; then
+  echo "WARNING: could not install the Codex CLI; Codex panes will not start" >&2
+fi
+
 # TripleC's own updates: scripts/triplec-update.mjs, from the payload, on a timer.
 # Installed on every box and harmless on most: with autoUpdate.mode "off" (the
 # default) a run reads the deployment config and exits before any network. The

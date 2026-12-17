@@ -19,8 +19,11 @@ installable PWA: every project down the side with its worktree slots (ten per
 project by default, `mux.slots`; and up to five full clones of a repository as
 workspaces, `mux.workspaces`), and panes beside each other (eight by default,
 `mux.panes`). A pane is usually a terminal running the real Claude Code CLI in that
-slot's tmux session, so the work outlives the page, the deploy and the device; it
-can also be a plain shell, a command line of your own, or the box's own Chrome. On a
+slot's tmux session, so the work outlives the page, the deploy and the device; the
+same session can run OpenAI's Codex CLI instead (`CC_AGENT=codex` in
+`scripts/cc-session.sh`, chosen with **New: Codex**). The session keeps its
+`claude-<name>` name either way, because slot occupancy and the reset on exit look
+for that name. The pane can also be a plain shell, a command line of your own, or the box's own Chrome. On a
 phone it is one pane at a time. A full VS Code (code-server) is at `/editor/`, and
 `/chat/admin` is the operations page. The older chat — a UI over `claude` driven
 through `--input-format stream-json`, one process per conversation — is still
