@@ -52,6 +52,7 @@ import { createAdmin } from './admin.js';
 import { PASTE_LIMIT, RUN_LIMIT, runInTerminal, savePaste, serveTerminal, vendorFile, withTerminals } from './terminal.js';
 import { ensureSlot, slotOf } from './slots.js';
 import { applyLimits } from './limits.js';
+import { startLoadSampler } from './load.js';
 import { browserStatus, novncFile, openInBrowser, resizeBrowser, restartBrowser, serveBrowser } from './browser.js';
 import { serveVideo, videoAvailable } from './browser-video.js';
 import {
@@ -81,6 +82,8 @@ const PORT = Number(process.env.PORT || 9997);
 const PUBLIC_DIR = join(__dirname, 'public');
 
 const manager = new SessionManager();
+// How busy the box is, read in the background so a stalled page can say why. See load.js.
+const loadSampler = startLoadSampler();
 // The operations surface. In this process, behind this process's gate: a second
 // app at /admin would mean a second authentication implementation, and the reason
 // this file authenticates at all is that the last thing to own that decision was
@@ -1029,6 +1032,22 @@ const server = http.createServer(async (req, res) => {
         'Cache-Control': 'no-store',
       });
       res.end(JSON.stringify(build));
+      return;
+    }
+
+    /*
+     * How busy the machine is, for a page whose request is late to say why. Answered
+     * from the sampler's last reading: no disk, no child process, so it is the one
+     * route that still answers promptly on a box that is struggling, and the page
+     * polls it while nothing is wrong so it has a reading from before the stall.
+     * See load.js.
+     */
+    if (pathname === '/api/load' && req.method === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify({ ...loadSampler.snapshot(), now: Date.now() }));
       return;
     }
 

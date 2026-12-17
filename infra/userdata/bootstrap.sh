@@ -1443,7 +1443,6 @@ BROWSER_UNIT=/etc/systemd/system/triplec-browser.service
 BROWSER_LAUNCHER=/opt/claude-web/scripts/triplec-browser.sh
 CFT_ROOT=/opt/chrome-for-testing
 BROWSER_UNIT_CHANGED=0
-CHAT_CPU_WEIGHT=""
 case "$(uname -m)" in
   aarch64) CFT_PLATFORM=linux-arm64; FFMPEG_ARCH=arm64 ;;
   x86_64) CFT_PLATFORM=linux64; FFMPEG_ARCH=amd64 ;;
@@ -1523,10 +1522,6 @@ fi
 if [ "$BROWSER_ENABLED" = true ] && [ -f "$BROWSER_LAUNCHER" ] && [ -x "$CFT_ROOT/current/chrome" ]; then
   # On the workspace volume, so a signed-in profile survives an instance replacement.
   install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$DATA_MNT/triplec-browser" "$DATA_MNT/triplec-browser/profile"
-  # The chat service runs the video encoder, so with the pane on it is given the
-  # same CPU share as the browser: when the box is busy, the picture keeps its
-  # frame rate and the terminals and the editor wait instead.
-  CHAT_CPU_WEIGHT="CPUWeight=1000"
   # DevTools on 127.0.0.1 only, and the screen on a unix socket in a 0700 runtime
   # directory: the only way in from outside is the chat service's /ws/browser,
   # behind the login. Defaults the chat service assumes too (chat-service/browser.js).
@@ -1658,7 +1653,10 @@ WorkingDirectory=/opt/claude-web/chat-service
 ExecStart=/usr/bin/node server.js
 Restart=always
 RestartSec=5
-$CHAT_CPU_WEIGHT
+# Ten times the default CPU share, so the page's own requests are answered before the
+# agents' builds get the CPU: their sessions are claude-tmux.service's, not this
+# unit's. The same line, and why, in deploy/host/install.sh.
+CPUWeight=1000
 # Kept in memory when agents' test runs fill RAM and the box swaps, so the page's
 # own requests stay quick; see the same line in deploy/host/install.sh.
 MemoryLow=1G

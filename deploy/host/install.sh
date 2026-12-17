@@ -824,12 +824,6 @@ if [ "$F_MUX" = true ]; then
   after_chat="$after_chat triplec-tmux.service"
   wants_chat="$wants_chat triplec-tmux.service"
 fi
-# With the Browser pane on, the chat service runs its video encoder (ffmpeg, about one
-# core at 30 fps and two at 60), so it is given ten times the default CPU share. It
-# only matters when the box is busy: then the picture keeps its frame rate and the
-# terminals and the editor wait instead. The browser's own unit gets the same.
-chat_weight=""
-[ "$F_BROWSER" = true ] && chat_weight="CPUWeight=1000"
 cat >"$WORK/triplec-chat.service" <<UNIT
 # Written by TripleC's deploy/host/install.sh; re-run it rather than editing this.
 [Unit]
@@ -852,7 +846,12 @@ RestartSec=2
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=triplec-chat
-$chat_weight
+# Ten times the default CPU share. This unit is the page's server — the project list,
+# the slots, the terminals' relays and the Browser pane's video encoder — and none of
+# the agents' work: their sessions belong to the tmux unit, so a build or a test run
+# there waits for a CPU before the page's own requests do. It only matters when the
+# box is busy. The browser's own unit gets the same, for its frame rate.
+CPUWeight=1000
 # The first gigabyte of this service's memory is not reclaimed while other units
 # have memory the kernel can take instead. When agents' test runs fill RAM and the
 # box swaps, the server and the git calls behind /api/projects and /api/slots keep

@@ -127,7 +127,7 @@ video (ffmpeg on the VM, WebCodecs in the page), so scrolling a full page runs a
 frames a second at a few megabits — or 60, with `browser.fps`, which also shows a
 scroll sooner, for about 1.6 cores instead of one. Both the browser's unit and the
 chat service (which runs the encoder) get ten times the default CPU share
-(`CPUWeight=1000`), so when the box is busy the picture keeps its frame rate and the
+(`CPUWeight=1000`; see *A busy box* below), so when the box is busy the picture keeps its frame rate and the
 terminals and the editor wait instead; a browser without WebCodecs falls back to VNC's
 own picture, and `?vnc` on the page's address forces that. `browser.scale` sets how
 many screen pixels Chrome draws per CSS pixel: 1 (the
@@ -143,13 +143,18 @@ signed in as it — sign in once, in the pane, and every start after that (a res
 reboot, closing the last window) comes back to it. Restarting
 the unit closes every open tab; the profile, and so every login, survives it.
 
-**A busy box.** The chat unit carries `MemoryLow=1G`: when agents' builds and test
+**A busy box.** The chat unit carries ten times the default CPU share
+(`CPUWeight=1000`), and the agents' sessions are the tmux unit's, so when the CPU is
+short the page's requests are answered first and a build waits. It also carries `MemoryLow=1G`: when agents' builds and test
 runs fill memory and the VM starts swapping, the kernel takes their pages before the
 first gigabyte of the chat service's, so the server, and the `git` calls behind the
 project list and the slots, answer in seconds rather than waiting on swap. A load
 average far above the core count with requests stuck pending is usually that, not CPU:
 `cat /sys/fs/cgroup/system.slice/triplec-chat.service/{cpu,io,memory}.pressure` says
-which.
+which. When a read is still out after four seconds the Mux says so at the bottom of the
+screen, and why, from `GET /api/load`: the machine's CPU, memory and disk pressure,
+sampled every two seconds and answered from memory, so it still answers when the
+rest of the server is slow (`chat-service/load.js`).
 
 **Logs.** Both units log to the journal (`journalctl -u triplec-chat`). Audit
 events are single JSON lines starting `{"audit":"triplec"`; a log agent that ships

@@ -290,3 +290,15 @@ body.mux {
     width: min(480px, calc(100vw - 32px)); max-height: 80vh; border-radius: 14px;
   }
 }
+
+/* --- a late answer (mux.js, "A late answer") --- */
+.mux-wait {
+  position: fixed; z-index: 50; left: 50%; bottom: 16px; transform: translateX(-50%);
+  max-width: min(560px, calc(100vw - 24px));
+  padding: 8px 12px; border-radius: 8px;
+  background: var(--bg-raised); color: var(--text);
+  border: 1px solid var(--border); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  font-size: 13px; line-height: 1.4;
+}
+.mux-wait[hidden] { display: none; }
+.mux-wait-busy { border-color: var(--mux-elsewhere); }
