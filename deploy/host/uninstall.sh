@@ -104,6 +104,14 @@ if [ -f "$CC_LINK" ] && grep -q '^# triplec-host-cc' "$CC_LINK" 2>/dev/null; the
   did "removed $CC_LINK"
 fi
 
+# Ours only while it points into the install directory: a `codex` the developer
+# installed themselves is never touched.
+CODEX_LINK="$HOME/.local/bin/codex"
+if [ -L "$CODEX_LINK" ] && case "$(readlink "$CODEX_LINK")" in "$INSTALL_DIR/codex"/*) true ;; *) false ;; esac; then
+  rm -f "$CODEX_LINK"
+  did "removed $CODEX_LINK"
+fi
+
 if [ -d "$INSTALL_DIR" ]; then
   if safe_to_remove "$INSTALL_DIR" &&
     { [ -f "$INSTALL_DIR/chat-service/server.js" ] || [ -d "$INSTALL_DIR/deploy/host" ]; }; then

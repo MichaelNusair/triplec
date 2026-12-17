@@ -46,6 +46,7 @@ done
 # Pinned, like bootstrap.sh pins them: an installer that fetches "latest" installs
 # a different thing every week and cannot be reasoned about from its source.
 CODE_SERVER_VERSION=4.131.0
+CODEX_VERSION=0.178.0
 WHISPER_VERSION=1.7.6
 NODE_MAJOR=22
 NGINX_SITE=/etc/nginx/conf.d/triplec.conf
@@ -540,6 +541,55 @@ if [ "$F_MUX" = true ]; then
 elif is_ours "$CC_LINK"; then
   changed "remove $CC_LINK (features.mux is off)"
   [ "$DRY" = 1 ] || rm -f "$CC_LINK"
+fi
+
+# --- codex: the Mux's other agent ----------------------------------------------------------------
+# A Mux pane can run OpenAI's Codex CLI in a slot instead of Claude Code (CC_AGENT
+# in scripts/cc-session.sh), which starts `codex` from the login shell. A `codex`
+# the developer already has is theirs, and is used as it is. Otherwise a pinned one
+# goes into installDir/codex — as the developer, with no sudo and nothing global —
+# and ~/.local/bin/codex is a link to it, recognised as ours by where it points.
+# Never fatal: Claude stays the default agent. Signing in is the developer's, in
+# `codex` or on a Codex pane's first screen, and is kept in ~/.codex.
+CODEX_DIR="$INSTALL_DIR/codex"
+CODEX_BIN="$CODEX_DIR/node_modules/.bin/codex"
+CODEX_LINK="$HOME_DIR/.local/bin/codex"
+CODEX_NOTE=""
+codex_ours() { [ -L "$1" ] && case "$(readlink "$1")" in "$CODEX_DIR"/*) true ;; *) false ;; esac; }
+if [ "$F_MUX" = true ]; then
+  # shellcheck disable=SC2016 # expanded by the login shell, not this one
+  their_codex="$("$login_shell" -lc 'command -v codex' 2>/dev/null </dev/null | tail -n1 || true)"
+  if [ -n "$their_codex" ] && [ "$their_codex" != "$CODEX_LINK" ]; then
+    : # theirs: nothing to install, and a link of ours would shadow it or be shadowed
+  elif [ -e "$CODEX_LINK" ] && ! codex_ours "$CODEX_LINK"; then
+    CODEX_NOTE="$CODEX_LINK is not TripleC's; left alone, so Codex panes run whatever it is"
+  else
+    if ! "$CODEX_BIN" --version 2>/dev/null | grep -qx "codex-cli $CODEX_VERSION"; then
+      changed "install Codex CLI $CODEX_VERSION into $CODEX_DIR"
+      if [ "$DRY" = 0 ]; then
+        mkdir -p "$CODEX_DIR"
+        if ! "$NPM" install --prefix "$CODEX_DIR" --no-audit --no-fund --loglevel=error "@openai/codex@$CODEX_VERSION" >/dev/null ||
+          ! "$CODEX_BIN" --version >/dev/null 2>&1; then
+          warn "could not install the Codex CLI into $CODEX_DIR; Codex panes will not start until \`codex\` is on your PATH"
+        else
+          CODEX_NOTE="Codex is installed. Run \`codex\` once to sign in, or sign in on a Codex pane's first screen."
+        fi
+      fi
+    fi
+    if [ "$(readlink "$CODEX_LINK" 2>/dev/null)" != "$CODEX_BIN" ] && { [ "$DRY" = 1 ] || [ -x "$CODEX_BIN" ]; }; then
+      changed "link $CODEX_LINK to $CODEX_BIN"
+      [ "$DRY" = 1 ] || { mkdir -p "$(dirname "$CODEX_LINK")" && ln -sfn "$CODEX_BIN" "$CODEX_LINK"; }
+    fi
+  fi
+else
+  if codex_ours "$CODEX_LINK"; then
+    changed "remove $CODEX_LINK (features.mux is off)"
+    [ "$DRY" = 1 ] || rm -f "$CODEX_LINK"
+  fi
+  if [ -d "$CODEX_DIR" ]; then
+    changed "remove $CODEX_DIR (features.mux is off)"
+    [ "$DRY" = 1 ] || rm -rf "$CODEX_DIR"
+  fi
 fi
 
 # --- voice: whisper.cpp ----------------------------------------------------------------------------
@@ -1271,6 +1321,7 @@ if [ "$SECRETS_BACKEND" = file ]; then
   say "  sed -n s/^AUTH_PASSWORD=//p $SECRETS"
 fi
 [ -n "$CC_NOTE" ] && say "" && say "Note: $CC_NOTE"
+[ -n "$CODEX_NOTE" ] && say "" && say "Note: $CODEX_NOTE"
 [ -n "$TMUX_NOTE" ] && say "" && say "Note: $TMUX_NOTE"
 if [ "$NGINX_INSTALLED_NOW" = 1 ] && [ -e /etc/nginx/sites-enabled/default ]; then
   say ""

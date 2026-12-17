@@ -91,6 +91,10 @@ It writes:
 - `~/.local/bin/cc`, but only while no other `cc` is on your `PATH`. `cc` is also
   the C compiler's name, so the installer steps aside the moment one exists, and
   removes its own copy if a compiler appears later.
+- `~/.local/bin/codex`, with `mux`: a link to a pinned Codex CLI in `installDir/codex`,
+  installed with npm as you, for the Mux's Codex panes. Only while no other `codex` is
+  on your `PATH` — one you installed yourself is used as it is, and never touched.
+  Signing in is yours: run `codex` once, or sign in on a Codex pane's first screen.
 - `/etc/systemd/system/triplec-chat.service`, plus `triplec-tmux.service` with `mux`,
   and `triplec-editor.service` and `triplec-broker.service` with `editor`.
 - **One** nginx file, `/etc/nginx/conf.d/triplec.conf`. It listens on
@@ -104,7 +108,7 @@ It writes:
 
 It never touches: sudoers, `/etc/ssh`, the firewall, any other nginx file (the
 default site and `sites-enabled` included), cloud credentials or gcloud
-configuration, `~/.claude`, `~/.claude.json`, or any of your repositories.
+configuration, `~/.claude`, `~/.claude.json`, `~/.codex`, or any of your repositories.
 Uninstalling leaves the apt packages in place, because something else may need
 them.
 

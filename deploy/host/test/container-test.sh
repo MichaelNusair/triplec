@@ -120,7 +120,9 @@ as_dev 'mkdir -p ~/.claude/projects ~/src/example \
   && git -c user.name=t -c user.email=t@t commit -qm init'
 fingerprint_dev='find ~/.claude ~/.claude.json ~/src/example -path "*/.git/index" -prune -o -type f -printf "%p %T@ " -exec sha256sum {} \; | sort'
 fingerprint_nginx='find /etc/nginx -xtype f ! -path /etc/nginx/conf.d/triplec.conf -exec sha256sum {} + | sort'
-fingerprint_install='find /etc/systemd/system /etc/nginx ~/.local/share/triplec ~/.config/triplec ~/.local/state/triplec ~/.local/bin -printf "%p %T@ %m\n" 2>/dev/null | sort'
+# Not the Browser pane's Chrome profile: Chrome writes it on its own while it runs,
+# so it changes between two runs that the installer leaves alone.
+fingerprint_install='find /etc/systemd/system /etc/nginx ~/.local/share/triplec ~/.config/triplec ~/.local/state/triplec ~/.local/bin -path "$HOME/.local/state/triplec/browser/profile" -prune -o -printf "%p %T@ %m\n" 2>/dev/null | sort'
 DEV_BEFORE="$(as_dev "$fingerprint_dev")"
 NGINX_BEFORE="$(as_root "$fingerprint_nginx")"
 
@@ -165,6 +167,8 @@ check "no tests in the payload" as_dev '! find ~/.local/share/triplec/chat-servi
 check "pwa assets bundled into public/" as_dev 'cd ~/.local/share/triplec/chat-service/public && [ -f manifest.webmanifest ] && [ -f sw.js ] && [ -f reset.html ] && [ -f pwa-icons/icon-192.png ]'
 check "node_modules installed" as_dev '[ -d ~/.local/share/triplec/chat-service/node_modules/ws ]'
 check "cc installed on PATH as ours" as_dev 'grep -q "^# triplec-host-cc" ~/.local/bin/cc'
+check "Codex installed into installDir, linked on PATH as ours" as_dev \
+  '[ "$(readlink ~/.local/bin/codex)" = ~/.local/share/triplec/codex/node_modules/.bin/codex ] && ~/.local/bin/codex --version | grep -q "^codex-cli "'
 
 # --- the second run changes nothing --------------------------------------------------------------
 step "install (second run: must change nothing)"
@@ -300,6 +304,7 @@ check "nginx -t still ok" as_root 'nginx -t 2>/dev/null'
 check "the VM's nginx files are still byte-identical" test "$NGINX_BEFORE" = "$(as_root "$fingerprint_nginx")"
 check "installDir removed" as_dev '[ ! -e ~/.local/share/triplec ]'
 check "our cc removed" as_dev '[ ! -e ~/.local/bin/cc ]'
+check "our codex link removed" as_dev '[ ! -e ~/.local/bin/codex ] && [ ! -L ~/.local/bin/codex ]'
 check "configDir kept (no --purge)" as_dev '[ -f ~/.config/triplec/secrets.env ]'
 check "~/.claude, ~/.claude.json and the repo unchanged" test "$DEV_BEFORE" = "$(as_dev "$fingerprint_dev")"
 if out="$(as_dev 'bash ~/triplec/deploy/host/uninstall.sh' 2>&1)"; then ok "second uninstall exits 0"; else bad "second uninstall exits 0"; fi
