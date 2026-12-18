@@ -290,3 +290,20 @@ body.mux {
 }
 .mux-wait[hidden] { display: none; }
 .mux-wait-busy { border-color: var(--mux-elsewhere); }
+.mux-wait-top { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; min-width: 0; }
+.mux-wait-chip {
+  flex: none; padding: 1px 7px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase;
+  color: #111; background: var(--chip, #888);
+}
+.mux-wait-k-cpu { --chip: #f0883e; }
+.mux-wait-k-memory { --chip: #c38cf5; }
+.mux-wait-k-disk { --chip: #e3c94f; }
+.mux-wait-k-server { --chip: #f06a6a; }
+.mux-wait-k-network { --chip: #5aa9f0; }
+.mux-wait-k-busy, .mux-wait-k-unknown { --chip: #9a9a9a; }
+.mux-wait-path {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px; color: var(--text); opacity: 0.85;
+}
+.mux-wait-more { flex: none; font-size: 11px; opacity: 0.7; }

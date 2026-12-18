@@ -25,6 +25,8 @@
  *                waiting for a CPU, or for its pages to come back from swap
  *   busy         whether any of the above says the box is struggling
  *   reasons      the readings that made it busy, in words, worst first
+ *   causes       the same, each as { kind, text }, kind one of cpu / memory / disk /
+ *                server, for the page to colour
  *
  * Anything the kernel does not offer (no PSI on an older kernel, not Linux at all)
  * is null and simply not used. The thresholds below are deliberately loose: the
@@ -90,23 +92,30 @@ export const parseLoadavg = (text) => {
 
 const pct = (n) => `${Math.round(n)}%`;
 
-/** Which readings say the box is struggling, as words for a person, worst first. */
-export function judge(r) {
-  const reasons = [];
+/**
+ * Which readings say the box is struggling, worst first, each with the resource it
+ * is about — `cpu`, `memory`, `disk` or `server` — so the page can colour it.
+ */
+export function causes(r) {
+  const out = [];
+  const add = (kind, text) => out.push({ kind, text });
   const mem = r.pressure?.memory;
-  if (r.swapping != null && r.swapping >= THRESHOLDS.swapping) reasons.push('swapping to disk');
-  if (mem != null && mem >= THRESHOLDS.memoryPressure) reasons.push(`stalled on memory ${pct(mem)} of the time`);
-  if (r.cpuBusy != null && r.cpuBusy >= THRESHOLDS.cpuBusy) reasons.push(`CPU ${pct(r.cpuBusy)} of ${r.cores} cores`);
+  if (r.swapping != null && r.swapping >= THRESHOLDS.swapping) add('memory', 'swapping to disk');
+  if (mem != null && mem >= THRESHOLDS.memoryPressure) add('memory', `stalled on memory ${pct(mem)} of the time`);
+  if (r.cpuBusy != null && r.cpuBusy >= THRESHOLDS.cpuBusy) add('cpu', `CPU ${pct(r.cpuBusy)} of ${r.cores} cores`);
   else if (r.load1 != null && r.load1 >= THRESHOLDS.loadPerCore * r.cores) {
-    reasons.push(`load ${r.load1.toFixed(1)} on ${r.cores} cores`);
+    add('cpu', `load ${r.load1.toFixed(1)} on ${r.cores} cores`);
   }
-  if (r.pressure?.cpu != null && r.pressure.cpu >= THRESHOLDS.cpuPressure && !reasons.some((x) => x.startsWith('CPU'))) {
-    reasons.push(`waiting for a CPU ${pct(r.pressure.cpu)} of the time`);
+  if (r.pressure?.cpu != null && r.pressure.cpu >= THRESHOLDS.cpuPressure && !out.some((x) => x.text.startsWith('CPU'))) {
+    add('cpu', `waiting for a CPU ${pct(r.pressure.cpu)} of the time`);
   }
-  if (r.pressure?.io != null && r.pressure.io >= THRESHOLDS.ioPressure) reasons.push(`waiting on the disk ${pct(r.pressure.io)} of the time`);
-  if (r.lagMs != null && r.lagMs >= THRESHOLDS.lagMs) reasons.push(`the server itself ran ${(r.lagMs / 1000).toFixed(1)} s late`);
-  return reasons;
+  if (r.pressure?.io != null && r.pressure.io >= THRESHOLDS.ioPressure) add('disk', `waiting on the disk ${pct(r.pressure.io)} of the time`);
+  if (r.lagMs != null && r.lagMs >= THRESHOLDS.lagMs) add('server', `the server itself ran ${(r.lagMs / 1000).toFixed(1)} s late`);
+  return out;
 }
+
+/** The same, as words for a person. */
+export const judge = (r) => causes(r).map((c) => c.text);
 
 /**
  * Start sampling. Returns { snapshot, stop }. `readImpl` and `now` are for tests.
@@ -114,7 +123,7 @@ export function judge(r) {
  */
 export function startLoadSampler({ readImpl = readFile, now = Date.now, intervalMs = SAMPLE_MS, cores = availableParallelism() } = {}) {
   let last = null; // previous raw counters
-  let reading = { at: null, cores, busy: false, reasons: [] };
+  let reading = { at: null, cores, busy: false, reasons: [], causes: [] };
   let expected = null;
 
   async function sample() {
@@ -152,7 +161,8 @@ export function startLoadSampler({ readImpl = readFile, now = Date.now, interval
       memAvailable: parseMeminfo(meminfo),
       lagMs,
     };
-    r.reasons = judge(r);
+    r.causes = causes(r);
+    r.reasons = r.causes.map((c) => c.text);
     r.busy = r.reasons.length > 0;
     reading = r;
   }

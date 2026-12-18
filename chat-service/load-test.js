@@ -17,7 +17,7 @@ import { readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { JSDOM } from 'jsdom';
-import { judge, parseCpu, parseMeminfo, parsePressure, parseVmstat, startLoadSampler } from './load.js';
+import { causes, judge, parseCpu, parseMeminfo, parsePressure, parseVmstat, startLoadSampler } from './load.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 let failures = 0;
@@ -50,6 +50,10 @@ check('swapping says so, first', judge({ ...idle, swapping: 5000, pressure: { cp
 check('memory stalls say so', judge({ ...idle, pressure: { cpu: 0, memory: 20, io: 0 } }).some((r) => r.includes('memory')));
 check('a late timer says the server itself is starved', judge({ ...idle, lagMs: 4000 }).some((r) => r.includes('4.0 s late')));
 check('a high load average counts when the CPU share is unknown', judge({ ...idle, cpuBusy: null, load1: 12 }).some((r) => r.includes('load 12.0 on 4 cores')));
+{
+  const c = causes({ ...idle, swapping: 5000, cpuBusy: 99, pressure: { cpu: 0, memory: 0, io: 60 }, lagMs: 900 });
+  check('each cause names its resource', c.map((x) => x.kind).join() === 'memory,cpu,disk,server', JSON.stringify(c));
+}
 check('nulls are not trouble', judge({ cores: 4, cpuBusy: null, load1: null, pressure: null, swapping: null, memAvailable: null, lagMs: null }).length === 0);
 
 // ---- sampling ------------------------------------------------------------
@@ -102,7 +106,7 @@ console.log('the mux');
     url = String(url);
     if (url === '/api/load') {
       loadCalls += 1;
-      return reply({ busy: true, reasons: ['swapping to disk', 'CPU 100% of 4 cores'] });
+      return reply({ busy: true, reasons: ['swapping to disk', 'CPU 100% of 4 cores'], causes: [{ kind: 'memory', text: 'swapping to disk' }, { kind: 'cpu', text: 'CPU 100% of 4 cores' }] });
     }
     if (url.startsWith('/api/projects')) return reply({ projects: [] });
     if (url.startsWith('/api/slow')) return new Promise((resolve) => { slowRelease = () => resolve({ ok: true, status: 200, json: () => Promise.resolve({}) }); });
@@ -124,6 +128,12 @@ console.log('the mux');
   check('a late read is explained', !banner.hidden && /Waiting 5 s for the server/.test(banner.textContent), banner.textContent);
   check('with the reading that explains it', banner.textContent.includes('swapping to disk, CPU 100% of 4 cores'), banner.textContent);
   check('and marked busy', banner.classList.contains('mux-wait-busy'));
+  check('it names the request it is waiting on', banner.querySelector('.mux-wait-path')?.textContent === '/api/slots?project=x', banner.innerHTML);
+  check('with a coloured chip per resource', [...banner.querySelectorAll('.mux-wait-chip')].map((c) => c.className.split(' ')[1]).join() === 'mux-wait-k-memory,mux-wait-k-cpu', banner.innerHTML);
+  mux.pending.set(9997, { url: '/api/live', started: now - 4500 });
+  mux.paintLate();
+  check('and how many more are late', banner.querySelector('.mux-wait-more')?.textContent === '+1 more', banner.innerHTML);
+  mux.pending.delete(9997);
   mux.pending.delete(9999);
   mux.paintLate();
   check('it goes away when the answer comes', banner.hidden);
@@ -141,6 +151,10 @@ console.log('the mux');
   check('no reading for a while: the server is not answering at all',
     mux.lateText(30000, { reading: { busy: true, reasons: ['swapping to disk'] }, receivedAt: now - 20000 }, now)
       .includes('it has answered nothing for 20 s. Last reading: the machine is busy — swapping to disk.'));
+  check('not busy reads as network', mux.lateParts(6000, fresh({ busy: false, reasons: [] }), now).kinds.join() === 'network');
+  check('no answer at all reads as the server first',
+    mux.lateParts(30000, { reading: { busy: true, reasons: ['x'], causes: [{ kind: 'disk', text: 'x' }] }, receivedAt: now - 20000 }, now).kinds.join() === 'server,disk');
+  check('an older server without causes is just busy', mux.lateParts(6000, fresh({ busy: true, reasons: ['x'] }), now).kinds.join() === 'busy');
   check('no reading ever: just the wait', mux.lateText(5000, null, now) === 'Waiting 5 s for the server.');
 
   // A real api() call is tracked while it is out and dropped when it answers.
