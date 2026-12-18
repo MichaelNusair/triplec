@@ -321,20 +321,48 @@
 
   const seconds = (ms) => `${Math.max(1, Math.round(ms / 1000))} s`;
 
-  /** The words for a read that has been out `waited` ms, given the last reading. */
-  function lateText(waited, load, now) {
+  /*
+   * The wait, as parts: the sentence, and a chip per resource it points at — cpu,
+   * memory, disk, server, or network when the machine is idle — so the kind of
+   * trouble reads at a glance, in colour, before the words do.
+   */
+  const KIND_LABEL = { cpu: 'CPU', memory: 'Memory', disk: 'Disk', server: 'Server', network: 'Network', busy: 'Busy', unknown: 'Unknown' };
+
+  function lateParts(waited, load, now) {
     const head = `Waiting ${seconds(waited)} for the server`;
-    if (!load) return `${head}.`;
+    if (!load) return { text: `${head}.`, kinds: ['unknown'] };
     const reasons = load.reading.reasons || [];
+    // An older server sends only the words; it is busy with something, unnamed.
+    const kindsOf = () => [...new Set((load.reading.causes || []).map((c) => c.kind))];
     const age = now - load.receivedAt;
     if (age > LOAD_STALE_MS) {
-      return `${head} — it has answered nothing for ${seconds(age)}.`
-        + (reasons.length ? ` Last reading: the machine is busy — ${reasons.join(', ')}.` : '');
+      return {
+        text: `${head} — it has answered nothing for ${seconds(age)}.`
+          + (reasons.length ? ` Last reading: the machine is busy — ${reasons.join(', ')}.` : ''),
+        kinds: ['server', ...kindsOf().filter((k) => k !== 'server')],
+      };
     }
     if (load.reading.busy) {
-      return `${head} — the machine is busy: ${reasons.join(', ')}. The answer is queued behind that work and will come.`;
+      const kinds = kindsOf();
+      return {
+        text: `${head} — the machine is busy: ${reasons.join(', ')}. The answer is queued behind that work and will come.`,
+        kinds: kinds.length ? kinds : ['busy'],
+      };
     }
-    return `${head} — the machine is not busy, so the wait is this request itself or the network.`;
+    return { text: `${head} — the machine is not busy, so the wait is this request itself or the network.`, kinds: ['network'] };
+  }
+
+  /** The words for a read that has been out `waited` ms, given the last reading. */
+  const lateText = (waited, load, now) => lateParts(waited, load, now).text;
+
+  /** What was asked for, as a path a person can read: no origin, query decoded. */
+  function requestPath(url) {
+    try {
+      const u = new URL(url, location.href);
+      return decodeURIComponent(u.pathname + u.search);
+    } catch {
+      return String(url);
+    }
   }
 
   function paintLate() {
@@ -350,7 +378,13 @@
     }
     // The moment a read goes late is the moment a fresh reading is worth the most.
     if (!lastLoad || now - lastLoad.receivedAt > LOAD_POLL_MS) pollLoad();
-    el.textContent = lateText(waited, lastLoad, now);
+    const { text, kinds } = lateParts(waited, lastLoad, now);
+    const others = [...pending.values()].filter((p) => p !== oldest && now - p.started >= LATE_MS).length;
+    const chips = kinds.map((k) => `<span class="mux-wait-chip mux-wait-k-${k}">${KIND_LABEL[k] || escapeHtml(k)}</span>`).join('');
+    el.innerHTML = `<div class="mux-wait-top">${chips}`
+      + `<code class="mux-wait-path" title="${escapeHtml(requestPath(oldest.url))}">${escapeHtml(requestPath(oldest.url))}</code>`
+      + (others ? `<span class="mux-wait-more">+${others} more</span>` : '')
+      + `</div><div class="mux-wait-text">${escapeHtml(text)}</div>`;
     el.classList.toggle('mux-wait-busy', Boolean(lastLoad?.reading.busy));
     el.hidden = false;
   }
@@ -2119,7 +2153,7 @@
     state, openIn, closePane, focusPane, showPanes, swapPanes, syncFromStorage, flag, renderGrid, renderSidebar, frameSrc, startIn, paneCount,
     newInFreeSlot, switchKind, pollTerminals, openSide, closeSide, listen, arrive, arrivalFrom,
     readOpens, writeOpens, openBrowser,
-    api, pending, lateText, paintLate, pollLoad, setLastLoad: (v) => { lastLoad = v; },
+    api, pending, lateText, lateParts, paintLate, pollLoad, setLastLoad: (v) => { lastLoad = v; },
     openAddSheet, cloneRepo, createProject, openProjectSheet, removeProject, createWorkspace, projectTitle,
   };
 })();
