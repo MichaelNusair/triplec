@@ -46,7 +46,13 @@ console.log('judging');
 const idle = { cores: 4, cpuBusy: 5, load1: 0.2, pressure: { cpu: 0, memory: 0, io: 0 }, swapping: 0, memAvailable: 60, lagMs: 3 };
 check('an idle box is not busy', judge(idle).length === 0, judge(idle).join());
 check('every core busy says so', judge({ ...idle, cpuBusy: 99 }).some((r) => r.includes('CPU 99% of 4 cores')));
-check('swapping says so, first', judge({ ...idle, swapping: 5000, pressure: { cpu: 0, memory: 30, io: 50 } })[0] === 'swapping to disk');
+check('swapping says so, first', judge({ ...idle, memAvailable: 10, swapping: 5000, pressure: { cpu: 0, memory: 30, io: 50 } })[0] === 'swapping to disk, 10% of RAM free');
+{
+  const r = judge({ ...idle, memAvailable: 78, pressure: { cpu: 0, memory: 12, io: 0 } });
+  check('a memory stall with RAM free says it is swap, not a full RAM', r[0] === 'stalled on memory 12% of the time, though 78% of RAM is free: idle pages are coming back from swap', r.join());
+  const both = judge({ ...idle, memAvailable: 78, swapping: 5000, pressure: { cpu: 0, memory: 12, io: 0 } });
+  check('the RAM note is said once', both.join(' | ').split('RAM').length === 2, both.join(' | '));
+}
 check('memory stalls say so', judge({ ...idle, pressure: { cpu: 0, memory: 20, io: 0 } }).some((r) => r.includes('memory')));
 check('a late timer says the server itself is starved', judge({ ...idle, lagMs: 4000 }).some((r) => r.includes('4.0 s late')));
 check('a high load average counts when the CPU share is unknown', judge({ ...idle, cpuBusy: null, load1: 12 }).some((r) => r.includes('load 12.0 on 4 cores')));
@@ -86,7 +92,7 @@ console.log('sampling');
   check('CPU share from the difference of two samples', r.cpuBusy === 99, String(r.cpuBusy));
   check('swap-in rate per second', r.swapping === 1000, String(r.swapping));
   check('missing PSI files are null, not a failure', r.pressure?.memory === null && r.pressure?.cpu === 60);
-  check('a busy reading, with reasons', r.busy && r.reasons[0] === 'swapping to disk', r.reasons.join('; '));
+  check('a busy reading, with reasons', r.busy && r.reasons[0] === 'swapping to disk, 10% of RAM free', r.reasons.join('; '));
   t += 9000; // fired 7 s late
   await s.sample();
   check('lag is how late the sample ran', s.snapshot().lagMs === 7000, String(s.snapshot().lagMs));

@@ -18,7 +18,9 @@
  *   pressure     PSI avg10 for cpu / memory / io, in percent: how much of the last
  *                ten seconds tasks spent waiting on each. `memory` is "full", time
  *                when every runnable task was stalled on memory, which is what
- *                swapping feels like; the others are "some".
+ *                swapping feels like; the others are "some". It rises with most of
+ *                RAM free too: the kernel swaps idle pages out to make room for file
+ *                cache, and reading them back is a memory stall.
  *   swapping     pages swapped in per second since the last sample
  *   memAvailable share of RAM the kernel says is available, 0-100
  *   lagMs        how late this process's own timer fired: the server itself
@@ -46,6 +48,7 @@ const THRESHOLDS = {
   ioPressure: 40, // percent of the last 10 s some task waited on the disk
   swapping: 200, // pages per second coming back in from swap
   lagMs: 500, // how late a 2 s timer may fire before the server itself is starved
+  memAvailableRoomy: 50, // percent of RAM available above which a memory stall is swap, not a full RAM
 };
 
 const read = (path, readImpl) => readImpl(path, 'utf8').then((t) => t, () => null);
@@ -100,8 +103,16 @@ export function causes(r) {
   const out = [];
   const add = (kind, text) => out.push({ kind, text });
   const mem = r.pressure?.memory;
-  if (r.swapping != null && r.swapping >= THRESHOLDS.swapping) add('memory', 'swapping to disk');
-  if (mem != null && mem >= THRESHOLDS.memoryPressure) add('memory', `stalled on memory ${pct(mem)} of the time`);
+  // A memory stall is not a full RAM. With most of it free, the stall is pages the
+  // kernel moved to swap earlier (or file pages it dropped) being read back in, and
+  // a reader who sees "Memory" next to 20% used deserves to be told which it is.
+  const free = r.memAvailable;
+  const roomy = free != null && free >= THRESHOLDS.memAvailableRoomy;
+  const ram = free == null ? '' : roomy ? `, though ${free}% of RAM is free: idle pages are coming back from swap` : `, ${free}% of RAM free`;
+  if (r.swapping != null && r.swapping >= THRESHOLDS.swapping) add('memory', `swapping to disk${ram}`);
+  if (mem != null && mem >= THRESHOLDS.memoryPressure) {
+    add('memory', `stalled on memory ${pct(mem)} of the time${out.length ? '' : ram}`);
+  }
   if (r.cpuBusy != null && r.cpuBusy >= THRESHOLDS.cpuBusy) add('cpu', `CPU ${pct(r.cpuBusy)} of ${r.cores} cores`);
   else if (r.load1 != null && r.load1 >= THRESHOLDS.loadPerCore * r.cores) {
     add('cpu', `load ${r.load1.toFixed(1)} on ${r.cores} cores`);
