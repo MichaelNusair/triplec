@@ -405,8 +405,29 @@
     // in the sidebar too.
     for (const pane of state.panes) if (pane.project) state.expanded.add(pane.project);
     renderSidebar();
-    await Promise.all([...state.expanded].map(loadSlots));
+    // A project never read is read once, so its rows are not "Loading slots…"; after
+    // that only the ones worth keeping fresh. See polledProjects.
+    const polled = new Set(polledProjects());
+    await Promise.all([...state.expanded].filter((name) => polled.has(name) || !state.slots.has(name)).map(loadSlots));
   }
+
+  /*
+   * The projects whose slots are re-read on a timer: the ones a pane on screen is
+   * in, and the ones opened in the sidebar that no pane is in at all — those are
+   * open because somebody is browsing them.
+   *
+   * Not a project whose every pane is off screen, on another page of the layout. It
+   * is expanded (every project with a pane is), but nobody is looking at it, and
+   * each read is a `git status` and a `git log` in every one of its slots — on a big
+   * repository, on a busy box, that is the read the panes on screen queue behind.
+   * Its rows keep the last answer, and showing one of its panes reads it again.
+   */
+  function polledProjects() {
+    const shown = new Set(visiblePanes().map((p) => p.project).filter(Boolean));
+    const paned = new Set(state.panes.map((p) => p.project).filter(Boolean));
+    return [...state.expanded].filter((name) => shown.has(name) || !paned.has(name));
+  }
+  const pollSlots = () => Promise.all(polledProjects().map(loadSlots));
 
   // One request per project at a time. On a big repository an answer can take
   // longer than SLOTS_POLL_MS, and a poll fired anyway only queued another scan
@@ -1920,6 +1941,7 @@
    */
   function showPanes(layout, first) {
     const before = new Set(visibleRange());
+    const wasShown = new Set(visiblePanes().map((p) => p.project));
     state.layout = layout;
     state.first = firstFor(first);
     const now = new Set(visibleRange());
@@ -1935,6 +1957,10 @@
     save();
     renderGrid();
     renderSidebar();
+    // A project just brought on screen has not been polled while it was off it.
+    for (const name of new Set(visiblePanes().map((p) => p.project))) {
+      if (name && !wasShown.has(name)) loadSlots(name);
+    }
   }
 
   /** Which panes this window shows, for a layout with more than one page of them. */
@@ -2142,7 +2168,7 @@
     if (document.visibilityState === 'visible') pollLoad();
   });
   setInterval(() => {
-    if (document.visibilityState === 'visible') for (const name of state.expanded) loadSlots(name);
+    if (document.visibilityState === 'visible') pollSlots();
   }, SLOTS_POLL_MS);
   setInterval(() => {
     if (document.visibilityState === 'visible') loadProjects();
@@ -2151,7 +2177,7 @@
   // For mux-test.js, which drives this in jsdom without a server behind it.
   window.__muxForTest = {
     state, openIn, closePane, focusPane, showPanes, swapPanes, syncFromStorage, flag, renderGrid, renderSidebar, frameSrc, startIn, paneCount,
-    newInFreeSlot, switchKind, pollTerminals, openSide, closeSide, listen, arrive, arrivalFrom,
+    newInFreeSlot, switchKind, pollTerminals, pollSlots, polledProjects, openSide, closeSide, listen, arrive, arrivalFrom,
     readOpens, writeOpens, openBrowser,
     api, pending, lateText, lateParts, paintLate, pollLoad, setLastLoad: (v) => { lastLoad = v; },
     openAddSheet, cloneRepo, createProject, openProjectSheet, removeProject, createWorkspace, projectTitle,

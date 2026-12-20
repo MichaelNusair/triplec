@@ -620,6 +620,62 @@ console.log('mux: an install without retire');
   w.close();
 }
 
+console.log('mux, the slots poll');
+{
+  // Pane 1 is in "near", pane 2 in "far", and the one-pane layout shows only pane 1.
+  // "idle" is opened in the sidebar with no pane in it. Each /api/slots is a git scan
+  // of every slot, so the poll reads only what someone can see.
+  const html = readFileSync(join(here, 'public', 'mux.html'), 'utf8');
+  const js = readFileSync(join(here, 'public', 'mux.js'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://claude.example.com/chat/mux' });
+  const w = dom.window;
+  const at = (name) => `/workspace/projects/${name}`;
+  const slotsAsked = [];
+  w.fetch = (url) => {
+    const u = String(url);
+    const reply = (body) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    if (u.startsWith('/api/projects')) {
+      return reply({ projects: ['near', 'far', 'idle'].map((name) => ({ name, path: at(name), sessions: [] })) });
+    }
+    if (u.startsWith('/api/slots?')) {
+      const name = new URL(u, 'https://x').searchParams.get('project');
+      slotsAsked.push(name);
+      return reply({ name, path: at(name), enabled: false, slots: [] });
+    }
+    return reply({ state: 'idle', worktree: null, title: null });
+  };
+  w.Notification = undefined;
+  w.localStorage.setItem('triplec-mux', JSON.stringify({
+    layout: 1,
+    expanded: ['idle'],
+    panes: [
+      { kind: 'terminal', project: 'near', slot: 0, cwd: at('near') },
+      { kind: 'terminal', project: 'far', slot: 0, cwd: at('far') },
+    ],
+  }));
+  const errors = [];
+  w.addEventListener('error', (e) => errors.push(e.message));
+  w.eval(js);
+  await new Promise((r) => setTimeout(r, 100));
+  const mux = w.__muxForTest;
+  const count = (name) => slotsAsked.filter((n) => n === name).length;
+
+  check('the poll boots without an error', errors.length === 0, errors.join('; '));
+  check('every expanded project is read once, off screen or not', count('near') === 1 && count('far') === 1 && count('idle') === 1,
+    JSON.stringify(slotsAsked));
+  check('the poll covers the project on screen and the one opened by hand, not the one off screen',
+    JSON.stringify([...mux.polledProjects()].sort()) === JSON.stringify(['idle', 'near']), JSON.stringify(mux.polledProjects()));
+  await mux.pollSlots();
+  check('…so a poll does not scan the project whose pane is off screen', count('far') === 1 && count('near') === 2,
+    JSON.stringify(slotsAsked));
+  mux.showPanes(1, 1);
+  await new Promise((r) => setTimeout(r, 20));
+  check('showing its pane reads it again at once', count('far') === 2, JSON.stringify(slotsAsked));
+  check('…and from then on it is the one polled', mux.polledProjects().includes('far') && !mux.polledProjects().includes('near'),
+    JSON.stringify(mux.polledProjects()));
+  w.close();
+}
+
 console.log('mux, on a phone');
 {
   const html = readFileSync(join(here, 'public', 'mux.html'), 'utf8');
