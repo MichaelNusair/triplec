@@ -1370,6 +1370,20 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // Update now: triplec-update run --now in a unit of its own (updateNow in admin.js).
+    if (pathname === '/api/admin/update' && req.method === 'POST') {
+      try {
+        const result = await admin.updateNow();
+        audit('box-update-now', { unit: result.started });
+        console.log(`admin started ${result.started}`);
+        json(res, 202, result);
+      } catch (err) {
+        if (!err.blocked) throw err;
+        json(res, 400, { error: err.message });
+      }
+      return;
+    }
+
     if (pathname === '/api/admin/kill' && req.method === 'POST') {
       const body = JSON.parse((await readBody(req, 4 * 1024)).toString() || '{}');
       try {

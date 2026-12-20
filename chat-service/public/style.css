@@ -861,3 +861,12 @@ html, body {
 .settings-bar { position: sticky; bottom: 0; background: var(--bg-raised); padding-top: 4px; }
 .settings-pending { margin: 10px 0 0; padding: 9px 11px; border-radius: 10px; font-size: 12.5px; line-height: 1.4;
   border-left: 3px solid var(--accent); background: var(--bg-input); }
+
+/* Update now, on the box page's Status card (admin.js, updatesCards). */
+.update-status .update-now {
+  margin-top: 10px;
+  padding: 7px 13px; border: 1px solid var(--accent); border-radius: 10px;
+  background: var(--accent); color: #141413;
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.update-status .update-now:disabled { opacity: .45; cursor: default; }

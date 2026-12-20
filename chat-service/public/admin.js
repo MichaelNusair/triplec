@@ -503,11 +503,47 @@ function updatesCards(u) {
         on && u.nextCheckAt ? `next ${clock(u.nextCheckAt)}` : '',
       ].filter(Boolean).join(' · '))}</div>
     </div>
-    <div class="card full">
+    <div class="card full update-status">
       <div class="card-label">Status</div>
       <div class="card-value">${escapeHtml(state)}</div>
       <div class="card-note">${escapeHtml([stateNote, last].filter(Boolean).join(' · '))}</div>
+      <button type="button" class="update-now"${updating.since ? ' disabled' : ''}>${
+        updating.since ? 'Updating…' : u.current ? 'Check now' : 'Update now'}</button>
     </div>`;
+}
+
+/**
+ * The Update now button: `triplec-update run --now` (updateNow in admin.js), which
+ * skips the soak, the window and the wait for quiet. In flight until the updater
+ * records a run newer than the press, or ten minutes, whichever comes first.
+ */
+const updating = { since: 0, lastAt: null };
+
+async function updateNow() {
+  if (!confirm('Update this box now?\n\nThis fetches the branch, runs the tests and installs if there is anything new, without waiting for quiet. Installing restarts the chat service, which ends any chat turn in progress; terminals and the editor keep running.')) return;
+  updating.since = Date.now();
+  refreshUpdateButton();
+  try {
+    const res = await api('/api/admin/update', { method: 'POST' });
+    const result = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      updating.since = 0;
+      toast(result.error || `Server returned ${res.status}`, 10000);
+    } else {
+      toast('Updating. This page reconnects if the chat service restarts.', 8000);
+    }
+  } catch (err) {
+    updating.since = 0;
+    if (!redirecting) toast(err.message);
+  }
+  refreshUpdateButton();
+}
+
+function refreshUpdateButton() {
+  const btn = $('#updates .update-now');
+  if (!btn) return;
+  btn.disabled = Boolean(updating.since);
+  if (updating.since) btn.textContent = 'Updating…';
 }
 
 /**
@@ -763,7 +799,11 @@ function renderUpdates(updates) {
   const show = Boolean(updates);
   el.classList.toggle('hidden', !show);
   $('#updates-label').classList.toggle('hidden', !show);
+  if (updating.since && (Date.now() - updating.since > 10 * 60_000 || (updates?.last?.at && updates.last.at > updating.since))) {
+    updating.since = 0;
+  }
   el.innerHTML = show ? updatesCards(updates) : '';
+  el.querySelector('.update-now')?.addEventListener('click', updateNow);
 }
 
 function renderUnits(units) {

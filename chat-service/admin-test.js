@@ -523,6 +523,16 @@ console.log('\nSays how this box updates:');
   const noSudo = await refusal(editor.applyConfig());
   check('and says what to do where sudo asks for a password', /run triplec-update apply from a terminal/.test(noSudo?.message || ''), noSudo?.message);
 
+  edits.sudoError = null;
+  const updateStarted = await editor.updateNow();
+  const updateCall = edits.commands.filter((c) => c.startsWith('sudo ')).at(-1);
+  check('Update now runs `triplec-update run --now` in a unit of its own',
+    /^sudo -n systemd-run --collect --quiet --unit=triplec-update-now-\d+ \/usr\/local\/bin\/triplec-update run --now$/.test(updateCall) && /^triplec-update-now-/.test(updateStarted.started), updateCall);
+  edits.sudoError = 'sudo: a password is required';
+  const updateNoSudo = await refusal(editor.updateNow());
+  check('and says what to type where sudo asks for a password', /run triplec-update run --now from a terminal/.test(updateNoSudo?.message || ''), updateNoSudo?.message);
+  edits.sudoError = null;
+
   const old = makeState();
   old.update = null;
   const oldView = await createAdmin({ deps: makeDeps(old) }).overview();
@@ -682,6 +692,10 @@ w.fetch = (url, options = {}) => {
     const reply = killReplies.shift() || { status: 200, body: { stopped: true } };
     return Promise.resolve({ ok: reply.status === 200, status: reply.status, json: () => Promise.resolve(reply.body) });
   }
+  if (path.includes('/api/admin/update')) {
+    posts.push({ path, body: null });
+    return Promise.resolve({ ok: true, status: 202, json: () => Promise.resolve({ started: 'triplec-update-now-1' }) });
+  }
   if (path.includes('/api/admin/config/apply')) {
     posts.push({ path, body: null });
     return Promise.resolve({ ok: true, status: 202, json: () => Promise.resolve({ started: 'triplec-apply-1' }) });
@@ -809,6 +823,14 @@ const $ = (sel) => w.document.querySelector(sel);
   applyBtn.click();
   await new Promise((r) => setTimeout(r, 20));
   check('Apply asks first, then starts the apply', posts.some((p) => p.path.endsWith('/api/admin/config/apply')) && confirmed.some((m) => /restarts the chat service/.test(m)));
+  confirmAnswer = false;
+  const updateBtn = updates.querySelector('.update-now');
+  check('the Status card has a button to update now', updateBtn && /Check now/.test(updateBtn.textContent), updateBtn?.textContent);
+  confirmAnswer = true;
+  updateBtn.click();
+  await new Promise((r) => setTimeout(r, 20));
+  check('Update now asks first, then starts the update', posts.some((p) => p.path.endsWith('/api/admin/update')) && confirmed.some((m) => /Update this box now/.test(m)));
+  check('and shows it is in flight', updates.querySelector('.update-now').disabled && /Updating/.test(updates.querySelector('.update-now').textContent));
   confirmAnswer = false;
   check('a commit subject is text, not markup', !updates.innerHTML.includes('<b>') && updates.textContent.includes('<b>Tidy</b>'));
   const soaking = w.__adminForTest.updatesCards({

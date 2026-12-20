@@ -787,5 +787,28 @@ export function createAdmin({ deps: overrides = {} } = {}) {
     return { started: unit };
   }
 
-  return { overview, kill, reap, saveConfig, applyConfig };
+  /**
+   * Update now: `triplec-update run --now`, the button for what the Status card
+   * would otherwise tell you to type. `--now` is a person asking, so it skips the
+   * soak, the window and the wait for quiet (scripts/triplec-update.mjs). Its own
+   * unit for the same reason as applyConfig: an install restarts this service.
+   * The page follows it through the updater's `last` on its next polls.
+   */
+  async function updateNow() {
+    if (!UPDATE_BIN) throw new AdminBlocked('this install has no updater');
+    const unit = `triplec-update-now-${deps.now()}`;
+    const args = HOST_MODE
+      ? ['-n', 'systemd-run', `--uid=${WORKSPACE_USER}`, ...(process.env.HOME ? [`--setenv=HOME=${process.env.HOME}`] : []), '--collect', '--quiet', `--unit=${unit}`, UPDATE_BIN, 'run', '--now']
+      : ['-n', 'systemd-run', '--collect', '--quiet', `--unit=${unit}`, UPDATE_BIN, 'run', '--now'];
+    const res = await deps.run('sudo', args, { timeout: 15_000 });
+    if (!res.ok) {
+      const why = (res.err || res.out || '').trim().split('\n').pop() || 'no answer';
+      throw new AdminBlocked(/password/.test(why)
+        ? 'updating installs as root, and sudo here asks for a password; run triplec-update run --now from a terminal instead'
+        : `could not start the update: ${why}`);
+    }
+    return { started: unit };
+  }
+
+  return { overview, kill, reap, saveConfig, applyConfig, updateNow };
 }
