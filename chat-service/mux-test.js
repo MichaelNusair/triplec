@@ -888,7 +888,7 @@ console.log('mux: two windows, 1-3 on one screen and 4-6 on the other');
       const u = String(url);
       if (u.startsWith('/api/projects')) return reply({ projects: [{ name: 'demo', path: dir, sessions: [] }] });
       if (u.startsWith('/api/slots')) return reply({ project: 'demo', enabled: true, main: { n: 0, cwd: dir, created: true, sessions: [] }, slots: [] });
-      if (u.startsWith('/api/project-status')) return reply({ status: { repos: [], agents: 0, transcripts: 0 } });
+      if (u.startsWith('/api/project-status')) return reply({ status: { repos: [], worktrees: [{ name: 'slot-1', dirty: 7 }], agents: 0, transcripts: 0 } });
       return reply({ sessions: [] });
     };
     w.Notification = undefined;
@@ -978,6 +978,8 @@ console.log('mux: two windows, 1-3 on one screen and 4-6 on the other');
   await one.mux.openProjectSheet(demo);
   check('the project sheet offers a new feature while there is room',
     Boolean(one.doc.querySelector('#mux-form-workspace')));
+  check('and names a slot holding uncommitted work', /Uncommitted in slots.*slot-1 \(7\)/.test(one.doc.querySelector('#mux-project-body').textContent),
+    one.doc.querySelector('#mux-project-body').textContent);
   for (const n of ['b', 'c', 'd']) {
     one.mux.state.projects.push({ name: `demo--${n}`, path: `${dir}--${n}`, sessions: [], workspace: { parent: 'demo', name: n, branch: null } });
   }

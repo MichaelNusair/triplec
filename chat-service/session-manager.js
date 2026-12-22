@@ -373,21 +373,24 @@ async function repoStatus(dir, rel, nested = []) {
   const remote = await git(dir, ['remote', 'get-url', 'origin']);
   repo.remote = remote.ok ? remote.out : null;
 
-  const porcelain = await git(dir, ['status', '--porcelain']);
-  const changes = (porcelain.out ? porcelain.out.split('\n') : []).filter((l) => !isNested(l));
+  // One status for both questions, and `matching` rather than plain `--ignored`,
+  // which walks every ignored directory to the bottom: in a monorepo that is every
+  // node_modules, and tens of seconds on a cold disk.
+  const porcelain = await git(dir, ['status', '--porcelain', '--ignored=matching']);
+  const lines = (porcelain.out ? porcelain.out.split('\n') : []).filter((l) => !isNested(l));
+  const changes = lines.filter((l) => !l.startsWith('!! '));
   repo.dirty = changes.length;
   repo.dirtySample = changes.slice(0, 8).map((l) => l.slice(3));
 
-  // `--ignored` collapses whole ignored directories into one entry, so this is
-  // "node_modules/, .env" rather than forty thousand paths.
-  const ignored = await git(dir, ['status', '--porcelain', '--ignored']);
+  // An ignored directory is one entry, so this is "dist/, .env" rather than forty
+  // thousand paths.
   //
   // Dependency trees and the worktrees directory are left out *before* the cut: a
   // monorepo has a node_modules per package, and twelve of those would be the whole
   // list, with the .env it exists to show cut off the end. The worktrees are the
   // slots, whose uncommitted work is reported separately (`status.worktrees`).
-  const unsaved = (ignored.out ? ignored.out.split('\n') : [])
-    .filter((l) => l.startsWith('!! ') && !isNested(l))
+  const unsaved = lines
+    .filter((l) => l.startsWith('!! '))
     .filter((l) => {
       const p = porcelainPath(l);
       return p !== '.claude/worktrees' && !NEVER_A_PROJECT_REPO.has(p.split('/').pop());
@@ -773,20 +776,26 @@ export class SessionManager {
      * Their working trees are not, and nothing commits them on the way out: an edit
      * left in a slot is somebody's half-finished turn, not a save point.
      */
-    status.worktrees = [];
-    for (const place of await projectPlaces(path)) {
-      if (!place.worktree) continue;
-      const porcelain = await git(place.cwd, ['status', '--porcelain']);
-      if (!porcelain.ok) continue;
-      const changes = porcelain.out ? porcelain.out.split('\n') : [];
-      if (changes.length) {
-        status.worktrees.push({
-          name: place.worktree,
-          dirty: changes.length,
-          dirtySample: changes.slice(0, 4).map((l) => l.slice(3)),
-        });
+    // Four at a time: a monorepo's status is a third of a second warm and several cold,
+    // and thirty worktrees asked in turn kept the sheet waiting for half a minute.
+    const trees = (await projectPlaces(path)).filter((place) => place.worktree);
+    const found = new Array(trees.length).fill(null);
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(4, trees.length) }, async () => {
+      while (next < trees.length) {
+        const i = next++;
+        const porcelain = await git(trees[i].cwd, ['status', '--porcelain']);
+        const changes = porcelain.ok && porcelain.out ? porcelain.out.split('\n') : [];
+        if (changes.length) {
+          found[i] = {
+            name: trees[i].worktree,
+            dirty: changes.length,
+            dirtySample: changes.slice(0, 4).map((l) => l.slice(3)),
+          };
+        }
       }
-    }
+    }));
+    status.worktrees = found.filter(Boolean);
 
     return status;
   }

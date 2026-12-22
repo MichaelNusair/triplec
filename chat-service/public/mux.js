@@ -1584,6 +1584,14 @@
       body += `<h3 class="repo-heading">${escapeHtml(repo.dir || 'project root')}</h3>${factList(repoFacts(repo))}`;
     }
     const tail = [];
+    // The rows above are each repository's own checkout. Nothing commits a slot's.
+    if (status.worktrees?.length) {
+      tail.push({
+        label: 'Uncommitted in slots',
+        value: status.worktrees.map((w) => `${w.name} (${w.dirty})`).join(', '),
+        atRisk: true,
+      });
+    }
     // Claude or Codex still running in the project or a slot: deleting it would leave
     // them standing in a folder that is gone, so the server refuses until forced.
     if (status.agents) tail.push({ label: 'Agents running', value: String(status.agents), atRisk: true });
