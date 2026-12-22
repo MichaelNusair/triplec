@@ -116,6 +116,18 @@ There is no export format to reverse-engineer and no proprietary state, because
 the managed service was never a different program. Ask and you get the snapshot;
 you do not need a reason.
 
+## For organizations
+
+Everything above is one machine for one developer. A version for a whole engineering
+team is **planned and not built**. We will build it with the first organization that
+commits to it. The plan is an isolated microVM for each developer on the
+organization's own cloud, which can take more CPU and memory without a restart and
+sleeps when idle, behind the company's sign-in, with one place to see people and cost.
+
+What can be tried today is a small pilot with this repository as it is: one machine
+per developer, each set up separately. Write to hello@triplec.host with the size of
+the team, the cloud and the agents you use.
+
 ## Asking for one
 
 Today this is a person doing it by hand, so the signup is a conversation rather

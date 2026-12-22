@@ -1,434 +1,221 @@
 /*
- * Landing page styles. No framework, no build step, no webfonts — the whole
- * page is two files and a favicon, which is why the CSP can be as strict as it
- * is and why it loads instantly on a phone.
+ * Landing page styles. No framework, no build step, no webfonts: the whole page is
+ * two files and a favicon, which is why the CSP can be as strict as it is and why it
+ * loads instantly on a phone.
  *
- * Palette matches the app itself, so the site and the product feel like one
- * thing. Contrast ratios on text colours are kept above 4.5:1 against their
- * backgrounds.
+ * A light page with the product dark on it, because the product is terminals. The
+ * accent is a cobalt that belongs to none of the agents this runs. Text colours keep
+ * at least 4.5:1 on the backgrounds they are used on.
  */
 
 :root {
-  --bg: #141413;
-  --bg-raised: #1c1c1a;
-  --bg-sunken: #100f0f;
-  --border: #2e2e29;
-  --border-bright: #3d3d36;
-  --text: #f5f4ef;
-  --text-dim: #a8a49b;      /* 7.2:1 on --bg */
-  --text-faint: #78746c;    /* 4.6:1 on --bg */
-  --accent: #d97757;
-  --accent-soft: #e89a80;
-  --green: #7fb069;
-  --radius: 14px;
-  --radius-lg: 22px;
-  --measure: 62ch;
-  --page: 1120px;
+  --paper: #f6f5ef;
+  --paper-deep: #e9e8df;
+  --ink: #17190f;
+  --ink-dim: #55584a;
+  --rule: #cfcfc2;
+  --accent: #2743dd;
+  --accent-deep: #1b2fa6;
+  --screen: #14160f;
+  --screen-raised: #1e2118;
+  --screen-rule: #34382b;
+  --screen-text: #dfe2d2;
+  --screen-dim: #9a9f8a;
+  --working: #f0b429;
+  --live: #6cc070;
+  --ring: #7d93ff;
+  --page: 1160px;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }
 
 * { box-sizing: border-box; }
-
-html { scroll-behavior: smooth; }
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
-}
+html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 
 body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--text);
-  font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+  margin: 0; background: var(--paper); color: var(--ink);
+  font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
 }
+p, ul, dl, dd, pre, h1, h2, h3 { margin: 0; }
+code, pre { font-family: var(--mono); }
+a { color: var(--accent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+a:hover { color: var(--accent-deep); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
 
-code, pre, .fake-input { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
-
-a { color: var(--accent-soft); text-decoration-thickness: 1px; text-underline-offset: 2px; }
-a:hover { color: var(--accent); }
-
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
-
-.skip {
-  position: absolute; left: -9999px;
-  background: var(--accent); color: #fff; padding: 10px 16px; border-radius: 0 0 8px 0; z-index: 10;
-}
+.skip { position: absolute; left: -9999px; z-index: 10; padding: 10px 16px; background: var(--accent); color: #fff; }
 .skip:focus { left: 0; top: 0; }
 
 /* ── Nav ──────────────────────────────────────────────────────────────── */
 .nav {
-  position: sticky; top: 0; z-index: 5;
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 24px;
-  max-width: var(--page); margin: 0 auto; padding: 16px 24px;
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: saturate(140%) blur(12px);
-  border-bottom: 1px solid transparent;
+  max-width: var(--page); margin: 0 auto; padding: 22px 28px;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px 28px; flex-wrap: wrap;
 }
-.nav nav { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
-.nav nav a { color: var(--text-dim); text-decoration: none; font-size: 14.5px; }
-.nav nav a:hover { color: var(--text); }
-.nav nav a.ghost {
-  color: var(--text); border: 1px solid var(--border-bright);
-  padding: 7px 14px; border-radius: 999px;
-}
-.nav nav a.ghost:hover { border-color: var(--accent); color: var(--accent); }
-
-.wordmark { font-weight: 650; letter-spacing: -.02em; font-size: 17px; }
-/* Claude, Code, Cloud — and the cloud is the one this project adds, so it is the
-   C that gets the accent. */
+.nav nav { display: flex; align-items: center; gap: 8px 26px; flex-wrap: wrap; }
+.nav nav a { color: var(--ink); text-decoration: none; font-size: 15.5px; }
+.nav nav a:hover { color: var(--accent); }
+.wordmark { font-size: 21px; font-weight: 750; letter-spacing: -.03em; }
 .wordmark .mark { color: var(--accent); }
 
-/* ── Hero ─────────────────────────────────────────────────────────────── */
-.hero {
-  max-width: var(--page); margin: 0 auto; padding: 64px 24px 84px;
-  /* Weighted towards the copy so the full `git clone` command and the button
-     share one row, and so the headline doesn't wrap to an orphan word. The
-     mockup still gets more than its 320px max. */
-  display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, .65fr);
-  gap: 56px; align-items: center;
-}
-
-.eyebrow {
-  margin: 0 0 18px; font-size: 13px; letter-spacing: .09em; text-transform: uppercase;
-  color: var(--text-faint);
-}
-
+/* ── Type ─────────────────────────────────────────────────────────────── */
 h1 {
-  margin: 0 0 22px;
-  font-size: clamp(2.1rem, 4.6vw, 3.3rem);
-  line-height: 1.08; letter-spacing: -.035em; font-weight: 660;
-  /* Distributes words evenly instead of leaving one stranded on the last line.
-     Ignored by browsers that don't support it, which just get the default wrap. */
-  text-wrap: balance;
+  max-width: 17ch; font-size: clamp(2.6rem, 7.2vw, 5.4rem);
+  line-height: .98; letter-spacing: -.05em; font-weight: 760; text-wrap: balance;
 }
-h1 .accent { color: var(--accent); }
+h2 { font-size: clamp(1.9rem, 4vw, 2.9rem); line-height: 1.05; letter-spacing: -.038em; font-weight: 720; text-wrap: balance; }
+h3 { font-size: 1.2rem; letter-spacing: -.015em; font-weight: 680; }
+.lede { max-width: 52ch; font-size: clamp(1.08rem, 1.7vw, 1.25rem); color: var(--ink-dim); }
+.section-lede { max-width: 60ch; margin-top: 16px; font-size: 1.1rem; color: var(--ink-dim); }
+.fineprint { max-width: 74ch; margin-top: 24px; font-size: 15.5px; color: var(--ink-dim); }
 
-.lede {
-  margin: 0 0 30px; max-width: var(--measure);
-  font-size: clamp(1.02rem, 1.6vw, 1.16rem); color: var(--text-dim);
-}
-
-.cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 22px; }
-
+/* ── Buttons ──────────────────────────────────────────────────────────── */
+.cta { display: flex; flex-wrap: wrap; gap: 12px; }
 .btn {
-  display: inline-block; padding: 12px 20px; border-radius: 999px;
-  border: 1px solid var(--border-bright); color: var(--text);
-  text-decoration: none; font-size: 15px; font-weight: 550;
+  display: inline-block; padding: 12px 20px; border: 1.5px solid var(--ink); border-radius: 8px;
+  background: none; color: var(--ink); font-size: 16px; font-weight: 620; text-align: center; text-decoration: none;
 }
-.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn:hover { background: var(--ink); color: var(--paper); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.btn.primary:hover { background: var(--accent-soft); border-color: var(--accent-soft); color: #241a15; }
-
-/* The signup's control is a <summary>, which brings a disclosure triangle and a
-   list-item display mode with it. Both have to go for it to read as a button —
-   the second one in two spellings, because Safari still wants the pseudo-element. */
-summary.btn { cursor: pointer; list-style: none; text-align: center; }
+.btn.primary:hover { background: var(--accent-deep); border-color: var(--accent-deep); color: #fff; }
+/* The signup's control is a <summary>, which brings a disclosure triangle with it.
+   In two spellings, because Safari still wants the pseudo-element. */
+summary.btn { display: block; cursor: pointer; list-style: none; }
 summary.btn::-webkit-details-marker { display: none; }
-summary.btn::marker { content: ''; }
 
-/* Click-to-copy install command. */
-.copy {
-  display: inline-flex; align-items: center; gap: 14px;
-  padding: 11px 14px 11px 18px;
-  background: var(--bg-sunken); border: 1px solid var(--border); border-radius: 999px;
-  color: var(--text); font: inherit; cursor: pointer;
-  /* A <button> centres its text by default, which looks wrong once the command
-     wraps to a second line on a narrow screen. */
-  text-align: left;
+/* ── Hero ─────────────────────────────────────────────────────────────── */
+.hero { max-width: var(--page); margin: 0 auto; padding: 56px 28px 0; }
+.hero-row {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 28px 56px; flex-wrap: wrap;
+  margin: 30px 0 52px;
 }
-.copy:hover { border-color: var(--border-bright); }
-/* `anywhere` rather than nowrap: this is a 56-character URL, and on a narrow
-   screen an unbreakable string sets the page's minimum width and pushes every
-   section sideways. Wrapping it is ugly; a horizontally scrolling page is worse. */
-.copy code { font-size: 13.5px; color: var(--text-dim); overflow-wrap: anywhere; min-width: 0; }
-.copy-hint {
-  font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
-  color: var(--text-faint); border-left: 1px solid var(--border); padding-left: 12px;
+
+/* The product, drawn: the Mux, with a phone on the same slot in front of it. */
+.stage { position: relative; padding-bottom: 150px; }
+.stage pre { font-size: 13px; line-height: 1.6; white-space: pre-wrap; color: var(--screen-text); }
+.stage u { text-decoration: none; color: var(--ring); }
+.stage s { text-decoration: none; color: var(--live); }
+.desk {
+  display: grid; grid-template-columns: 236px 1fr 1fr; min-height: 384px; overflow: hidden;
+  background: var(--screen); color: var(--screen-text); border-radius: 14px;
 }
-.copy.copied { border-color: var(--green); }
-.copy.copied .copy-hint { color: var(--green); }
-
-.fineprint { margin: 0; font-size: 14px; color: var(--text-faint); max-width: 52ch; }
-.fineprint code { color: var(--text-dim); font-size: 13px; }
-.fineprint.wide { max-width: var(--measure); margin-top: 26px; }
-
-/* ── Phone mockup ─────────────────────────────────────────────────────── */
-.phone-wrap { display: flex; justify-content: center; }
+.desk-side { padding: 18px 14px; background: var(--screen-raised); font-size: 13px; }
+.proj { padding: 0 8px; font-weight: 680; }
+.slot + .proj { margin-top: 20px; }
+.slot { display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 5px 8px; border-radius: 6px; white-space: nowrap; }
+.slot em { overflow: hidden; text-overflow: ellipsis; font-style: normal; color: var(--screen-dim); }
+.slot.on { background: var(--screen-rule); }
+.dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #4c513f; }
+.dot.working { background: var(--working); }
+.dot.live { background: var(--live); }
+.dot.ring { background: var(--ring); box-shadow: 0 0 0 3px rgba(125, 147, 255, .3); }
+.pane { min-width: 0; border-left: 1px solid var(--screen-rule); }
+.pane pre { padding: 16px; }
+.pane-head {
+  display: flex; align-items: center; gap: 9px; padding: 11px 16px;
+  border-bottom: 1px solid var(--screen-rule); font-size: 13px;
+}
+.pane-head b { margin-left: auto; font-weight: 500; color: var(--screen-dim); }
 .phone {
-  width: 100%; max-width: 320px;
-  background: var(--bg-sunken);
-  border: 1px solid var(--border-bright);
-  border-radius: 30px; padding: 10px;
-  box-shadow: 0 30px 70px -20px rgba(0, 0, 0, .75), 0 0 0 1px rgba(255, 255, 255, .02) inset;
-  display: flex; flex-direction: column; gap: 8px;
+  position: absolute; right: 36px; bottom: 0; width: 226px; overflow: hidden;
+  background: var(--screen); color: var(--screen-text);
+  border: 7px solid #000; border-radius: 28px; box-shadow: 0 0 0 5px var(--paper);
 }
-
-.phone-bar {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 8px 10px 12px; border-bottom: 1px solid var(--border);
-  color: var(--text-faint); font-size: 15px;
-}
-.phone-title {
-  display: flex; flex-direction: column; align-items: center; line-height: 1.25;
-  color: var(--text); font-size: 13.5px; font-weight: 560;
-}
-.phone-title em { font-style: normal; font-size: 10.5px; color: var(--text-faint); }
-
-.phone-thread { display: flex; flex-direction: column; gap: 7px; padding: 4px 4px 8px; }
-
-.bubble {
-  padding: 9px 12px; border-radius: 14px; font-size: 12.5px; line-height: 1.5;
-  max-width: 92%;
-}
-.bubble code { font-size: 11.5px; color: var(--accent-soft); }
-.bubble.user {
-  align-self: flex-end; background: #2d4a3e; color: #eaf3ee;
-  border-bottom-right-radius: 5px;
-}
-.bubble.claude {
-  align-self: flex-start; background: var(--bg-raised); color: var(--text-dim);
-  border: 1px solid var(--border); border-bottom-left-radius: 5px;
-}
-
-.tool {
-  display: flex; align-items: center; gap: 7px;
-  padding: 7px 10px; border-radius: 9px;
-  background: var(--bg-raised); border: 1px solid var(--border);
-  font-size: 11px; color: var(--text-faint);
-  overflow: hidden;
-}
-.tool span { color: var(--text-dim); font-weight: 560; flex: none; }
-/* min-width: 0 is what makes the ellipsis work. A flex item defaults to
-   min-width: auto, so a nowrap string refuses to shrink below its full width and
-   widens the whole mockup — and with it the page — instead of truncating. */
-.tool code {
-  font-size: 10.5px; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis;
-  flex: 1; min-width: 0;
-}
-.tool.ok { border-color: color-mix(in srgb, var(--green) 40%, var(--border)); }
-.tool.ok span { color: var(--green); }
-
-.phone-composer {
-  display: flex; align-items: center; gap: 9px;
-  padding: 9px 11px; margin-top: auto;
-  background: var(--bg-raised); border: 1px solid var(--border); border-radius: 999px;
-  font-size: 13px;
-}
-.phone-composer .fake-input { flex: 1; color: var(--text-faint); font-size: 11.5px; }
-.phone-composer .send { color: var(--accent); }
-
-/* The Mux on a phone: one terminal pane, and the key rows under it. */
-.phone-term {
-  margin: 0; padding: 6px 8px 10px; border: 0; border-radius: 0; background: none;
-  font-size: 11px; line-height: 1.5; white-space: pre; overflow: hidden; color: var(--text-dim);
-}
-.phone-term .p { color: var(--accent); }
-.phone-term .b { color: var(--text); }
-.phone-term .g { color: var(--green); }
-.phone-keys { display: flex; gap: 4px; padding: 0 2px; }
-.phone-keys span {
-  flex: 1 1 auto; padding: 6px 2px; text-align: center; white-space: nowrap;
-  background: var(--bg-raised); border: 1px solid var(--border); border-radius: 7px;
-  font-size: 10px; color: var(--text-dim);
-}
-.phone-keys span.on { border-color: var(--accent); color: var(--accent); }
-
-/* ── The mux, drawn ─────────────────────────────────────────────────────
-   The desktop view in miniature: a sidebar of slots with their lights, a chat
-   pane and a terminal pane. Same materials as the phone, so the two read as one
-   product on two screens. */
-.mux-mock {
-  display: grid; grid-template-columns: 0.8fr 1fr 1fr; gap: 10px;
-  margin: 0 0 34px; padding: 10px;
-  background: var(--bg-sunken); border: 1px solid var(--border-bright); border-radius: var(--radius-lg);
-  box-shadow: 0 30px 80px -30px rgba(0, 0, 0, .7);
-}
-.mux-mock-side { padding: 6px 4px; border-right: 1px solid var(--border); }
-.mux-mock-project { margin: 4px 6px 6px; font-size: 12.5px; font-weight: 600; }
-.mux-mock-project + .mux-mock-slot, .mux-mock-slot { margin: 0 0 6px; }
-/* A workspace, nested under its project. */
-.mux-mock-project.sub { margin-left: 16px; font-size: 11.5px; color: var(--text-dim); }
-.mux-mock-project em { font-style: normal; font-weight: 400; color: var(--text-faint); font-size: 10.5px; }
-.mux-mock-slot {
-  display: flex; align-items: baseline; gap: 7px; padding: 0 6px 0 16px;
-  font-size: 10.5px; color: var(--text-faint); text-transform: uppercase; letter-spacing: .03em;
-}
-.mux-mock-slot em {
-  font-style: normal; text-transform: none; letter-spacing: 0; color: var(--text-dim); font-size: 12px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.mux-mock .dot {
-  flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--border-bright);
-  align-self: center;
-}
-.mux-mock .dot.live { background: var(--green); }
-.mux-mock .dot.working { background: var(--accent); }
-.mux-mock .dot.ring { background: #5aa9f0; box-shadow: 0 0 0 3px rgba(90, 169, 240, .35); }
-.mux-mock-pane {
-  display: flex; flex-direction: column; gap: 7px; min-width: 0;
-  padding: 0 8px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
-}
-.mux-mock-head {
-  display: flex; align-items: center; gap: 7px; margin: 0 -8px 2px; padding: 7px 10px;
-  border-bottom: 1px solid var(--border); font-size: 11.5px; color: var(--text-dim);
-}
-.mux-mock-pane.term pre {
-  margin: 0; padding: 4px 2px; border: 0; background: none; font-size: 11px; line-height: 1.55;
-  white-space: pre-wrap; color: var(--text-dim);
-}
-.mux-mock-pane.term .p { color: var(--accent); }
+.phone pre { padding: 13px 14px; font-size: 12px; }
+.keys { display: flex; gap: 4px; padding: 0 9px; }
+.keys span { flex: 1 1 auto; padding: 6px 2px; border-radius: 5px; background: var(--screen-rule); font-size: 11px; text-align: center; }
+.typing { margin: 9px; padding: 8px 12px; border: 1px solid var(--screen-rule); border-radius: 8px; font-size: 12px; color: var(--screen-dim); }
 
 /* ── Sections ─────────────────────────────────────────────────────────── */
-.section, .band { max-width: var(--page); margin: 0 auto; padding: 76px 24px; }
-.band {
-  max-width: none; background: var(--bg-sunken);
-  border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+.section { max-width: var(--page); margin: 0 auto; padding: 100px 28px 0; }
+.cs {
+  max-width: var(--page); margin: 0 auto; padding: 84px 28px 0;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 44px;
 }
-.band > * { max-width: var(--page); margin-left: auto; margin-right: auto; }
+.cs h2 { color: var(--accent); }
+.cs p { margin-top: 12px; color: var(--ink-dim); }
 
-h2 {
-  text-wrap: balance;
-  margin: 0 0 16px; font-size: clamp(1.6rem, 3.2vw, 2.15rem);
-  letter-spacing: -.028em; font-weight: 640; line-height: 1.15;
+.table-wrap { margin-top: 34px; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 13px 16px 13px 0; border-bottom: 1px solid var(--rule); text-align: left; }
+thead th { border-bottom: 2px solid var(--ink); font-weight: 680; }
+tbody th { font-weight: 450; }
+td { font-weight: 640; }
+td.no { font-weight: 450; color: var(--ink-dim); }
+
+.features { margin-top: 42px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 36px 44px; }
+.features dt { font-size: 1.1rem; font-weight: 680; letter-spacing: -.012em; }
+.features dd { margin-top: 6px; color: var(--ink-dim); }
+
+/* ── Ways to run it ───────────────────────────────────────────────────── */
+.band { margin-top: 108px; padding: 84px 28px 92px; background: var(--paper-deep); }
+.band > * { max-width: calc(var(--page) - 56px); margin-left: auto; margin-right: auto; }
+.plans { margin-top: 40px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.plan { padding: 28px 26px; background: var(--paper); border-radius: 12px; }
+.plan.org { background: var(--screen); color: var(--screen-text); }
+.price { margin-top: 8px; font-size: 2.2rem; font-weight: 740; letter-spacing: -.04em; line-height: 1.1; }
+.plan-for { margin-top: 10px; color: var(--ink-dim); }
+.plan ul, .two ul { margin-top: 18px; padding-left: 19px; }
+.plan li + li, .two li + li { margin-top: 9px; }
+.plan > .btn, .signup { display: block; margin-top: 26px; }
+.plan.org .plan-for { color: #b9bea9; }
+.not-yet { margin-top: 18px; }
+.not-yet strong { color: var(--working); }
+.plan.org :focus-visible { outline-color: var(--ring); }
+.signup-done { margin-top: 18px; }
+.signup-done .btn { display: block; margin-top: 10px; }
+
+/* ── Security, setup ──────────────────────────────────────────────────── */
+.warn { max-width: 70ch; margin-top: 24px; font-size: 1.2rem; }
+.two { margin-top: 38px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 36px 52px; }
+.two p { margin-top: 14px; color: var(--ink-dim); }
+.shell {
+  margin-top: 14px; padding: 18px 20px; overflow-x: auto;
+  background: var(--screen); color: var(--screen-text); border-radius: 10px; font-size: 13.5px; line-height: 1.7;
 }
-h2.small { font-size: 1.3rem; color: var(--text-dim); margin-bottom: 28px; }
-
-.section-lede { margin: 0 0 34px; max-width: var(--measure); color: var(--text-dim); }
-.section-lede code { font-size: 13.5px; color: var(--text); }
-
-.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
-.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
-
-.card {
-  background: var(--bg-raised); border: 1px solid var(--border);
-  border-radius: var(--radius-lg); padding: 26px 24px;
+.shell i { font-style: normal; color: var(--screen-dim); }
+.copy {
+  display: inline-flex; align-items: center; gap: 18px; max-width: 100%; margin-top: 26px; padding: 14px 18px;
+  background: none; border: 1.5px solid var(--ink); border-radius: 8px; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
 }
-.card.plain { background: none; border-color: transparent; padding: 0; }
-.card h3 {
-  margin: 0 0 10px; font-size: 1.02rem; font-weight: 600; letter-spacing: -.012em;
-}
-.card p { margin: 0; color: var(--text-dim); font-size: 14.8px; }
-.card p + p { margin-top: 12px; }
-.card code { font-size: 13px; color: var(--accent-soft); }
+.copy:hover { background: var(--paper-deep); }
+/* `anywhere`: an unbreakable URL would set the page's minimum width on a phone. */
+.copy code { min-width: 0; font-size: 14.5px; overflow-wrap: anywhere; }
+.copy-hint { font-size: 14.5px; font-weight: 640; color: var(--accent); }
+.copy.copied .copy-hint { color: #23702a; }
 
-.card ul { margin: 0; padding-left: 18px; color: var(--text-dim); font-size: 14.8px; }
-.card li + li { margin-top: 9px; }
-.card li strong { color: var(--text); font-weight: 600; }
-.card .muted { margin-top: 16px; font-size: 13.5px; color: var(--text-faint); }
-
-/* ── Pricing ──────────────────────────────────────────────────────────── */
-.plan-eyebrow {
-  margin: 0 0 4px; font-size: 12px; letter-spacing: .1em; text-transform: uppercase;
-  color: var(--text-faint);
-}
-
-.price {
-  margin: 0 0 14px; font-size: 2.1rem; font-weight: 660;
-  letter-spacing: -.03em; line-height: 1.1;
-}
-/* The qualifier goes under the number rather than beside it, because it is the
-   more load-bearing half: "$0" on its own is a claim this page cannot make, and
-   one set in smaller type on the same line is the oldest trick in pricing. */
-.price span {
-  display: block; margin-top: 4px;
-  font-size: 13px; font-weight: 450; letter-spacing: 0; color: var(--text-faint);
-}
-
-.card.featured {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  background: color-mix(in srgb, var(--accent) 6%, var(--bg-raised));
-}
-.card.featured .price { color: var(--accent); }
-
-.signup { margin-top: 26px; }
-/* Full width so the sentence on it stays one line's worth of thought, and so the
-   two routes inside line up under it. */
-.signup .btn { display: block; width: 100%; }
-/* Both of these are <p> inside .card, which sets `margin: 0` at equal weight —
-   hence the doubled class, rather than a lost argument with specificity. */
-.signup .signup-routes { display: flex; flex-direction: column; gap: 10px; margin: 16px 0 0; }
-.card .signup-note { margin: 10px 0 0; font-size: 13px; color: var(--text-faint); text-align: center; }
-
-.signup-done { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border); }
-.signup-done p { color: var(--text-dim); font-size: 14.5px; }
-.signup-done strong { color: var(--text); }
-
-/* ── Code blocks ──────────────────────────────────────────────────────── */
-pre {
-  margin: 0 0 34px; padding: 22px;
-  background: var(--bg-sunken); border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow-x: auto; font-size: 12.6px; line-height: 1.72;
-  color: var(--text-dim);
-  -webkit-overflow-scrolling: touch;
-}
-pre code { font-size: inherit; }
-.diagram { color: var(--text-faint); }
-.shell code { color: var(--text); }
-.shell .c { color: var(--text-faint); }
-
-/* ── Callouts ─────────────────────────────────────────────────────────── */
-/* Shared by the security band and by the note under pricing saying that nobody is
-   being charged yet. Both are claims a visitor would be right to be sceptical
-   about, so both are stated in the page at full size rather than in small print. */
-.warn {
-  margin: 0 0 30px; padding: 20px 22px;
-  background: color-mix(in srgb, var(--accent) 9%, var(--bg-raised));
-  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
-  border-left-width: 3px;
-  border-radius: var(--radius);
-}
-.warn p { margin: 0; color: var(--text); max-width: var(--measure); font-size: 15.2px; }
-/* The pricing one closes its section rather than opening it, and its sentence is
-   long enough that the narrow measure above would leave a very tall box. */
-.plain-warn { margin: 30px 0 0; }
-.plain-warn p { max-width: 82ch; }
-.security .more { margin: 30px 0 0; color: var(--text-dim); font-size: 14.8px; }
-
-/* ── Footer ───────────────────────────────────────────────────────────── */
+/* ── Footer, and the 404 ──────────────────────────────────────────────── */
 .footer {
-  max-width: var(--page); margin: 0 auto; padding: 44px 24px 64px;
-  display: flex; justify-content: space-between; align-items: flex-start;
-  gap: 28px; flex-wrap: wrap;
-  border-top: 1px solid var(--border);
+  max-width: var(--page); margin: 108px auto 0; padding: 32px 28px 56px; border-top: 1px solid var(--rule);
+  display: flex; justify-content: space-between; gap: 24px 48px; flex-wrap: wrap; font-size: 15px;
 }
-.footer .muted { margin: 8px 0 0; font-size: 13.5px; color: var(--text-faint); }
-.footer nav { display: flex; gap: 20px; flex-wrap: wrap; }
-.footer nav a { color: var(--text-dim); text-decoration: none; font-size: 14px; }
-.footer nav a:hover { color: var(--text); }
-
-/* ── Responsive ───────────────────────────────────────────────────────── */
-@media (max-width: 960px) {
-  .hero { grid-template-columns: 1fr; gap: 48px; padding-top: 40px; padding-bottom: 60px; }
-  .phone-wrap { order: -1; }
-  .phone { max-width: 290px; }
-  .grid-3, .grid-2 { grid-template-columns: 1fr; }
-  .section, .band { padding: 56px 22px; }
-  /* A mux is a desktop thing; on a narrow screen the drawing keeps the sidebar and
-     one pane, which is still the idea. */
-  .mux-mock { grid-template-columns: 0.9fr 1fr; }
-  .mux-mock-pane.term { display: none; }
+.footer p { max-width: 52ch; margin-top: 8px; color: var(--ink-dim); }
+.footer nav { display: flex; gap: 22px; flex-wrap: wrap; }
+.footer nav a { color: var(--ink); }
+.nf {
+  min-height: 74vh; max-width: var(--page); margin: 0 auto; padding: 40px 28px;
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 24px;
 }
 
-@media (max-width: 560px) {
-  .nav { flex-wrap: wrap; gap: 12px; padding: 14px 20px; }
-  .nav nav { gap: 16px; }
-  /* A wrapped command inside a 999px pill looks wrong, so square it off and
-     stack the hint under the text. */
-  .copy {
-    width: 100%; flex-wrap: wrap; gap: 8px;
-    border-radius: var(--radius); padding: 13px 15px;
-  }
-  .copy code { font-size: 12px; }
-  .copy-hint { border-left: 0; padding-left: 0; }
-  .btn { width: 100%; text-align: center; }
-  pre { font-size: 11.4px; padding: 16px; }
+/* ── Narrower ─────────────────────────────────────────────────────────── */
+@media (max-width: 940px) {
+  .cs, .features, .plans, .two { grid-template-columns: minmax(0, 1fr); }
+  .cs { gap: 32px; }
+  .features { gap: 26px; }
+  .desk { grid-template-columns: 200px 1fr; }
+  .desk .pane:last-child { display: none; }
 }
-
-/* The palette is already dark; this only helps if someone forces light mode. */
-@media (prefers-contrast: more) {
-  :root { --text-dim: #d3cfc6; --text-faint: #a09b92; --border: #4a4a42; }
+@media (max-width: 620px) {
+  .hero { padding-top: 28px; }
+  .nav, .hero, .cs, .section, .band, .footer { padding-left: 20px; padding-right: 20px; }
+  .section { padding-top: 76px; }
+  /* On a phone, the phone: the desk stays behind it as the list of slots. */
+  .stage { padding-bottom: 56px; }
+  .desk { grid-template-columns: 1fr; min-height: 430px; }
+  .desk .pane { display: none; }
+  .desk-side { background: none; }
+  .phone { right: 16px; }
+  .hero-row .btn { flex: 1 1 100%; }
+  th, td { padding-right: 10px; font-size: 15px; }
+  .shell { font-size: 12px; padding: 15px; }
 }
+@media (prefers-contrast: more) { :root { --ink-dim: #2f3226; --rule: #85887a; } }

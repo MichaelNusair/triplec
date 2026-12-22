@@ -21,7 +21,8 @@ workspaces, `mux.workspaces`), and panes beside each other (eight by default,
 `mux.panes`). A pane is usually a terminal running the real Claude Code CLI in that
 slot's tmux session, so the work outlives the page, the deploy and the device; the
 same session can run OpenAI's Codex CLI instead (`CC_AGENT=codex` in
-`scripts/cc-session.sh`, chosen with **New: Codex**). The session keeps its
+`scripts/cc-session.sh`, chosen with **New: Codex**); its status, messages and
+notifications come from `chat-service/codex-status.js`, Claude's from `claude-status.js`. The session keeps its
 `claude-<name>` name either way, because slot occupancy and the reset on exit look
 for that name. The pane can also be a plain shell, a command line of your own, or the box's own Chrome. On a
 phone it is one pane at a time. A full VS Code (code-server) is at `/editor/`, and
@@ -240,6 +241,7 @@ npm run test:admin     # the operations surface, and every refusal it makes
 npm run test:status    # 136/136; which conversation a device is told about, and from where
 npm run test:push      # 97/97; RFC 8291 byte for byte, and a fake push service
 npm run test:sw        # 47/47; what tapping a notification opens
+npm run test:codex     # 23/23; Codex's status, messages and notifications, from its real session files
 npm run test:turns     # 96/96; when the turn watcher buzzes, and when it must not
 npm run test:broker    # 90/90; one process per conversation, and what counts as a turn
 npm run test:mux       # 148 checks; slots and workspaces against real git, the mux in jsdom

@@ -1,17 +1,16 @@
 # TripleC
 
-**Claude, Code, Cloud.** Claude Code on a machine of its own, run from a browser
-on any device. Open it and you get the **Mux**: every project down the side, ten
-worktree slots in each by default, and up to eight agents side by side, each one the real
-`claude` CLI in a terminal that lives on the server. Beside them are a real Chrome
-on the box that you and Claude both drive, a plain shell in any slot, and the full
+**Code, Cloud, Control.** Any coding agent, on your own cloud, from any device:
+Claude Code, Codex or another terminal agent on a machine of its own, run from a browser. Open it and you get the **Mux**: every project down the side, ten
+worktree slots in each by default, and up to eight agents side by side, each one the agent's real
+CLI in a terminal that lives on the server. Beside them are a real Chrome
+on the box that you and an agent both drive, a plain shell in any slot, and the full
 VS Code editor when you want files and diffs.
 
 None of it lives in the device you are looking from. A session runs in tmux on the
 box, so the run you start at a desk is the one you pick up on a phone, mid-task,
-and it carries on while both are shut. The cloud is the third C, and the part this
-project adds. Everything inside the terminals is Anthropic's CLI, running
-unmodified.
+and it carries on while both are shut. Everything inside the terminals is the
+agent's own CLI, running unmodified.
 
 ```bash
 git clone https://github.com/MichaelNusair/triplec.git
@@ -26,6 +25,7 @@ always will be. Nothing is held back from this repository, there is no licence k
 and you pay AWS rather than us. Or we run it for you on a hostname of yours: see
 [docs/MANAGED.md](docs/MANAGED.md), which also answers the awkward questions,
 including why the managed service costs $0 today (we have not started charging).
+A version for organizations is planned and not built; that page says what it would be.
 
 You need an AWS account, a Route53 hosted zone, and Bedrock model access. Full
 walkthrough in [docs/DEPLOY.md](docs/DEPLOY.md).
@@ -151,8 +151,8 @@ holds, cloning another repository into it, making a workspace, and **push & dele
   permission mode Claude runs in here. You sign in on Codex's first screen
   (**Sign in with Device Code** works from a phone; an API key works too), and the
   sign-in is kept in `~/.codex`. `cc <project> --codex` opens the same thing from
-  any terminal. The working ring, **🔊** and push notifications read Claude's
-  transcripts, so a Codex pane has none of them yet.
+  any terminal. The working ring, **🔊** and push notifications work as they do for
+  Claude. Its questions and its sub-agents are not shown.
 - **a shell** (`$` on a slot row, or **$ Shell** in a pane's header): a plain
   `bash -l` in a tmux session of its own beside the slot's Claude, so you can run
   the tests while it works. **Claude** in the header switches back, or **Codex** when no

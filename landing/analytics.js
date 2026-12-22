@@ -163,18 +163,19 @@
     });
 
     // --- Who said yes ----------------------------------------------------------
-    // The one conversion on the page. signup.js dispatches this when the managed
-    // panel is opened, which is the click that means "bill me" — so it is captured
+    // The conversions on the page. signup.js dispatches this when the managed or the
+    // organization panel is opened — so it is captured
     // under a name of its own rather than left to autocapture, where it would be an
     // anonymous <summary> among every other click.
     //
     // `seconds` is on it because the interesting question is not how many people
-    // clicked but whether they clicked before or after reading the part that says
-    // nobody is being charged yet.
+    // clicked but whether they clicked before or after reading what they would get.
     document.addEventListener('triplec:signup', function (event) {
       var detail = event.detail || {};
       state.signup = true;
-      ph.capture('managed_signup_intent', {
+      // A team asking about the organization version is a different answer to a
+      // different question, so it does not count as a managed signup.
+      ph.capture(detail.plan === 'org' ? 'org_signup_intent' : 'managed_signup_intent', {
         plan: detail.plan,
         section: sectionOf(event.target),
         seconds: secondsVisible(),

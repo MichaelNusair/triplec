@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TripleC — Claude Code, in the cloud, on every device</title>
-<meta name="description" content="TripleC runs Claude Code on a machine of its own: every project and its worktree slots on one screen, the real CLI in terminals that outlive the browser, a real Chrome Claude can drive, and VS Code. MIT licensed to self-host, or managed by us.">
-<meta name="theme-color" content="#141413">
+<title>TripleC — any coding agent, on your own cloud, from any device</title>
+<meta name="description" content="Run Claude Code, Codex or any terminal agent on a machine of its own. Watch many side by side, steer them from a phone, and let them finish while your laptop is shut. MIT licensed to self-host, or managed by us.">
+<meta name="theme-color" content="#f6f5ef">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 
 <meta property="og:type" content="website">
-<meta property="og:title" content="TripleC — Claude Code, in the cloud, on every device">
-<meta property="og:description" content="Many Claude Code agents on a server instead of a laptop, each in its own worktree: watch them side by side at a desk, steer them from a phone, and let them finish while both are closed. Open source, or managed by us.">
+<meta property="og:title" content="TripleC — any coding agent, on your own cloud, from any device">
+<meta property="og:description" content="Many coding agents on a server instead of a laptop, each in its own worktree: watch them side by side at a desk, steer them from a phone, and let them finish while both are closed.">
 <meta property="og:url" content="https://triplec.host/">
 <meta name="twitter:card" content="summary_large_image">
 </head>
@@ -22,12 +22,10 @@
 <header class="nav">
   <span class="wordmark">Triple<span class="mark">C</span></span>
   <nav>
-    <a href="#mux">Mux</a>
-    <a href="#box">On the box</a>
-    <a href="#how">How it works</a>
-    <a href="#pricing">Pricing</a>
+    <a href="#agents">Agents</a>
+    <a href="#mux">The Mux</a>
+    <a href="#pricing">Ways to run it</a>
     <a href="#security">Security</a>
-    <a href="#start">Self-host</a>
     <a class="ghost" href="https://github.com/MichaelNusair/triplec">GitHub</a>
   </nav>
 </header>
@@ -38,291 +36,191 @@
   <!-- data-section names each band for analytics.js, which reports which of them a
        visitor actually stopped on. Renaming one renames it in the data. -->
   <section class="hero" data-section="hero">
-    <div class="hero-copy">
-      <p class="eyebrow">Open source · MIT · Self-host or managed</p>
-      <h1>Claude Code that doesn't<br><span class="accent">close when you do.</span></h1>
+    <h1>Your coding agents, running while your laptop is shut.</h1>
+    <div class="hero-row">
       <p class="lede">
-        Your agents run on a machine of their own, not in a terminal on your
-        laptop: every project, a worktree slot per agent, and the real Claude Code
-        CLI in each. Watch several side by side at a desk, answer one from a phone
-        on the way out, and let them all finish while both are shut.
+        TripleC puts Claude Code, Codex or any terminal agent on a machine of its
+        own. Watch several side by side at a desk, answer one from your phone, and
+        let them all finish without you.
       </p>
-
       <div class="cta">
-        <a class="btn primary" href="#pricing">Get it managed →</a>
-        <a class="btn" href="#start">Or self-host it</a>
+        <a class="btn primary" href="#pricing">See the ways to run it</a>
+        <a class="btn" href="https://github.com/MichaelNusair/triplec">View on GitHub</a>
+      </div>
+    </div>
+
+    <!-- Drawn rather than screenshots: nothing to go stale, and sharp at every size.
+         The Mux on a desk, and the same slot on a phone in front of it. -->
+    <div class="stage" aria-hidden="true">
+      <div class="desk">
+        <div class="desk-side">
+          <p class="proj">allocator</p>
+          <p class="slot on"><i class="dot working"></i>slot 1<em>arm64 alignment fix</em></p>
+          <p class="slot"><i class="dot ring"></i>slot 2<em>bench the new arena</em></p>
+          <p class="slot"><i class="dot live"></i>slot 3<em>shell</em></p>
+          <p class="slot"><i class="dot"></i>slot 4<em>free</em></p>
+          <p class="proj">landing-site</p>
+          <p class="slot"><i class="dot working"></i>slot 1<em>copy for pricing</em></p>
+          <p class="slot"><i class="dot"></i>slot 2<em>free</em></p>
+        </div>
+        <div class="pane">
+          <p class="pane-head"><i class="dot working"></i>allocator · slot 1<b>Claude</b></p>
+          <pre><code><u>&gt;</u> the allocator test is flaky on
+  arm64. find out why and fix it
+
+● Read(src/arena.c)
+● align_up() assumes 8-byte
+  alignment, but max_align_t is
+  16 on aarch64.
+● Update(src/arena.c)
+● Bash(ctest --output-on-failure)</code></pre>
+        </div>
+        <div class="pane">
+          <p class="pane-head"><i class="dot ring"></i>allocator · slot 2<b>Codex</b></p>
+          <pre><code><u>›</u> bench the new arena against main
+
+• Ran make bench
+  arena_alloc  41.2 ns (57.9)
+  arena_free   12.8 ns (13.1)
+
+• The new arena allocates 29%
+  faster. Free is unchanged.</code></pre>
+        </div>
       </div>
 
-      <p class="fineprint">
-        <strong>Three Cs: Claude, Code, Cloud.</strong> The cloud is the part
-        that's ours. Everything inside the terminals is Anthropic's CLI, running
-        unmodified.
+      <div class="phone">
+        <p class="pane-head"><i class="dot working"></i>slot 1<b>Claude</b></p>
+        <pre><code>● Update(src/arena.c)
+● Bash(ctest)
+  └ <s>42 passed</s>
+● Pushed to
+  fix/arm64-align.</code></pre>
+        <p class="keys"><span>Esc</span><span>↑</span><span>↓</span><span>⇧Tab</span><span>Ctrl</span></p>
+        <p class="typing">Type or dictate…</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── The three Cs ────────────────────────────────────────────────── -->
+  <section class="cs" data-section="why">
+    <div>
+      <h2>Code</h2>
+      <p>
+        The agent's real command line, not a copy of it. Each one gets a worktree of
+        its own, so ten can work on one repository without touching each other's files.
       </p>
     </div>
-
-    <!-- A drawn mockup rather than a screenshot: nothing to go stale, and it stays
-         sharp at every size. It is the Mux on a phone: one pane, the CLI itself,
-         and the two rows of keys a phone keyboard does not have. -->
-    <div class="phone-wrap" aria-hidden="true">
-      <div class="phone">
-        <div class="phone-bar">
-          <span class="back">☰</span>
-          <span class="phone-title">allocator · slot 1<em>claude · opus 5.5</em></span>
-          <span class="gear">⇱</span>
-        </div>
-        <pre class="phone-term"><code><span class="p">&gt;</span> the allocator test is flaky on
-  arm64 — find out why and fix it
-
-<span class="b">●</span> Grep(alignof|posix_memalign)
-<span class="b">●</span> Read(src/arena.c)
-<span class="b">●</span> align_up() assumes 8-byte
-  alignment, but max_align_t is 16
-  on aarch64, so the guard page
-  lands mid-block.
-<span class="b">●</span> Update(src/arena.c)
-<span class="b">●</span> Bash(ctest --output-on-failure)
-  └ <span class="g">42 passed</span>, 20 runs clean
-<span class="b">●</span> Pushed to fix/arm64-align.</code></pre>
-        <div class="phone-keys">
-          <span>Esc</span><span>⏎</span><span>↑</span><span>↓</span><span>1</span><span>2</span><span>3</span><span>⇧Tab</span>
-        </div>
-        <div class="phone-keys">
-          <span class="on">Ctrl</span><span>Alt</span><span>^X^S</span><span>Esc Esc</span><span>^O</span><span>📎</span>
-        </div>
-        <div class="phone-composer">
-          <span class="mic">⌨</span>
-          <span class="fake-input">Type or dictate, then Enter…</span>
-          <span class="send">▶</span>
-        </div>
-      </div>
+    <div>
+      <h2>Cloud</h2>
+      <p>
+        Your own. One script builds the machine on AWS, and another installs onto any
+        Ubuntu 24.04 VM you already have, with whichever provider it lives.
+      </p>
+    </div>
+    <div>
+      <h2>Control</h2>
+      <p>
+        See who is working, who is finished and who is stuck. Your code and history
+        stay on a machine that is yours alone, and the app sends no telemetry.
+      </p>
     </div>
   </section>
 
-  <!-- ── Why ─────────────────────────────────────────────────────────── -->
-  <section class="band" data-section="why">
-    <div class="grid-3">
-      <div class="card">
-        <h3>It's the real CLI</h3>
-        <p>
-          Not a reimplementation. Each agent is <code>claude</code> itself, the same
-          TUI you run on a laptop, in a tmux session on the server. From any shell
-          on the box, <code>cc my-project/slot-3</code> joins that very session.
-        </p>
-      </div>
-      <div class="card">
-        <h3>One session, every device</h3>
-        <p>
-          The process lives on the server, so a laptop and a phone are two windows
-          onto the same run, mid-task, with no handoff step. Lock the screen and the
-          work carries on. Your phone buzzes when it finishes.
-        </p>
-      </div>
-      <div class="card">
-        <h3>Your code stays put</h3>
-        <p>
-          One machine, one persistent volume, one GitHub token, in an account that
-          is yours if you self-host, and one customer's alone if we run it. English
-          dictation transcribes on the box itself.
-        </p>
-      </div>
+  <!-- ── Agents ──────────────────────────────────────────────────────── -->
+  <!-- What works with which agent, stated per row. "Any agent" is only honest beside
+       the list of what an agent we do not read cannot do. -->
+  <section id="agents" class="section" data-section="agents">
+    <h2>Bring the agent you like</h2>
+    <p class="section-lede">
+      Anything that runs in a terminal runs here. For the ones TripleC can read, you
+      also get to stop watching.
+    </p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th scope="col"></th><th scope="col">Claude Code</th><th scope="col">Codex</th><th scope="col">Any other CLI</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Survives a closed laptop</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+          <tr><th scope="row">Same session on every device</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+          <tr><th scope="row">Working and finished lights</th><td>Yes</td><td>Yes</td><td class="no">No</td></tr>
+          <tr><th scope="row">Phone buzzes when it's done</th><td>Yes</td><td>Yes</td><td class="no">No</td></tr>
+          <tr><th scope="row">Reads its answer aloud</th><td>Yes</td><td>Yes</td><td class="no">No</td></tr>
+          <tr><th scope="row">Tells you it asked a question</th><td>Yes</td><td class="no">Not yet</td><td class="no">No</td></tr>
+          <tr><th scope="row">Shows its sub-agents</th><td>Yes</td><td class="no">Not yet</td><td class="no">No</td></tr>
+        </tbody>
+      </table>
     </div>
+    <p class="fineprint">
+      Claude Code signs in with your own account, an API key, Amazon Bedrock or Google
+      Vertex. Codex signs in with your OpenAI account or a key.
+    </p>
   </section>
 
-  <!-- ── Several agents at once: the mux ─────────────────────────────── -->
+  <!-- ── The mux and the rest of the box ─────────────────────────────── -->
   <section id="mux" class="section" data-section="mux">
-    <h2>Every agent, one screen</h2>
+    <h2>One screen for all of them</h2>
     <p class="section-lede">
-      The app opens on the <strong>Mux</strong>: every project down the side, each
-      with its worktree slots and a light on every one (working, finished while
-      you were looking elsewhere, waiting for you). In the middle, up to eight
-      panes side by side, each a Claude, a shell, or a command line of your own,
-      in a terminal that lives on the server.
+      The app opens on the Mux: every project down the side with a light on each slot,
+      and up to eight panes beside each other.
     </p>
 
-    <!-- Drawn, like the phone above: nothing to go stale, sharp at every size. -->
-    <div class="mux-mock" aria-hidden="true">
-      <div class="mux-mock-side">
-        <p class="mux-mock-project">allocator</p>
-        <p class="mux-mock-slot"><span class="dot working"></span>slot 1 <em>arm64 alignment fix</em></p>
-        <p class="mux-mock-slot"><span class="dot ring"></span>slot 2 <em>bench the new arena</em></p>
-        <p class="mux-mock-slot"><span class="dot live"></span>slot 3 <em>$ shell</em></p>
-        <p class="mux-mock-slot"><span class="dot"></span>slot 4 <em>free</em></p>
-        <p class="mux-mock-project sub">allocator · Feature A <em>feat/a</em></p>
-        <p class="mux-mock-slot"><span class="dot working"></span>slot 1 <em>new size classes</em></p>
-        <p class="mux-mock-project">landing-site</p>
-        <p class="mux-mock-slot"><span class="dot live"></span>slot 1 <em>copy for pricing</em></p>
+    <dl class="features">
+      <div>
+        <dt>A clean start every time</dt>
+        <dd>A new task begins from the latest main. A slot that still holds work is never touched.</dd>
       </div>
-      <div class="mux-mock-pane term">
-        <p class="mux-mock-head"><span class="dot working"></span>allocator · slot 1 · claude</p>
-        <pre><code><span class="p">&gt;</span> the allocator test is flaky on arm64
-● Read(src/arena.c)
-● Found it: align_up() assumes 8 bytes.
-● Update(src/arena.c)</code></pre>
+      <div>
+        <dt>A phone with the right keys</dt>
+        <dd>Esc, arrows, Shift-Tab and Ctrl sit under the terminal, with a text line that takes your phone's dictation.</dd>
       </div>
-      <div class="mux-mock-pane term">
-        <p class="mux-mock-head"><span class="dot live"></span>allocator · slot 3 · shell</p>
-        <pre><code><span class="p">$</span> make bench
-arena_alloc   41.2 ns  (main 57.9)
-arena_free    12.8 ns  (main 13.1)
-<span class="p">$</span> </code></pre>
+      <div>
+        <dt>A real Chrome on the box</dt>
+        <dd>Sign in once. An agent can drive the same window while you watch, from a laptop or a phone.</dd>
       </div>
-    </div>
-
-    <div class="grid-3">
-      <div class="card">
-        <h3>A worktree per agent</h3>
-        <p>
-          Every project gets its own checkouts, one per slot (ten by default), so
-          agents never edit the same files. A new one starts from the latest main,
-          unless the slot holds work, which is never touched. <code>/exit</code>
-          resets a slot for the next task.
-        </p>
+      <div>
+        <dt>VS Code when you want it</dt>
+        <dd>The full editor for files and diffs, behind the same login and laid out to fit a phone.</dd>
       </div>
-      <div class="card">
-        <h3>Workspaces for parallel tasks</h3>
-        <p>
-          A second full clone of the repository on a branch of its own, with slots
-          of its own: one task on main, "Feature A" on <code>feat/a</code> beside it.
-          Up to five per repository by default, nested under the project.
-        </p>
+      <div>
+        <dt>Listen, or talk it over</dt>
+        <dd>Hear the last answer on a walk, or discuss it out loud with a model that has no tools and can't act.</dd>
       </div>
-      <div class="card">
-        <h3>Terminals that behave</h3>
-        <p>
-          Scroll with the wheel, copy to your real clipboard, click links, attach
-          any file with 📎, and pick your font. A plain shell opens beside any
-          slot's Claude, and Hebrew and Arabic read the right way round.
-        </p>
+      <div>
+        <dt>Looks after itself</dt>
+        <dd>It can follow this repository on its own: tested first, only while no agent is busy, and rolled back if anything fails.</dd>
       </div>
-      <div class="card">
-        <h3>Two screens, two windows</h3>
-        <p>
-          Open the Mux in a second window and each shows its own page of panes,
-          1–3 on one screen and 4–6 on the other. Swap any pane with any other,
-          even across windows.
-        </p>
-      </div>
-      <div class="card">
-        <h3>A phone with the keys</h3>
-        <p>
-          One pane at a time, with two rows of keys a phone keyboard lacks: Esc,
-          arrows, Shift-Tab, the numbered choices, and Ctrl and Alt for any chord.
-          Plus a line of plain text that takes the phone's own dictation.
-        </p>
-      </div>
-      <div class="card">
-        <h3>Close the laptop</h3>
-        <p>
-          Nothing in the browser owns the work. Shut the lid mid-task and it
-          finishes. Open your phone and every agent is there, in the slot you left
-          it. Closing a pane stops nothing.
-        </p>
-      </div>
-    </div>
-
-    <p class="fineprint wide">
-      Ten slots, eight panes and five workspaces are defaults, not limits. Each
-      deployment sets its own, up to 32, 16 and 20, in its config or from its box
-      page, and lowering one hides what is above it without deleting anything.
-    </p>
+    </dl>
   </section>
 
-  <!-- ── Everything else on the box ──────────────────────────────────── -->
-  <section id="box" class="section" data-section="box">
-    <h2>Everything else is on the box too</h2>
-    <p class="section-lede">
-      The same machine the agents run on, reached from the same page, behind the
-      same login.
-    </p>
+  <!-- ── The three ways to run it ────────────────────────────────────── -->
+  <!-- The part most likely to be read uncharitably, so it says the awkward things
+       itself: what is free, what is not, and which of the three does not exist yet. -->
+  <section id="pricing" class="band" data-section="pricing">
+    <h2>Three ways to run it</h2>
 
-    <div class="grid-3">
-      <div class="card">
-        <h3>A real Chrome</h3>
-        <p>
-          The <strong>Browser</strong> pane is Google Chrome running on the box,
-          streamed to you as video. Its tabs and profile are the box's, so you sign
-          in once and a Claude there drives the same window over DevTools while you
-          watch, from a laptop or a phone.
-        </p>
-      </div>
-      <div class="card">
-        <h3>VS Code, for files and diffs</h3>
-        <p>
-          The full editor with the official Claude Code extension, laid out to fit
-          a phone. Its Claude panel follows you between devices: a second device
-          joins the same live run rather than starting another.
-        </p>
-      </div>
-      <div class="card">
-        <h3>Hear it, and talk it over</h3>
-        <p>
-          🔊 on any pane reads Claude's last message aloud, at any speed, with
-          Hebrew voices too. <strong>Talk it over</strong> starts a spoken
-          conversation about that message with a model that has no tools and
-          cannot act.
-        </p>
-      </div>
-      <div class="card">
-        <h3>A buzz when it's done</h3>
-        <p>
-          When an agent you aren't watching finishes, or is waiting on you, your
-          phone says which and what it said. A tap opens that slot, joined to the
-          session already running there.
-        </p>
-      </div>
-      <div class="card">
-        <h3>A page for the box itself</h3>
-        <p>
-          Every session and service on the machine, what each holds, what is wrong
-          in plain words, and every setting of the deployment, editable in place
-          with a check that the login still holds after you apply it.
-        </p>
-      </div>
-      <div class="card">
-        <h3>Keeps itself current</h3>
-        <p>
-          The Claude Code CLI updates daily. TripleC itself can follow this
-          repository when you choose: only commits that have soaked, only when no
-          agent is busy, tested first, and rolled back if anything fails.
-        </p>
-      </div>
-    </div>
-  </section>
-
-  <!-- ── Pricing / the two ways to run it ────────────────────────────── -->
-  <!-- The commercial half of an open-core project, and the part most likely to be
-       read uncharitably — so it says the awkward things itself: what is free, what
-       is not, who holds the keys, and that no money changes hands yet. -->
-  <section id="pricing" class="section" data-section="pricing">
-    <h2>Two ways to run it</h2>
-    <p class="section-lede">
-      Same code, same MIT licence, same repository. The difference is whose account
-      the machine boots in, and who gets paged when it doesn't.
-    </p>
-
-    <div class="grid-2">
-      <div class="card">
-        <p class="plan-eyebrow">Self-hosted</p>
-        <p class="price">Free<span>and not a trial</span></p>
-        <h3>You run it, in your own AWS account</h3>
+    <div class="plans">
+      <div class="plan">
+        <h3>Self-hosted</h3>
+        <p class="price">Free</p>
+        <p class="plan-for">For one developer, on your own machine or cloud account.</p>
         <ul>
-          <li>All of it is in the repository. Nothing is held back, no feature is gated, there is no licence key to obtain.</li>
-          <li>You pay <strong>AWS</strong>, not us — roughly $75/month for the instance and load balancer left running, plus model usage.</li>
-          <li>Your account, your IAM, your volume, your token. We have no access to it and the app phones nothing home.</li>
+          <li>Everything in the repository, MIT licensed, with no locked features.</li>
+          <li>On AWS, about $75 a month to AWS for the machine, plus model usage.</li>
+          <li>On a VM you already have, only what your agents use.</li>
         </ul>
-        <div class="cta">
-          <a class="btn" href="#start">Deploy it yourself →</a>
-        </div>
+        <a class="btn" href="#start">Set it up</a>
       </div>
 
-      <div class="card featured">
-        <p class="plan-eyebrow">Managed</p>
-        <p class="price">$0<span>today — usage-based later</span></p>
-        <h3>We run it, on a hostname of yours</h3>
+      <div class="plan">
+        <h3>Managed</h3>
+        <p class="price">$0 for now</p>
+        <p class="plan-for">For one developer who would rather not run a server.</p>
         <ul>
-          <li>We deploy an instance in <strong>our</strong> account, one per customer, and point your hostname at it.</li>
-          <li>Upgrades, TLS, backups and the 3am "why is it down" are ours.</li>
-          <li>You can leave with your data and self-host the same commit, because it is the same commit.</li>
+          <li>A machine of your own in our account, on a hostname you choose.</li>
+          <li>We handle upgrades, certificates and backups.</li>
+          <li>Usage-based later. We'll tell you the price before anything is charged.</li>
         </ul>
 
         <!--
@@ -339,215 +237,112 @@ arena_free    12.8 ns  (main 13.1)
           an address one step earlier.
         -->
         <details class="signup" data-signup="managed">
-          <summary class="btn primary">I'm willing to pay by usage — start free</summary>
+          <summary class="btn primary">Ask for a managed machine</summary>
           <div class="signup-done">
-            <p>
-              <strong>Noted — thank you.</strong> Provisioning is by hand while we
-              are this small, so the last step is yours: tell us the hostname you
-              want it on, and we'll send back a login.
-            </p>
-            <p class="signup-routes">
-              <a class="btn primary" href="mailto:hello@triplec.host?subject=TripleC%20managed&amp;body=I%27d%20like%20TripleC%20managed.%0A%0AHostname%20I%27d%20like%20it%20on%3A%0AWhat%20I%27ll%20use%20it%20for%3A%0A">Email us</a>
-              <a class="btn" href="https://github.com/MichaelNusair/triplec/issues/new?title=Managed%20signup&amp;body=I%27d%20like%20TripleC%20managed.%20%28This%20issue%20is%20public%20%E2%80%94%20leave%20out%20anything%20you%27d%20rather%20not%20publish.%29">Or open an issue</a>
-            </p>
+            <p>We set these up by hand. Tell us the hostname you'd like and we'll send back a login.</p>
+            <a class="btn primary" href="mailto:hello@triplec.host?subject=TripleC%20managed&amp;body=I%27d%20like%20TripleC%20managed.%0A%0AHostname%20I%27d%20like%20it%20on%3A%0AWhat%20I%27ll%20use%20it%20for%3A%0AAgents%20I%20use%20%28Claude%20Code%2C%20Codex%2C%20other%29%3A%0A">Email us</a>
+            <a class="btn" href="https://github.com/MichaelNusair/triplec/issues/new?title=Managed%20signup&amp;body=I%27d%20like%20TripleC%20managed.%20%28This%20issue%20is%20public%20%E2%80%94%20leave%20out%20anything%20you%27d%20rather%20not%20publish.%29">Open a public issue</a>
           </div>
         </details>
-        <p class="signup-note">One click. No card, no form, nothing to cancel.</p>
       </div>
-    </div>
 
-    <div class="warn plain-warn">
-      <p>
-        <strong>We are not charging anyone yet, and that button is not a
-        checkout.</strong> There is no card field, no invoice and no meter running.
-        Clicking it records that you would be willing to pay by usage once there is
-        something to pay; until then the managed service is free, and you can walk
-        away from it owing us nothing. When that changes you will be told first, in
-        advance, with the numbers — and self-hosting stays free regardless, because
-        it is the same MIT-licensed repository either way.
-      </p>
-    </div>
-  </section>
+      <div class="plan org">
+        <h3>For organizations</h3>
+        <p class="price">Let's talk</p>
+        <p class="plan-for">For engineering teams of up to about 100 developers.</p>
+        <p class="not-yet"><strong>Not built yet.</strong> We'll build it with the first team that commits. The plan:</p>
+        <ul>
+          <li>An isolated microVM for each developer, on your cloud.</li>
+          <li>More CPU and memory for a big build, without a restart.</li>
+          <li>Idle machines sleep, and wake with their terminals still open.</li>
+          <li>Company sign-in, and one place to see people and cost.</li>
+        </ul>
 
-  <!-- ── How it works ────────────────────────────────────────────────── -->
-  <section id="how" class="section" data-section="how">
-    <h2>How it works</h2>
-    <p class="section-lede">
-      One EC2 instance behind a load balancer, with a persistent volume that
-      survives instance replacement. No Kubernetes, no control plane, nothing to
-      operate. Managed is this same diagram in our account instead of yours, not a
-      different product. Already have a Linux VM? Host mode installs the same
-      thing onto it, with no AWS at all.
-    </p>
-
-    <pre class="diagram"><code>your-domain.com
-  │
-  ALB :443 ── TLS, 4000s idle timeout (a turn can run for many minutes)
-  │
-  EC2 t4g.large (Graviton), reachable only from the load balancer
-  ├── nginx
-  │     ├── /chat/mux  → the Mux: projects, slots, panes (where the app opens)
-  │     ├── /chat/…    → terminal, browser and box pages
-  │     └── /editor/   → code-server + the official Claude extension
-  │
-  ├── chat service
-  │     ├── authenticates every request and socket itself  ← the security boundary
-  │     ├── terminals, projects, slots, workspaces, notifications
-  │     └── whisper.cpp for voice, on the box, no API key
-  │
-  ├── tmux     ← every agent and shell; outlives every browser
-  ├── Chrome   ← on a virtual screen, streamed as H.264, DevTools for Claude
-  │
-  └── /workspace  ← persistent EBS
-        ├── projects/   one directory per repo, a worktree per slot
-        └── claude/     session history
-
-  Bedrock via instance role: no model keys in the browser</code></pre>
-
-    <div class="grid-2">
-      <div class="card">
-        <h3>Installs like an app</h3>
-        <p>
-          Add to Home Screen on iOS, or the install icon on Android and desktop. The
-          icon opens the Mux. A project can have an icon and a window of its own,
-          for the editor on that project.
-        </p>
-      </div>
-      <div class="card">
-        <h3>Survives bad networks</h3>
-        <p>
-          The server keeps every session alive when a phone locks or the signal
-          drops. Reattaching picks up the same session mid-task, including work
-          started on another device.
-        </p>
+        <details class="signup" data-signup="org">
+          <summary class="btn primary">Talk to us about your team</summary>
+          <div class="signup-done">
+            <p>Tell us your team's size, your cloud and the agents you use. We can start with a small pilot on what exists today: one machine per developer.</p>
+            <a class="btn primary" href="mailto:hello@triplec.host?subject=TripleC%20for%20our%20team&amp;body=We%27re%20interested%20in%20TripleC%20for%20our%20team.%0A%0ACompany%3A%0ANumber%20of%20developers%3A%0ACloud%20%28AWS%2C%20Google%20Cloud%2C%20Azure%2C%20other%29%3A%0AAgents%20we%20use%3A%0AWhat%20would%20have%20to%20be%20true%20for%20a%20pilot%3A%0A">Email us</a>
+          </div>
+        </details>
       </div>
     </div>
   </section>
 
   <!-- ── Security ────────────────────────────────────────────────────── -->
-  <section id="security" class="section security" data-section="security">
-    <h2>Read this part</h2>
-
-    <div class="warn">
-      <p>
-        <strong>This is a web page that runs shell commands on a machine.</strong>
-        That's the product, not a side effect. Anyone who logs in has a shell.
-        Deploy it as one person's workspace, not a shared service, and not
-        something you hand a password to a stranger for.
-      </p>
-    </div>
-
-    <p class="section-lede">
-      Which is why authentication is enforced <em>inside the process that runs the
-      terminals</em>, and never delegated to nginx or the load balancer alone.
-      That design comes from getting it wrong: an earlier version of this project
-      shipped with its API reachable without credentials, because a proxy config
-      described a gate that had never been written and every document repeated the
-      claim.
+  <section id="security" class="section" data-section="security">
+    <h2>Read this before you put it online</h2>
+    <p class="warn">
+      <strong>This is a web page that runs shell commands on a machine.</strong>
+      Anyone who logs in has a shell, so each install is one person's workspace, never
+      a shared server.
     </p>
 
-    <div class="grid-2">
-      <div class="card">
+    <div class="two">
+      <div>
         <h3>Closed by default</h3>
         <ul>
-          <li>The server <strong>refuses to start</strong> without a strong password and cookie key.</li>
-          <li>Routes are gated by an allowlist, so a new endpoint is private unless deliberately opened.</li>
-          <li>Every WebSocket, the terminals and the browser included, needs the same login.</li>
-          <li>Rotating the password invalidates every existing session.</li>
-          <li>Login throttling at the proxy and in the app.</li>
-          <li>Least-privilege IAM by default; account-wide access is opt-in and documented.</li>
+          <li>It won't start without a strong password and signing key.</li>
+          <li>Every route and socket needs a login unless it was deliberately opened.</li>
+          <li>The login is checked inside the process that runs the terminals, not only by a proxy in front of it.</li>
         </ul>
       </div>
-      <div class="card">
-        <h3>Checked by machine, not by comment</h3>
+      <div>
+        <h3>Checked on every deploy</h3>
         <ul>
-          <li>A test suite boots the real server and asserts that every route and every socket refuse an unauthenticated caller.</li>
-          <li>The deploy script runs it first and <strong>refuses to deploy</strong> on failure.</li>
-          <li>After deploying, it curls the live URL and aborts if the API answers without a login. A self-update makes the same check, and rolls back if it fails.</li>
+          <li>Tests boot the real server and confirm it refuses anyone who isn't signed in. A failure stops the deploy.</li>
+          <li>The live address is then checked the same way.</li>
+          <li>An early version shipped with its API open, because a comment described a gate nobody had written. That's why a test does this now.</li>
         </ul>
-        <p class="muted">
-          The last time this was checked only by a comment, the comment was wrong
-          for months.
-        </p>
       </div>
     </div>
 
-    <p class="more">
-      Full threat model, what it does and doesn't defend against, and how to cut the
-      blast radius:
-      <a href="https://github.com/MichaelNusair/triplec/blob/main/docs/SECURITY.md">docs/SECURITY.md</a>.
-      What a managed instance means for the same questions:
-      <a href="https://github.com/MichaelNusair/triplec/blob/main/docs/MANAGED.md">docs/MANAGED.md</a>.
+    <p class="fineprint">
+      Agents run with real permissions, and a prompt injection that reaches a shell has
+      no clean fix. The full threat model is in
+      <a href="https://github.com/MichaelNusair/triplec/blob/main/docs/SECURITY.md">SECURITY.md</a>,
+      and what we can see on a managed machine is in
+      <a href="https://github.com/MichaelNusair/triplec/blob/main/docs/MANAGED.md">MANAGED.md</a>.
     </p>
   </section>
 
   <!-- ── Get started ─────────────────────────────────────────────────── -->
   <section id="start" class="section" data-section="start">
-    <h2>Self-host it</h2>
-    <p class="section-lede">
-      You need an AWS account, a Route53 hosted zone you control, and Bedrock model
-      access enabled. About 20 minutes, most of it waiting for first boot.
-    </p>
+    <h2>Set it up yourself</h2>
 
-    <div class="cta">
-      <!-- The visible text must match data-copy exactly: when the clipboard API is
-           unavailable the script selects this node instead, and an abbreviated
-           label would hand over a command that doesn't work. deploy-landing.sh
-           checks the two agree before uploading. -->
-      <button class="copy" data-copy="git clone https://github.com/MichaelNusair/triplec.git"
-              aria-label="Copy the git clone command">
-        <code>git clone https://github.com/MichaelNusair/triplec.git</code>
-        <span class="copy-hint" aria-hidden="true">Copy</span>
-      </button>
-    </div>
+    <!-- The visible text must match data-copy exactly: when the clipboard API is
+         unavailable the script selects this node instead, and an abbreviated
+         label would hand over a command that doesn't work. deploy-landing.sh
+         checks the two agree before uploading. -->
+    <button class="copy" data-copy="git clone https://github.com/MichaelNusair/triplec.git"
+            aria-label="Copy the git clone command">
+      <code>git clone https://github.com/MichaelNusair/triplec.git</code>
+      <span class="copy-hint" aria-hidden="true">Copy</span>
+    </button>
 
-    <pre class="shell"><code><span class="c">1 · point it at your domain</span>
+    <div class="two">
+      <div>
+        <h3>On a Linux VM you have</h3>
+        <pre class="shell"><code>cd triplec
+deploy/host/install.sh --profile \
+  deploy/host/triplec.host.example.json</code></pre>
+        <p>
+          Ubuntu 24.04 on any provider. It uses your own agent logins and leaves your
+          repositories where they are. You reach it through your own HTTPS proxy or a
+          tailnet. <a href="https://github.com/MichaelNusair/triplec/blob/main/docs/HOST.md">Host guide</a>
+        </p>
+      </div>
+      <div>
+        <h3>On a new AWS machine</h3>
+        <pre class="shell"><code>cd triplec
 cp triplec.config.example.json triplec.config.json
-$EDITOR triplec.config.json        <span class="c"># domainName + hostedZoneName</span>
-
-<span class="c">2 · go</span>
+$EDITOR triplec.config.json   <i># your domain</i>
 ./deploy.sh</code></pre>
-
-    <p class="section-lede">
-      It validates your config, runs the tests, deploys the stack, waits for the
-      instance, ships the app, then verifies that the live URL requires a login.
-      Re-running it is safe and keeps your projects and history.
-    </p>
-
-    <div class="cta">
-      <a class="btn primary" href="https://github.com/MichaelNusair/triplec">Get it on GitHub</a>
-      <a class="btn" href="https://github.com/MichaelNusair/triplec/blob/main/docs/DEPLOY.md">Read the deploy guide</a>
-    </div>
-
-    <p class="fineprint wide">
-      <strong>Already have a Linux VM?</strong> Host mode installs TripleC onto an
-      existing Ubuntu 24.04 machine as its developer: no AWS, your own
-      <code>claude /login</code>, your repositories where they already are, reached
-      through the VM's own HTTPS proxy or a tailnet.
-      <a href="https://github.com/MichaelNusair/triplec/blob/main/docs/HOST.md">docs/HOST.md</a>.
-    </p>
-    <p class="fineprint wide">
-      Bringing existing work across? <code>./migrate.sh</code> clones your repos onto
-      the volume and copies your local Claude Code history up, rewriting the paths so
-      past conversations stay resumable.
-    </p>
-  </section>
-
-  <!-- ── Honest limits ───────────────────────────────────────────────── -->
-  <section class="band" data-section="limits">
-    <h2 class="small">What it isn't</h2>
-    <div class="grid-3">
-      <div class="card plain">
-        <h3>Multi-user</h3>
-        <p>One login (a password, or an allowlist through Google or any OIDC provider), no per-user permissions, no audit of who did what. It's one person's workspace, and a managed instance is one customer's.</p>
-      </div>
-      <div class="card plain">
-        <h3>Free of infrastructure</h3>
-        <p>Self-hosted, it's about $75/month of AWS left running, plus model usage. Managed, that bill is ours for now, which is exactly why "free" has a "for now" attached.</p>
-      </div>
-      <div class="card plain">
-        <h3>Sandboxed</h3>
-        <p>Claude runs with real permissions by default. Prompt injection reaching a shell is a genuine risk with no clean fix.</p>
+        <p>
+          Needs a Route53 domain and Bedrock model access. About 20 minutes, most of it
+          waiting for the first boot.
+          <a href="https://github.com/MichaelNusair/triplec/blob/main/docs/DEPLOY.md">AWS guide</a>
+        </p>
       </div>
     </div>
   </section>
@@ -557,15 +352,16 @@ $EDITOR triplec.config.json        <span class="c"># domainName + hostedZoneName
 <footer class="footer">
   <div>
     <span class="wordmark">Triple<span class="mark">C</span></span>
-    <p class="muted">MIT licensed. Claude and Claude Code are Anthropic's; TripleC is an independent project and not affiliated with Anthropic.</p>
+    <p>
+      MIT licensed. An independent project, not affiliated with Anthropic or OpenAI.
+      Claude Code is Anthropic's, and Codex is OpenAI's.
+    </p>
   </div>
   <nav>
-    <a href="https://github.com/MichaelNusair/triplec">Source</a>
-    <a href="https://github.com/MichaelNusair/triplec/blob/main/docs/DEPLOY.md">Deploy</a>
-    <a href="https://github.com/MichaelNusair/triplec/blob/main/docs/HOST.md">Host mode</a>
-    <a href="https://github.com/MichaelNusair/triplec/blob/main/docs/MANAGED.md">Managed</a>
+    <a href="https://github.com/MichaelNusair/triplec">GitHub</a>
     <a href="https://github.com/MichaelNusair/triplec/blob/main/docs/SECURITY.md">Security</a>
-    <a href="https://github.com/MichaelNusair/triplec/issues">Issues</a>
+    <a href="https://github.com/MichaelNusair/triplec/blob/main/docs/MANAGED.md">Managed</a>
+    <a href="https://github.com/MichaelNusair/triplec/blob/main/LICENSE">License</a>
   </nav>
 </footer>
 
