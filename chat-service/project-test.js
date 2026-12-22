@@ -169,6 +169,26 @@ console.log('\nReports what a project still holds:');
     `got ${JSON.stringify(status.ignored)}`,
   );
   check('reports no stashes', status.stashes === 0);
+
+  // A stacked branch shares the commit below it; two commits here, not three.
+  await git(path, 'branch', 'stacked');
+  // Enough dependency trees to fill the list and hide the file that matters.
+  await writeFile(join(path, '.gitignore'), 'secrets.env\nnode_modules\n*.local\n');
+  for (let i = 0; i < 14; i += 1) {
+    await mkdir(join(path, `a${i}`, 'node_modules'), { recursive: true });
+    await writeFile(join(path, `a${i}`, 'node_modules', 'x.js'), '');
+    await writeFile(join(path, `a${i}`, 'package.json'), '{}\n');
+    await writeFile(join(path, `z${i}.local`), '');
+  }
+  await git(path, 'add', '-A');
+  await git(path, 'commit', '-m', 'packages');
+  const more = await manager.projectStatus('reported');
+  check('a commit on two branches is counted once', more.unpushed === 2 && more.unpushedBranches.length === 2,
+    `got ${more.unpushed} on ${more.unpushedBranches.length}`);
+  check('dependency trees do not crowd out what only this machine has',
+    more.ignored.includes('secrets.env') && !more.ignored.some((f) => /node_modules/.test(f)), JSON.stringify(more.ignored));
+  check('…and a cut list says how much it left out', more.repos[0].ignored.length === 12 && more.repos[0].ignoredMore === 3,
+    `${more.repos[0].ignored.length} + ${more.repos[0].ignoredMore}`);
   check('names a missing project rather than inventing one', await manager
     .projectStatus('does-not-exist')
     .then(() => false, (err) => /no project named/.test(err.message)));

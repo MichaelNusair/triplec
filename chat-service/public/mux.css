@@ -264,6 +264,8 @@ body.mux {
 .mux-manage { font-size: 14px; letter-spacing: .05em; }
 .mux-dialog .section-label { padding-left: 0; }
 .mux-dialog .inline-form { padding: 6px 0 10px; }
+.mux-workspace-form { flex-wrap: wrap; }
+.mux-dialog .mux-workspace-form input { flex: 1 1 150px; }
 .mux-dialog .opt-row { padding: 4px 0; }
 .mux-dialog .wide { margin-top: 12px; }
 .mux-status { padding: 4px 0 6px; font-size: 13px; }

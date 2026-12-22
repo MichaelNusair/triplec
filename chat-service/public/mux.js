@@ -1564,9 +1564,14 @@
     add('Branch', repo.hasCommits ? repo.branch || 'unknown' : 'no commits yet');
     add('Remote', repo.remote ? repo.remote.replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '') : 'none', !repo.remote);
     add('Uncommitted changes', repo.dirty ? `${repo.dirty} (will be committed)` : 'none');
-    add('Unpushed commits', repo.unpushed ? `${repo.unpushed} (will be pushed)` : 'none');
+    // Every branch, not only the one named above, so say how many they are spread over.
+    const on = repo.unpushedBranches?.length || 0;
+    add('Unpushed commits', repo.unpushed
+      ? `${repo.unpushed}${on > 1 ? ` on ${on} branches` : ''} (will be pushed)` : 'none');
     if (repo.stashes) add('Stashes', `${repo.stashes} — not pushed by anything`, true);
-    if (repo.ignored?.length) add('Not in git', repo.ignored.join(', '), true);
+    if (repo.ignored?.length) {
+      add('Not in git', repo.ignored.join(', ') + (repo.ignoredMore ? `, and ${repo.ignoredMore} more` : ''), true);
+    }
     return facts;
   }
 
@@ -1599,7 +1604,13 @@
         ws.branch ? ` on ${escapeHtml(ws.branch)}` : ''}, with its own slots. Deleting it leaves ${escapeHtml(ws.parent)} as it is.</p>`;
     } else {
       const have = state.projects.filter((p) => p.workspace?.parent === sheetProject?.name).length;
-      body += '<h3 class="repo-heading">New feature</h3>'
+      // At the limit the form could only be refused, so say so in its place.
+      if (have + 1 >= LIMITS.workspaces) {
+        body += '<h3 class="repo-heading">New feature</h3>'
+          + `<p class="hint" id="mux-workspace-status">No room for another: ${escapeHtml(sheetProject.name)} and its ${
+            have} feature${have === 1 ? '' : 's'} make ${have + 1} clones, and the limit here is ${LIMITS.workspaces}. ${
+            ''}Delete a feature, or raise <code>mux.workspaces</code> on the box page.</p>`;
+      } else body += '<h3 class="repo-heading">New feature</h3>'
         + '<form id="mux-form-workspace" class="inline-form mux-workspace-form">'
         + '<input id="mux-input-workspace" type="text" placeholder="Feature A" maxlength="40" autocomplete="off" required>'
         + '<input id="mux-input-workspace-branch" type="text" placeholder="branch (optional)" autocomplete="off" '

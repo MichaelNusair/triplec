@@ -147,7 +147,9 @@ html, body {
 
 .inline-form { display: flex; gap: 8px; padding: 8px 16px 24px; }
 .inline-form input {
-  flex: 1; padding: 12px 14px;
+  /* An input will not shrink below its default width without the min-width, and two
+     of them beside a button then push the button out of a dialog. */
+  flex: 1; min-width: 0; padding: 12px 14px;
   background: var(--bg-input); border: 1px solid var(--border);
   border-radius: 12px; color: var(--text); font-size: 16px;
 }
@@ -591,7 +593,8 @@ html, body {
   display: flex; gap: 10px; justify-content: space-between;
   padding: 8px 0; border-bottom: 1px solid var(--border);
 }
-.fact-list li span:last-child { color: var(--text); text-align: right; word-break: break-word; }
+.fact-list li span:first-child { flex: none; }
+.fact-list li span:last-child { min-width: 0; color: var(--text); text-align: right; word-break: break-word; }
 /* Anything that only exists on this machine is called out, because it is the
    whole reason the delete button might be the wrong thing to press. */
 .fact-list li.at-risk span:last-child { color: var(--accent); }

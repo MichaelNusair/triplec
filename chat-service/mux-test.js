@@ -868,7 +868,7 @@ console.log('workspaces: another full clone of a project, with its own slots');
   check('a name with nothing to name a folder by is refused', /letter or a digit/.test(await refusal({ project: 'ninja', name: '!!!' })));
   await manager.createWorkspace({ project: 'ninja', name: 'D' });
   await manager.createWorkspace({ project: 'ninja', name: 'E' });
-  check('five to a repository, the project included', /already has 5 features/.test(await refusal({ project: 'ninja', name: 'F' })),
+  check('five to a repository, the project included', /already has 4 features\. With the project itself that is 5 clones/.test(await refusal({ project: 'ninja', name: 'F' })),
     String(await refusal({ project: 'ninja', name: 'F' })));
   check('and nothing is left behind by a refusal', !(await exists(join(root, 'ninja--f'))));
 }
@@ -888,6 +888,7 @@ console.log('mux: two windows, 1-3 on one screen and 4-6 on the other');
       const u = String(url);
       if (u.startsWith('/api/projects')) return reply({ projects: [{ name: 'demo', path: dir, sessions: [] }] });
       if (u.startsWith('/api/slots')) return reply({ project: 'demo', enabled: true, main: { n: 0, cwd: dir, created: true, sessions: [] }, slots: [] });
+      if (u.startsWith('/api/project-status')) return reply({ status: { repos: [], agents: 0, transcripts: 0 } });
       return reply({ sessions: [] });
     };
     w.Notification = undefined;
@@ -971,6 +972,20 @@ console.log('mux: two windows, 1-3 on one screen and 4-6 on the other');
     groups.map((g) => g.dataset.project).join());
   check('and is named as its project and itself', one.mux.projectTitle('demo--feature-a') === 'demo · Feature A'
     && one.mux.projectTitle('demo') === 'demo');
+
+  // The project sheet offers a feature while there is room, and says why not after.
+  const demo = one.mux.state.projects.find((p) => p.name === 'demo');
+  await one.mux.openProjectSheet(demo);
+  check('the project sheet offers a new feature while there is room',
+    Boolean(one.doc.querySelector('#mux-form-workspace')));
+  for (const n of ['b', 'c', 'd']) {
+    one.mux.state.projects.push({ name: `demo--${n}`, path: `${dir}--${n}`, sessions: [], workspace: { parent: 'demo', name: n, branch: null } });
+  }
+  await one.mux.openProjectSheet(demo);
+  check('at the limit it says so instead of offering a form that would be refused',
+    !one.doc.querySelector('#mux-form-workspace')
+      && /its 4 features make 5 clones, and the limit here is 5/.test(one.doc.querySelector('#mux-workspace-status')?.textContent),
+    one.doc.querySelector('#mux-project-body').textContent);
   one.w.close();
 }
 

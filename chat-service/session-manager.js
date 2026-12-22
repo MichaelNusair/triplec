@@ -360,6 +360,8 @@ async function repoStatus(dir, rel, nested = []) {
     // that no push can preserve. Almost always fine to lose, occasionally the
     // only copy of a credential, so it is shown rather than assumed.
     ignored: [],
+    // How many more there are than the list shows.
+    ignoredMore: 0,
   };
 
   const isNested = (line) => nested.includes(porcelainPath(line));
@@ -379,10 +381,20 @@ async function repoStatus(dir, rel, nested = []) {
   // `--ignored` collapses whole ignored directories into one entry, so this is
   // "node_modules/, .env" rather than forty thousand paths.
   const ignored = await git(dir, ['status', '--porcelain', '--ignored']);
-  repo.ignored = (ignored.out ? ignored.out.split('\n') : [])
+  //
+  // Dependency trees and the worktrees directory are left out *before* the cut: a
+  // monorepo has a node_modules per package, and twelve of those would be the whole
+  // list, with the .env it exists to show cut off the end. The worktrees are the
+  // slots, whose uncommitted work is reported separately (`status.worktrees`).
+  const unsaved = (ignored.out ? ignored.out.split('\n') : [])
     .filter((l) => l.startsWith('!! ') && !isNested(l))
-    .map((l) => l.slice(3))
-    .slice(0, 12);
+    .filter((l) => {
+      const p = porcelainPath(l);
+      return p !== '.claude/worktrees' && !NEVER_A_PROJECT_REPO.has(p.split('/').pop());
+    })
+    .map((l) => l.slice(3));
+  repo.ignored = unsaved.slice(0, 12);
+  repo.ignoredMore = unsaved.length - repo.ignored.length;
 
   const stashes = await git(dir, ['stash', 'list']);
   repo.stashes = stashes.out ? stashes.out.split('\n').length : 0;
@@ -393,10 +405,13 @@ async function repoStatus(dir, rel, nested = []) {
   for (const head of heads.out ? heads.out.split('\n') : []) {
     const log = await git(dir, ['log', '--oneline', head, '--not', '--remotes']);
     const commits = log.ok && log.out ? log.out.split('\n').length : 0;
-    if (commits) {
-      repo.unpushed += commits;
-      repo.unpushedBranches.push({ dir: rel, branch: head, commits });
-    }
+    if (commits) repo.unpushedBranches.push({ dir: rel, branch: head, commits });
+  }
+  // Counted once over all of them, not summed: stacked branches share commits, and
+  // the sum counts a shared one once per branch it is on.
+  if (repo.unpushedBranches.length) {
+    const all = await git(dir, ['rev-list', '--count', '--branches', '--not', '--remotes']);
+    repo.unpushed = all.ok ? Number(all.out) : repo.unpushedBranches.reduce((n, b) => n + b.commits, 0);
   }
 
   return repo;
@@ -1096,7 +1111,9 @@ export class SessionManager {
       if (ws?.parent === project) siblings.push(ws);
     }
     if (siblings.length + 1 >= MAX_WORKSPACES) {
-      throw new Error(`"${project}" already has ${MAX_WORKSPACES} features, the most a repository can have — remove one first`);
+      const n = siblings.length;
+      throw new Error(`"${project}" already has ${n} feature${n === 1 ? '' : 's'}. With the project itself that is ${
+        siblings.length + 1} clones, and the limit here is ${MAX_WORKSPACES} — remove a feature, or raise mux.workspaces on the box page`);
     }
     const target = assertSafeName(workspaceDirName(project, slug));
     const path = hasRegistry() ? newProjectPathFor(target) : join(PROJECTS_ROOT, target);
