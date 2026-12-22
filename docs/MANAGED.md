@@ -122,7 +122,8 @@ Everything above is one machine for one developer. A version for a whole enginee
 team is **planned and not built**. We will build it with the first organization that
 commits to it. The plan is an isolated microVM for each developer on the
 organization's own cloud, which can take more CPU and memory without a restart and
-sleeps when idle, behind the company's sign-in, with one place to see people and cost.
+sleeps when idle, behind the company's sign-in, with one place to see people and cost. It will be open
+source in this repository, like everything else here.
 
 What can be tried today is a small pilot with this repository as it is: one machine
 per developer, each set up separately. Write to hello@triplec.host with the size of
