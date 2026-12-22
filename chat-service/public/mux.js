@@ -462,12 +462,12 @@
    * ring can be seen.
    */
   async function pollTerminals() {
-    // Not a Codex pane: the answer is read from Claude's transcripts, and in a slot
-    // where Claude ran before it would be about that conversation, not this one.
-    await Promise.all(visiblePanes().filter((p) => p.kind === 'terminal' && p.cwd && p.agent !== 'codex').map(async (pane) => {
+    // A Codex pane says so: the two record their conversations separately, and a slot
+    // may have held both.
+    await Promise.all(visiblePanes().filter((p) => p.kind === 'terminal' && p.cwd).map(async (pane) => {
       let status;
       try {
-        const res = await api(`/api/claude-status?cwd=${encodeURIComponent(pane.cwd)}`);
+        const res = await api(`/api/claude-status?cwd=${encodeURIComponent(pane.cwd)}${pane.agent === 'codex' ? '&agent=codex' : ''}`);
         if (!res.ok) return;
         status = await res.json();
       } catch {
@@ -1093,7 +1093,7 @@
         <button type="button" class="mux-pane-btn mux-pane-kind" data-act="kind"></button>
         <button type="button" class="mux-pane-btn mux-pane-kind" data-act="codex" title="Start Codex in this slot's terminal here instead — the shell keeps running">Codex</button>
         <button type="button" class="mux-pane-btn" data-act="shell" title="Show a bare shell in this slot here instead — Claude keeps running">$ Shell</button>
-        <button type="button" class="mux-pane-btn" data-act="listen" title="What Claude last said here — read it aloud, or talk it over">🔊</button>
+        <button type="button" class="mux-pane-btn" data-act="listen" title="What the agent last said here — read it aloud, or talk it over">🔊</button>
         <button type="button" class="mux-pane-btn" data-act="attach" title="Attach a file — an image, a PDF — to what you type here">📎</button>
         <button type="button" class="mux-pane-btn" data-act="run" title="Run your own command line in this slot's terminal — an environment variable, claude --resume <id>">❯…</button>
         <button type="button" class="mux-pane-btn" data-act="font" title="The terminal's font and size, in this browser">Aa</button>
@@ -1329,7 +1329,7 @@
       toast('Read aloud is still loading — try again in a moment.');
       return;
     }
-    window.cmoHost.open({ cwd: pane.cwd, sessionId: null });
+    window.cmoHost.open({ cwd: pane.cwd, sessionId: null, agent: agentOf(pane.agent) });
   }
 
   /**

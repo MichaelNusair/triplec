@@ -1068,7 +1068,7 @@
         // Already loaded, this is still inside the tap — which iOS needs for audio.
         if (typeof window.cmoHost?.open !== 'function') await loadOverlay();
         if (typeof window.cmoHost?.open !== 'function') throw new Error('Read aloud did not load');
-        window.cmoHost.open({ cwd: state.dir, sessionId: null });
+        window.cmoHost.open({ cwd: state.dir, sessionId: null, agent: state.agent });
       } catch (err) {
         toast(err.message, 3000);
       }

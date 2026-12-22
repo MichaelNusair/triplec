@@ -36,6 +36,7 @@
     "test:status": "cd chat-service && node status-test.js",
     "test:push": "cd chat-service && node push-test.js",
     "test:sw": "cd chat-service && node sw-test.js",
+    "test:codex": "cd chat-service && node codex-status-test.js",
     "test:turns": "cd chat-service && node turn-watcher-test.js",
     "test:broker": "node claude-broker/broker-test.js",
     "test:mux": "cd chat-service && node mux-test.js",

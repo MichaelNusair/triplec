@@ -41,6 +41,9 @@ import { mintSession, realtimeStatus } from './realtime.js';
 import { buildInfo, applyBuildStamp } from './build.js';
 import { claudeStatus, firstPromptFor, recentMessagesFor, subagentsFor } from './claude-status.js';
 import {
+  codexFirstPromptFor, codexMessagesFor, codexStatus, isCodexConversation,
+} from './codex-status.js';
+import {
   manifestForProject,
   chatManifest,
   applyDeploymentName,
@@ -99,6 +102,13 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
 };
+
+/**
+ * Whether a question about a conversation is one for Codex's files. See codex-status.js.
+ * With no conversation named it is the pane's word; with one, whether Codex has it.
+ */
+const askCodex = async (url, cwd, sessionId) => url.searchParams.get('agent') === 'codex'
+  && (!sessionId || isCodexConversation(cwd, sessionId));
 
 const json = (res, code, body) => {
   const payload = JSON.stringify(body);
@@ -1050,7 +1060,12 @@ const server = http.createServer(async (req, res) => {
       }
       let status;
       try {
-        status = await claudeStatus(cwd, { sessionId: wanted || null, agentId: agentId || null });
+        // `agent=codex`: a pane running Codex, whose conversations are recorded
+        // elsewhere and differently. A Claude conversation picked by id from that
+        // pane's sheet is still Claude's. See codex-status.js.
+        status = await askCodex(url, cwd, wanted)
+          ? await codexStatus(cwd, { sessionId: wanted || null })
+          : await claudeStatus(cwd, { sessionId: wanted || null, agentId: agentId || null });
       } catch (err) {
         json(res, 400, { error: err.message });
         return;
@@ -1091,7 +1106,9 @@ const server = http.createServer(async (req, res) => {
       let answer;
       try {
         // Both become part of a filename; recentMessagesFor checks their shape.
-        answer = await recentMessagesFor(cwd, wanted, url.searchParams.get('agentId') || null);
+        answer = await askCodex(url, cwd, wanted)
+          ? await codexMessagesFor(cwd, wanted)
+          : await recentMessagesFor(cwd, wanted, url.searchParams.get('agentId') || null);
       } catch (err) {
         json(res, 400, { error: err.message });
         return;
@@ -1140,7 +1157,9 @@ const server = http.createServer(async (req, res) => {
       try {
         // Both arguments become part of a filename; firstPromptFor checks their
         // shape and rejects anything else, as claudeStatus does.
-        answer = await firstPromptFor(cwd, wanted, url.searchParams.get('agentId') || null);
+        answer = await askCodex(url, cwd, wanted)
+          ? await codexFirstPromptFor(cwd, wanted)
+          : await firstPromptFor(cwd, wanted, url.searchParams.get('agentId') || null);
       } catch (err) {
         json(res, 400, { error: err.message });
         return;

@@ -202,6 +202,8 @@ console.log('slots.js');
     102: ['/usr/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-arm64/vendor/aarch64-unknown-linux-musl/bin/codex', '--dangerously-bypass-approvals-and-sandbox'],
     103: ['node', '/usr/bin/codex'],
     104: ['vim', 'codex.md'],
+    // Codex's background server, which outlives its terminal: not an agent in the slot.
+    105: ['/home/u/.codex/packages/app-server-daemon/releases/0.179.0/bin/codex', 'app-server', '--listen', 'unix://', '--managed-daemon'],
   };
   for (const [pid, argv] of Object.entries(procs)) {
     await mkdir(join(fakeProc, pid), { recursive: true });
@@ -209,7 +211,9 @@ console.log('slots.js');
     await symlink(slots.slotPath(p, Number(pid) - 100), join(fakeProc, pid, 'cwd'));
   }
   const agents = (await slots.claudeCwds({ proc: fakeProc })).map((c) => c.pid).sort();
-  check('a slot running Codex reads as held, as one running Claude does', JSON.stringify(agents) === '[101,102,103]', JSON.stringify(agents));
+  const kinds = (await slots.agentProcesses({ proc: fakeProc })).sort((a, b) => a.pid - b.pid).map((c) => c.agent).join();
+  check('…and each says which of the two it is', kinds === 'claude,codex,codex', kinds);
+  check('a slot running Codex reads as held, as one running Claude does, and its background server does not', JSON.stringify(agents) === '[101,102,103]', JSON.stringify(agents));
 }
 
 console.log('session-manager');

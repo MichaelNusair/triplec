@@ -355,7 +355,12 @@ const isAgentArgv = (exe, script) => exe === 'claude' || exe === 'codex'
  * is how a slot held by the editor's panel or a tmux session reads as taken, which
  * this service's own list of conversations cannot see.
  */
-export async function claudeCwds({ proc = '/proc' } = {}) {
+export async function claudeCwds(options) {
+  return (await agentProcesses(options)).map(({ pid, cwd }) => ({ pid, cwd }));
+}
+
+/** The same processes, each with which of the two it is. */
+export async function agentProcesses({ proc = '/proc' } = {}) {
   const found = [];
   for (const entry of await readdir(proc).catch(() => [])) {
     if (!/^\d+$/.test(entry)) continue;
@@ -365,7 +370,14 @@ export async function claudeCwds({ proc = '/proc' } = {}) {
       // The CLI runs as `claude`, or as node with the CLI's entry script. Codex, the
       // other agent a slot can hold, is a native `codex` under a node `codex.js`.
       if (!isAgentArgv(exe, argv[1] || '')) continue;
-      found.push({ pid: Number(entry), cwd: await readlink(join(proc, entry, 'cwd')) });
+      const codex = exe === 'codex' || (exe === 'node' && /\/codex(\.js)?$/.test(argv[1] || ''));
+      // Codex starts a background server that outlives its terminal and keeps, as its
+      // directory, the slot it was first started in. It is no agent in that slot:
+      // counted, it would read as taken for as long as the box is up.
+      if (codex && argv.includes('app-server')) continue;
+      found.push({
+        pid: Number(entry), cwd: await readlink(join(proc, entry, 'cwd')), agent: codex ? 'codex' : 'claude',
+      });
     } catch {
       /* gone between readdir and read, or not ours to see */
     }

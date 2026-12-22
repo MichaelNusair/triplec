@@ -2654,6 +2654,11 @@
     return `sessionId=${encodeURIComponent(sessionId || '')}${agentId ? `&agentId=${encodeURIComponent(agentId)}` : ''}`;
   }
 
+  /** Asked from a pane running Codex, whose conversations the box reads elsewhere. */
+  const agentQuery = () => (hostTarget?.agent === 'codex' && !browsedCwd ? '&agent=codex' : '');
+  /** Who the conversation on the sheet is with. */
+  const who = () => (status?.program === 'codex' ? 'Codex' : 'Claude');
+
   function folder() {
     if (browsedCwd) return browsedCwd;
     if (MUX) return hostTarget?.cwd || '';
@@ -2719,7 +2724,7 @@
     if (!cwd) return null;
     const pin = pinnedSession ? `&${convoQuery(pinnedSession)}` : '';
     try {
-      const res = await fetch(`/api/claude-status?cwd=${encodeURIComponent(cwd)}${pin}`);
+      const res = await fetch(`/api/claude-status?cwd=${encodeURIComponent(cwd)}${pin}${agentQuery()}`);
       if (!res.ok) return null;
       const answer = await res.json();
       // About a sub-agent: its id becomes the pair, so it is its own conversation to
@@ -2764,7 +2769,7 @@
     const ask = (async () => {
       try {
         const res = await fetch(
-          `/api/first-prompt?cwd=${encodeURIComponent(cwd)}&${convoQuery(sessionId)}`,
+          `/api/first-prompt?cwd=${encodeURIComponent(cwd)}&${convoQuery(sessionId)}${agentQuery()}`,
         );
         if (!res.ok) return undefined;
         const data = await res.json();
@@ -3129,7 +3134,7 @@
     if (s?.state === 'working') return 'Still working.';
     if (s?.state === 'agents') return 'Still waiting for sub-agents.';
     if (s?.cutOff === 'overflow') return 'Claude stopped: this conversation is too long to continue.';
-    if (s?.cutOff) return 'Claude stopped before finishing.';
+    if (s?.cutOff) return `${who()} stopped before finishing.`;
     return null;
   }
 
@@ -3163,7 +3168,7 @@
     catchUpHistory();
     openStatus({ auto: true });
     // After the redraw, so the button it draws says Stop rather than Read aloud.
-    if (said && !paused) speak(text, statusNote() || 'Claude finished.');
+    if (said && !paused) speak(text, statusNote() || `${who()} finished.`);
   }
 
   // ------------------------------------------- stepping back through the messages
@@ -3209,7 +3214,7 @@
     if (!cwd || !sessionId) return null;
     try {
       const res = await fetch(
-        `/api/claude-messages?cwd=${encodeURIComponent(cwd)}&${convoQuery(sessionId)}`,
+        `/api/claude-messages?cwd=${encodeURIComponent(cwd)}&${convoQuery(sessionId)}${agentQuery()}`,
       );
       if (!res.ok) return null;
       const data = await res.json();
@@ -3396,7 +3401,7 @@
     const now = status?.last;
     sheetFollowUntil = Math.max(sheetFollowUntil, Date.now() + SHEET_FOLLOW_LIMIT);
     openStatus({ auto: true });
-    if (now?.text && !sameMessage(was, now)) speak(now.text, `Live. ${statusNote() || 'Claude finished.'}`);
+    if (now?.text && !sameMessage(was, now)) speak(now.text, `Live. ${statusNote() || `${who()} finished.`}`);
   }
 
   // --------------------------------------------------- the message, rendered
@@ -3846,7 +3851,7 @@
     if (s.state === 'agents') return 'Claude is waiting for sub-agents to report back, and carries on by itself when they do.';
     if (s.cutOff === 'overflow') return 'The last turn could not run: this conversation is too long to continue. Start a new one to carry on.';
     if (s.cutOff) return 'The last turn was cut off before it finished. Send “continue” in the pane and it picks up where it stopped.';
-    return 'This is the last thing Claude said in this slot.';
+    return `This is the last thing ${who()} said in this slot.`;
   }
 
   /*
@@ -4175,7 +4180,7 @@
     const s = status;
     if (!s) {
       openSheet(`
-        <p class="cmo-title">Claude</p>
+        <p class="cmo-title">${who()}</p>
         <p class="cmo-hint">${MUX
           ? 'No status for this slot. Nothing has been said in it yet, or the chat service did not answer — try again in a moment.'
           : `No status yet. The chat service answers this, and it has
@@ -4261,9 +4266,9 @@
       <p class="cmo-title">${
         asking
           ? 'Claude is waiting for your answer'
-          : working ? 'Claude is working'
+          : working ? `${who()} is working`
             : s.state === 'agents' ? agentsLine(s)
-              : s.cutOff ? 'Claude stopped' : 'Your turn'
+              : s.cutOff ? `${who()} stopped` : 'Your turn'
       }</p>
       <p class="cmo-hint" id="cmo-status-name"></p>
       <p class="cmo-hint" id="cmo-status-detail"></p>
@@ -6829,14 +6834,15 @@
       const cwd = typeof target?.cwd === 'string' ? target.cwd : '';
       const sessionId = typeof target?.sessionId === 'string' ? target.sessionId : null;
       if (!cwd) return Promise.resolve();
-      if (browsedCwd || hostTarget?.cwd !== cwd || hostTarget?.sessionId !== sessionId) {
+      const agent = target?.agent === 'codex' ? 'codex' : 'claude';
+      if (browsedCwd || hostTarget?.cwd !== cwd || hostTarget?.sessionId !== sessionId || hostTarget?.agent !== agent) {
         status = null;
         sheetShown = null;
         pinnedSession = sessionId;
       }
       // A pane's own button is a request for that pane, whatever the tree last chose.
       browsedCwd = null;
-      hostTarget = { cwd, sessionId };
+      hostTarget = { cwd, sessionId, agent };
       return openLatest();
     };
   }

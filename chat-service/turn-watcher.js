@@ -44,6 +44,9 @@
  * continue), described as the one moment they do not. So a cut-off turn is announced
  * in its own words; `cutOff` from claude-status.js is what tells them apart.
  *
+ * Codex's conversations are watched beside Claude's, from its own files (codex-status.js),
+ * by a simpler rule: its transcript says outright that a turn is complete, and which.
+ *
  * And the first scan of a process announces nothing at all: a deploy restarts this
  * service, and a restart is not something Claude just said.
  */
@@ -53,6 +56,7 @@ import { createHash } from 'crypto';
 import { CLAUDE_HOME, mangleCwd, projectPlaces } from './session-manager.js';
 import { listProjectDirs } from './projects.js';
 import { lastExchange } from './claude-status.js';
+import { codexExchange, codexRollouts, codexTitle } from './codex-status.js';
 import { appTitle, projectStartUrl } from './manifest.js';
 import { listSubscriptions, notifyAll, topicFor } from './push.js';
 
@@ -330,8 +334,8 @@ export function createTurnWatcher({
     try {
       dirs = await readdir(projectsDir(), { withFileTypes: true });
     } catch (err) {
+      // Not the end of the scan: a box may run nothing but Codex.
       complain(`turn-watcher: cannot read ${projectsDir()}: ${err.message}`);
-      return { sent: [], scanned: 0 };
     }
 
     const projects = await projectsByDir();
@@ -468,8 +472,59 @@ export function createTurnWatcher({
       }
     }
 
+    scanned += await scanCodex(projects, sent);
+
     seeded = true;
     return { sent, scanned };
+  }
+
+  /**
+   * The same pass over Codex's conversations.
+   *
+   * A turn is news once, by its id. One the person stopped is not announced: Codex
+   * records it as aborted rather than complete, and they were there to stop it.
+   */
+  async function scanCodex(projects, sent) {
+    const rollouts = await codexRollouts();
+    for (const { path, cwd, sessionId, mtimeMs } of rollouts) {
+      const before = seen.get(path);
+      if (before && before.mtimeMs === mtimeMs) continue;
+      const told = await codexExchange(path, WINDOWS);
+      if (!told) continue;
+      const record = { mtimeMs, text: told.turn || before?.text || '' };
+      seen.set(path, record);
+      if (!seeded || !told.turn || record.text === before?.text) continue;
+      const at = told.stateAt || mtimeMs;
+      if (now() - at > FRESH_MS) continue;
+
+      const dir = await mangleCwd(cwd);
+      const found = projects.get(dir);
+      const project = found?.name || dir;
+      const title = await codexTitle(path);
+      // The Mux whichever place this device prefers: the editor has no Codex in it.
+      const target = found && mux ? muxStartUrl(found, sessionId) : null;
+      const topic = topicFor(`codex|${sessionId}`);
+      const notification = {
+        title: notificationTitle(project, title),
+        body: preview(told.last?.text) || 'Codex stopped without an answer.',
+        tag: `turn-${topic}`,
+        project,
+        cutOff: null,
+        question: false,
+        sessionId,
+        conversation: title,
+        url: target,
+        muxUrl: target,
+        at: new Date(at).toISOString(),
+      };
+      try {
+        await notify(notification, { topic });
+        sent.push(notification);
+      } catch (err) {
+        complain(`turn-watcher: could not notify for ${project}: ${err.message}`);
+      }
+    }
+    return rollouts.length;
   }
 
   /** Say it once. This runs every few seconds forever; a broken path must not fill the log. */
