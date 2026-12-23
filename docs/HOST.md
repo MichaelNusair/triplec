@@ -41,7 +41,8 @@ the one it always had, and `chat-service/host.js` is the only file that knows bo
 removes any it inherited. Every agent is a terminal pane in the Mux: the interactive
 CLI itself, started by `cc` as `claude` in the slot's tmux session with no flags, so
 it takes the developer's own settings and asks for approval in the terminal, exactly
-as it does over SSH. (The chat, which drove the CLI headless and relayed its
+as it does over SSH. (With two accounts, a session on the first does get two flags: see
+[below](#two-claude-accounts).) (The chat, which drove the CLI headless and relayed its
 permission prompts to a phone, was removed on 2026-12-17; `claude.permissionMode`
 and `claude.effort` configured it and are ignored now.)
 
