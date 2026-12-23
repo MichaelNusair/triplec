@@ -180,6 +180,10 @@ Each call does that one request in a short, hidden Claude on the second account'
 prints the raw results, and ends. The conversation itself stays on the first. You do not
 run it yourself: ask for the artifact as usual.
 
+- In auto mode Claude Code may block the command, since it acts on another account. To
+  allow it, add this to `permissions.allow` in `~/.claude/settings.json`, with your own
+  home directory. It lets every session read, publish, edit and reply to artifacts as you:
+  `Bash(/home/you/.local/share/triplec/bin/triplec-accounts artifact:*)`
 - It uses the second account's plan, on Haiku. A read took about nine seconds.
 - The hidden Claude has artifact tools and `Read`, no shell, and cannot delete an artifact.
 - A new page is private to you until you share it on its page.
