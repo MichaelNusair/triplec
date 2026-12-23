@@ -408,7 +408,7 @@ def artifact_answer(path):
             if part.get('type') == 'tool_use' and part['id'] not in seen:
                 seen.add(part['id'])
                 names[part['id']] = part['name'].split('__')[-1]
-            elif part.get('type') == 'tool_result' and names.get(part.get('tool_use_id')) not in (None, 'ToolSearch', 'Read'):
+            elif part.get('type') == 'tool_result' and names.get(part.get('tool_use_id')) not in (None, 'ToolSearch', 'Read', 'guide'):
                 # Popped: Claude Code can write the same record twice.
                 results.append((names.pop(part['tool_use_id']), bool(part.get('is_error')), text_of(part.get('content'))))
         if entry.get('type') == 'assistant' and (entry.get('isApiErrorMessage') or message.get('stop_reason') == 'end_turn'):
@@ -448,9 +448,10 @@ def artifact(args):
         if os.environ.get('CLAUDE_CONFIG_DIR'):
             env['CLAUDE_CONFIG_DIR'] = os.environ['CLAUDE_CONFIG_DIR']
         claude = [shutil.which('claude') or 'claude', '--session-id', session, '--model', 'haiku', '--strict-mcp-config', '--setting-sources=user',
-                  *(['--add-dir=' + inbox] if files else []),
                   '--tools=Artifact,ArtifactData,ArtifactComments,Read',
-                  '--allowedTools=Artifact,ArtifactData,ArtifactComments,mcp__claude-artifacts',
+                  '--allowedTools=Artifact,ArtifactData,ArtifactComments,mcp__claude-artifacts' +
+                  # Not --add-dir, which stops to ask whether the directory is trusted.
+                  (f',Read(/{inbox}/**)' if files else ''),
                   '--disallowedTools=mcp__claude-artifacts__delete_artifact',
                   '--append-system-prompt=' + ARTIFACT_TOLD, '--', request]
         # In the caller's directory: a new one would ask whether it is trusted, and that

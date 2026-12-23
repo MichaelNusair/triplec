@@ -122,7 +122,7 @@ HELPER = r"""#!/usr/bin/env python3
 import json, os, sys, time
 home, args = os.environ['CLAUDE_CONFIG_DIR'], sys.argv[1:]
 request = args[args.index('--') + 1]
-inbox = [a[len('--add-dir='):] for a in args if a.startswith('--add-dir=')]
+inbox = [a.split('Read(/')[1].split('/**)')[0] for a in args if a.startswith('--allowedTools=') and 'Read(' in a]
 json.dump({'args': args, 'token': os.environ.get('CLAUDE_CODE_OAUTH_TOKEN'), 'mark': os.environ.get('TRIPLEC_CLAUDE_ACCOUNT'), 'cwd': os.getcwd(),
            'files': {f: open(os.path.join(inbox[0], f)).read() for f in os.listdir(inbox[0])} if inbox else {}}, open(home + '/helper', 'w'))
 if 'UNTRUSTED' in request:
@@ -161,6 +161,7 @@ check('…in the folder it was asked from', os.path.realpath(told['cwd']) == os.
 check('…word for word, with the file to publish', "'quotes' and $HOME stay" in told['args'][-1] and told['files'] == {'page.html': '<p>page</p>'}, told)
 check('…with artifact tools only, and never a delete', '--disallowedTools=mcp__claude-artifacts__delete_artifact' in told['args']
       and not any('Bash' in a for a in told['args'] if a.startswith(('--tools', '--allowedTools'))), told)
+check('…and no option that stops to ask about a directory', not any(a.startswith('--add-dir') for a in told['args']), told)
 check('the raw result comes back once, then the summary', proc.stdout.count('RAW RESULT') == 1 and proc.stdout.rstrip().endswith('the summary'), proc.stdout)
 check('…leaving no conversation or copied file behind', left == [], left)
 proc, _, _, _ = bridge('CAPPED')
