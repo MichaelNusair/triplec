@@ -667,7 +667,9 @@ running on every surface, and which terminal sessions are working or waiting on 
 the state of each service, memory and disk, and a plain-language list of what is
 wrong — a forked editor panel, processes the editor started and never used, a tmux
 server a deploy is about to kill. It can stop one conversation at a time, and asks
-first if that conversation might be mid-turn. It cannot restart a service; that is
+first if that conversation might be mid-turn. **Tasks**, beside it, opens the terminal
+list as a drawer over the Mux, to end one session or all of them without leaving your
+panes. It cannot restart a service; that is
 below.
 
 It also names the build the box is running — the version, the commit and when it

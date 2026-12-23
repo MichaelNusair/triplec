@@ -2243,6 +2243,8 @@
       const body = res.ok ? await res.json() : {};
       installFeatures = body.features || null;
       if (editorLink) editorLink.hidden = installFeatures?.editor === false;
+      const tasks = $('#mux-tasks-open');
+      if (tasks) tasks.hidden = installFeatures?.admin === false;
     })
     .catch(() => { if (editorLink) editorLink.hidden = false; });
 

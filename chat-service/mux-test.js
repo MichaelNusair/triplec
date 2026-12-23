@@ -1109,6 +1109,67 @@ console.log('mux: slots are not for opening');
   w.close();
 }
 
+console.log('the task manager drawer');
+{
+  const dom = new JSDOM(readFileSync(join(here, 'public', 'mux.html'), 'utf8'), {
+    runScripts: 'outside-only', url: 'https://claude.example.com/chat/mux',
+  });
+  const w = dom.window;
+  const $ = (sel) => w.document.querySelector(sel);
+  const settle = () => new Promise((r) => setTimeout(r, 30));
+  const base = { attachedClients: 0, createdAt: Date.now() - 840_000, rssKb: 425 * 1024 };
+  let sessions = [
+    { ...base, name: 'claude-demo', project: 'demo', isClaudeSession: true, hasClaude: true, working: true, attachedClients: 1 },
+    { ...base, name: 'shell-demo', project: 'demo', isShell: true },
+    { ...base, name: 'mine', project: null },
+  ];
+  let reads = 0;
+  const kills = [];
+  w.fetch = async (url, options = {}) => {
+    const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+    if (url === '/api/admin/overview') { reads++; return reply({ surfaces: { tmux: sessions } }); }
+    const body = JSON.parse(options.body);
+    kills.push(body);
+    if (!body.force) return reply({ error: 'ending it cannot be undone' }, 409);
+    sessions = sessions.filter((s) => s.name !== body.target);
+    return reply({ stopped: true });
+  };
+  const asked = [];
+  let answer = false;
+  w.confirm = (q) => { asked.push(q); return answer; };
+  w.eval(readFileSync(join(here, 'public', 'tasks.js'), 'utf8'));
+  await settle();
+  const isOpen = () => w.document.body.classList.contains('tasks-open');
+  check('it starts closed, and asks the server nothing', !isOpen() && reads === 0 && $('#mux-tasks').hasAttribute('inert'));
+  $('#mux-tasks-open').click();
+  await settle();
+  const text = () => [...w.document.querySelectorAll('#mux-tasks-list .row')].map((r) => r.textContent);
+  check('Tasks opens it on the terminals running', isOpen() && text().length === 3
+    && /demo425 MB · 14m oldworking1 attachedclaudeEnd/.test(text()[0]), text().join(' | '));
+  check('a session that is not ours has no End', w.document.querySelectorAll('#mux-tasks-list .kill-btn').length === 2);
+  check('End all counts only what can be ended', $('#mux-tasks-end-all').textContent === 'End all 2');
+  const first = $('#mux-tasks-list .kill-btn');
+  first.click();
+  await settle();
+  check('End asks first, saying it is working', /working right now/.test(asked[0]) && /cannot be undone/.test(asked[0]), asked[0]);
+  check('…and No ends nothing', kills.length === 1 && kills[0].force === false && text().length === 3);
+  answer = true;
+  first.click();
+  await settle();
+  check('…and Yes ends exactly that session', kills.at(-1).force === true && kills.at(-1).target === 'claude-demo' && text().length === 2,
+    JSON.stringify(kills));
+  sessions.push({ ...base, name: 'claude-late', project: 'late', isClaudeSession: true, awaiting: 'question' });
+  $('#mux-tasks-end-all').click();
+  await settle();
+  check('End all asks once, about what is running now', asked.length === 3 && /End all 2/.test(asked[2]) && /1 waiting for an answer/.test(asked[2]), asked[2]);
+  check("…and leaves someone's own session alone", sessions.length === 1 && sessions[0].name === 'mine');
+  w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' }));
+  const before = reads;
+  await new Promise((r) => setTimeout(r, 2200));
+  check('Escape closes it, and the polling stops', !isOpen() && reads === before);
+  w.close();
+}
+
 await rm(root, { recursive: true, force: true });
 await rm(remotes, { recursive: true, force: true });
 

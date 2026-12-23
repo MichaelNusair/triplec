@@ -557,7 +557,8 @@ chat-service/            The chat backend + PWA client. The security boundary.
                          pty, /ws/term end to end through a fake `cc`, a command
                          line of your own, file uploads. Needs no tmux.
   public/                mux.html + mux.js + mux.css for the Mux, the app's main
-                         view; term.html + term.js + term.css for a terminal pane;
+                         view, and tasks.js for its task manager drawer (ends
+                         terminal sessions); term.html + term.js + term.css for a terminal pane;
                          browser.html + browser.js + browser.css for the Browser
                          pane; admin.html + admin.js for the operations surface;
                          login.html; style.css, shared by all of them.

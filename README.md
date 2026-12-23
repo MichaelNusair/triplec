@@ -441,6 +441,7 @@ state for the device. It touches nothing on the server.
 ## The box page: what is running, and every setting
 
 `/chat/admin` (**Box** at the top of the Mux) is a task manager for the instance.
+Its terminal list is also a drawer in the Mux itself, under **Tasks**.
 It exists because every hard-won fact in this README was found the same way: an SSM
 shell, `ps` and `journalctl`. None of it was visible from the app itself.
 

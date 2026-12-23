@@ -52,6 +52,8 @@
     <a class="mux-link" href="/chat/admin">Box</a>
     <!-- The box's own Chrome, in a pane. Shown by mux.js when this install has one. -->
     <a class="mux-link" id="mux-browser" href="/chat/browser" hidden title="Chrome on the box — the same browser a Claude here can drive">Browser</a>
+    <!-- The task manager: tasks.js. Hidden by mux.js on an install without the box page. -->
+    <button type="button" class="mux-link" id="mux-tasks-open" aria-controls="mux-tasks" aria-expanded="false" title="What is running in terminals, and ending it">Tasks</button>
   </header>
 
   <div class="mux-layouts" role="group" aria-label="Panes on screen">
@@ -99,6 +101,20 @@
 </aside>
 
 <main id="mux-grid" class="mux-grid"></main>
+
+<!-- The task manager, a drawer on the right. Closed until Tasks is pressed. tasks.js. -->
+<div id="mux-tasks-scrim" class="mux-tasks-scrim"></div>
+<aside id="mux-tasks" class="mux-tasks" role="dialog" aria-labelledby="mux-tasks-title" inert>
+  <header class="mux-tasks-head">
+    <h2 id="mux-tasks-title">Task manager</h2>
+    <button type="button" id="mux-tasks-close" class="mux-pane-btn" aria-label="Close the task manager">✕</button>
+  </header>
+  <div class="mux-tasks-bar">
+    <span id="mux-tasks-note" role="status">Loading…</span>
+    <button type="button" id="mux-tasks-end-all" class="label-btn hidden">End all</button>
+  </div>
+  <div id="mux-tasks-list" class="mux-tasks-list"></div>
+</aside>
 
 <!-- Adding a project: clone a repository, or start an empty one. The checks that
      matter are the server's. -->
@@ -149,6 +165,7 @@
 
 <div id="toast" class="toast hidden"></div>
 <script src="/chat/mux.js"></script>
+<script src="/chat/tasks.js"></script>
 <!-- Read aloud and Talk it over, the editor overlay's, in a mode for this page: see
      `window.cmoHost` at the top of mux.js. Shipped into the chat service's public/
      by deploy.sh, beside sw.js, and loaded last so a failure in it costs the voice
