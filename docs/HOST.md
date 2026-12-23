@@ -166,6 +166,28 @@ From then on every Claude that `cc` or the Mux starts is run by
   session carries on with the second account.
 - Any plan limit counts as capped, a single model's weekly one included.
 
+**Artifacts stay on the second account.** A claude.ai artifact opens only for the account
+or team that owns it, and Claude Code offers a session only its own account's. So a
+session on the first account is told to use:
+
+```bash
+triplec-accounts artifact 'Read-only: every comment on https://claude.ai/artifact/…'
+triplec-accounts artifact --file page.html 'Publish this as "Q3 plan"'
+```
+
+Each call does that one request in a short, hidden Claude on the second account's login,
+prints the raw results, and ends. The conversation itself stays on the first. You do not
+run it yourself: ask for the artifact as usual.
+
+- It uses the second account's plan, on Haiku. A read took about nine seconds.
+- The hidden Claude has artifact tools and `Read`, no shell, and cannot delete an artifact.
+- A new page is private to you until you share it on its page.
+- Sessions on the first account cannot publish to it. Pages already there can
+  still be read.
+- New comments do not wake a session on the first account, as they do one on
+  the second. Ask it to check.
+- With the second account capped, artifact calls fail and say so.
+
 `triplec-accounts status` lists the caps and each running session's account, and the
 Mux puts a badge, **Personal** (the first) or **Org** (the second), on every Claude
 terminal, in the sidebar and in

@@ -63,6 +63,9 @@ HTTPS proxy or a tailnet. See [docs/HOST.md](docs/HOST.md).
 - **[The box page](#the-box-page-what-is-running-and-every-setting)**
   (`/chat/admin`): every conversation and service on the instance, what is wrong
   with them in words, and every setting of the deployment, editable in place.
+- **[Two Claude accounts](docs/HOST.md#two-claude-accounts)**
+  (host mode): sessions use one plan first, carry on in the same conversation on the
+  other when it runs out, and publish artifacts to the same account either way.
 - **[Updates](#keeping-itself-up-to-date)**: the Claude Code CLI updates itself
   daily, and the deployment can follow this repository on its own, as cautiously as
   you configure it.
