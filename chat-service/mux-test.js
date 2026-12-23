@@ -979,6 +979,8 @@ console.log('mux: two windows, 1-3 on one screen and 4-6 on the other');
   check('and is named as its project and itself', one.mux.projectTitle('demo--feature-a') === 'demo · Feature A'
     && one.mux.projectTitle('demo') === 'demo');
 
+  check('with slots open for use there is no new-feature row', !one.doc.querySelector('.mux-new-feature'));
+
   // The project sheet offers a feature while there is room, and says why not after.
   const demo = one.mux.state.projects.find((p) => p.name === 'demo');
   await one.mux.openProjectSheet(demo);
@@ -1099,6 +1101,24 @@ console.log('mux: slots are not for opening');
   mux.renderGrid();
   check('each terminal wears the account it is on, in the sidebar and in its pane',
     badges('.mux-slot') === 'Org,Personal' && badges('.mux-pane') === 'Org', `${badges('.mux-slot')} | ${badges('.mux-pane')}`);
+  const links = () => [...w.document.querySelectorAll('.mux-new-feature')];
+  mux.renderSidebar();
+  check('the last row of a project, after its features, makes another', links().length === 1
+    && links()[0].previousElementSibling?.dataset.project === 'demo--fix-login' && !links()[0].nextElementSibling);
+  const made = () => calls.filter((c) => c.url.startsWith('/api/projects/add-workspace'));
+  const before = made().length;
+  links()[0].click();
+  await new Promise((r) => setTimeout(r, 50));
+  check('…asking its name, for the project and not the feature above it', asked === 2 && made().length === before + 1
+    && JSON.parse(made().at(-1).body).project === 'demo', JSON.stringify(made()));
+  mux.state.projects.splice(0, Infinity, { name: 'demo', path, sessions: [] });
+  mux.state.expanded.delete('demo');
+  mux.renderSidebar();
+  check('a folded project with no features stays one line', links().length === 0);
+  mux.state.expanded.add('demo');
+  mux.state.slots.set('demo', { enabled: false, slots: [] });
+  mux.renderSidebar();
+  check('and one that is not a git repository offers none', links().length === 0);
   await mux.startIn(0, 'demo', { n: 7, cwd: `${path}/.claude/worktrees/slot-7` }, 'terminal');
   check('a slot is not opened, and nothing asks the server to make one', mux.state.panes[0].slot === 0
     && !calls.some((c) => c.url.startsWith('/api/slots/prepare')));

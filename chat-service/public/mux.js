@@ -660,6 +660,7 @@
     }
     const filter = state.filter.toLowerCase();
     body.innerHTML = '';
+    const lastOf = new Map(); // project name -> the last group shown of it and its features
     for (const project of sidebarOrder()) {
       const ws = project.workspace;
       if (filter && !`${project.name} ${ws?.name || ''}`.toLowerCase().includes(filter)) continue;
@@ -724,7 +725,33 @@
         for (const place of placesOf(project.name)) group.appendChild(slotRow(project, place));
       }
       body.appendChild(group);
+      lastOf.set(ws && projectByName(ws.parent) ? ws.parent : project.name, group);
     }
+    if (SLOT_TERMINALS) return;
+    for (const [name, group] of lastOf) {
+      const project = projectByName(name);
+      // A folded project with no features on show stays one line, and one that is
+      // not a git repository has nothing to clone.
+      const unfolded = state.expanded.has(name) || group.dataset.project !== name;
+      if (project.workspace || !unfolded || state.slots.get(name)?.enabled === false) continue;
+      group.after(newFeatureRow(project));
+    }
+  }
+
+  /** The last row of a project whose slots are not for opening: make a feature of it. */
+  function newFeatureRow(project) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'mux-new-feature';
+    row.dataset.project = project.name;
+    row.textContent = '+ New feature';
+    row.title = `A new feature of ${project.name}: a clone of its own, with its own terminal`;
+    row.setAttribute('aria-label', `New feature of ${project.name}`);
+    row.addEventListener('click', () => {
+      closeSide();
+      newFeature(project, `Name the new feature of ${project.name}. It gets a clone of its own.`);
+    });
+    return row;
   }
 
   /** The badge saying which Claude account a terminal is on; nothing when unknown. */
@@ -874,13 +901,18 @@
     }
     const project = projectByName(projectByName(name)?.workspace?.parent || name);
     if (!project) return;
+    await newFeature(project, `${projectTitle(name)} already has a terminal running. `
+      + `Name a new feature of ${project.name} to open another: it gets a clone of its own.`);
+  }
+
+  /** Ask for a name, then make that feature of a project and open its terminal. */
+  async function newFeature(project, question) {
     const have = state.projects.filter((p) => p.workspace?.parent === project.name).length;
     if (have + 1 >= LIMITS.workspaces) {
       toast(`${project.name} has ${have + 1} clones, which is the limit here. Delete a feature, or raise mux.workspaces on the box page.`, 6000);
       return;
     }
-    const label = window.prompt(`${projectTitle(name)} already has a terminal running. `
-      + `Name a new feature of ${project.name} to open another: it gets a clone of its own.`)?.trim();
+    const label = window.prompt(question)?.trim();
     if (!label) return;
     say(`Cloning ${project.name} for "${label}"…`, 600000);
     try {
