@@ -50,11 +50,14 @@ HTTPS proxy or a tailnet. See [docs/HOST.md](docs/HOST.md).
   clones of one repository by default, each on its own branch with its own slots,
   for running separate tasks in parallel.
 - **[The Browser pane](#the-browser-pane-a-real-chrome-on-the-box)**: Google Chrome
-  running on the box, streamed to the page as video. You browse in it, and a Claude
-  on the box drives the same window over DevTools.
+  running on the box, streamed to the page as video. Sign in to a site once and both
+  you and an agent can use it, watch an agent click through your app and take over
+  when you like, and pick up the same tabs on a phone, which only plays the picture.
 - **[The editor](#the-editor-on-a-phone)** (`/editor/`): code-server with the
-  official Claude Code extension, laid out for a phone. Its panel follows you
-  between devices through a broker, rather than forking.
+  official Claude Code extension, laid out for a phone. Read diffs and edit the same
+  files your agents are changing, review pull requests with the GitHub extension
+  already signed in, and keep one Claude conversation across devices: its panel
+  follows you through a broker, rather than forking.
 - **[Voice](#voice)**: hear what Claude last said in any pane, talk it over out loud
   with something that cannot act, and dictate in the editor. English runs on the
   box, and Hebrew has voices too.
@@ -304,7 +307,8 @@ use it, or watch an agent work through a page you are both looking at.
 - **It fits whoever is looking.** The screen is resized to the viewer, so a phone
   gets a phone-shaped browser with a keyboard, and a Mac's ⌘ is sent as Ctrl.
   Pasting carries your clipboard across, and a copy in the browser comes back to it.
-- **Claude drives it over DevTools** on `127.0.0.1:9222`:
+- **Claude drives it over DevTools** on `127.0.0.1:9222`. A host install with two Claude
+  accounts connects it for you; elsewhere:
   `claude mcp add chrome -- npx chrome-devtools-mcp@latest --browser-url=http://127.0.0.1:9222`.
 - It is Chrome for Testing's current Stable, refreshed by every install, with its
   profile on the workspace volume. It is on by default. `"browser": {"enabled":

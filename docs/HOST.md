@@ -203,6 +203,10 @@ What to know:
 
 - A restart ends commands Claude had running in the background, and drops text typed
   but not sent.
+- Claude in Chrome does not work with a `setup-token`. Where `features.browser` is on,
+  sessions get the box's own Chrome instead, as the `box-chrome` tools: the browser in
+  the Mux's **Browser** pane, with whatever it is signed in to. Sign in to a site there
+  once and Claude can use it. Its actions go through Claude Code's usual approvals.
 - A `setup-token` session has no claude.ai connectors and no Remote Control. MCP
   servers configured on the box work on both accounts.
 - A token does not carry the plan, so Claude Code would default to Sonnet. Sessions

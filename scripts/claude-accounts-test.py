@@ -176,6 +176,20 @@ check('no answer in time shows what it was stuck on', proc.returncode == 1 and '
 proc, told, _, _ = bridge('--file', 'ROOT/missing', 'x')
 check('a missing file stops it before Claude starts', proc.returncode == 2 and told is None, proc)
 
+print('browser')
+root = tempfile.mkdtemp(prefix='accounts-test-')
+acc.BOX_CHROME = f'{root}/box-chrome.json'
+check('no browser on this install: nothing about it', acc.child_args('organization', ['x']) == ['x']
+      and 'box-chrome' not in str(acc.child_args('personal', [])))
+with open(acc.BOX_CHROME, 'w') as f: json.dump({'mcpServers': {'box-chrome': {'command': 'node', 'args': [f'{root}/server.js']}}}, f)
+check('a server that failed to install is not offered', acc.child_args('organization', ['x']) == ['x'])
+open(f'{root}/server.js', 'w').close()
+flag = f'--mcp-config={root}/box-chrome.json'
+check('either account gets the browser, before the prompt', acc.child_args('organization', ['x']) == [flag, 'x']
+      and acc.child_args('personal', ['x'])[-2:] == [flag, 'x'], acc.child_args('personal', ['x']))
+check('…and personal is told it stands in for Claude in Chrome', 'box-chrome tools' in acc.child_args('personal', [])[0])
+check('…without its actions being approved in advance', not any('box-chrome' in a for a in acc.child_args('personal', []) if a.startswith('--allowedTools')))
+
 print('login')
 
 

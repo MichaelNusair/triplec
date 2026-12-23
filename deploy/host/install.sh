@@ -47,6 +47,8 @@ done
 # a different thing every week and cannot be reasoned about from its source.
 CODE_SERVER_VERSION=4.131.0
 CODEX_VERSION=0.178.0
+CHROME_MCP_VERSION=1.17.0
+CHROME_MCP_SHA256=c1d739dbc1b3345bde4085cce6d91ed4de4c77cc080d0201967eed941bd9a003
 WHISPER_VERSION=1.7.6
 NODE_MAJOR=22
 NGINX_SITE=/etc/nginx/conf.d/triplec.conf
@@ -384,6 +386,19 @@ done
 mkdir -p "$STAGE/scripts" "$STAGE/docs" "$STAGE/deploy/host"
 cp "$SOURCE/scripts/cc-session.sh" "$SOURCE/scripts/claude-accounts.py" "$STAGE/scripts/"
 [ "$F_BROWSER" = true ] && cp "$SOURCE/scripts/triplec-browser.sh" "$STAGE/scripts/"
+# How a Claude started by claude-accounts.py reaches that browser. Its server is
+# installed further down. Google's usage reporting and URL lookups are off, sign-in
+# headers are kept out of transcripts, and a call names its tab, because several
+# sessions share the one browser.
+CHROME_MCP_DIR="$INSTALL_DIR/chrome-devtools-mcp"
+CHROME_MCP_BIN="$CHROME_MCP_DIR/out/Default/gen/src/bin/chrome-devtools-mcp.js"
+if [ "$F_BROWSER" = true ]; then
+  cat >"$STAGE/scripts/box-chrome.json" <<MCP
+{"mcpServers": {"box-chrome": {"command": "$NODE", "args": ["$CHROME_MCP_BIN",
+  "--browser-url=http://127.0.0.1:9222", "--no-usage-statistics", "--no-performance-crux",
+  "--redact-network-headers", "--page-id-routing"]}}}
+MCP
+fi
 # The updater, and the settings modules it shares with config.mjs (which imports
 # them, so uninstall.sh needs them here too: auto-update-config.mjs, and
 # mux-config.mjs for the Mux's limits). Staged whatever autoUpdate.mode says:
@@ -597,6 +612,29 @@ else
     changed "remove $CODEX_DIR (features.mux is off)"
     [ "$DRY" = 1 ] || rm -rf "$CODEX_DIR"
   fi
+fi
+
+# --- the browser's DevTools server for Claude ---
+# One tarball with no dependencies, so it is unpacked rather than npm-installed.
+# Never fatal: without it the Browser pane works and Claude is not offered the tools.
+if [ "$F_BROWSER" = true ]; then
+  if ! grep -qs "\"version\": \"$CHROME_MCP_VERSION\"" "$CHROME_MCP_DIR/package.json" || [ ! -f "$CHROME_MCP_BIN" ]; then
+    changed "install chrome-devtools-mcp $CHROME_MCP_VERSION into $CHROME_MCP_DIR"
+    if [ "$DRY" = 0 ]; then
+      mkdir -p "$WORK/chrome-mcp"
+      if (cd "$WORK/chrome-mcp" && "$NPM" pack --silent "chrome-devtools-mcp@$CHROME_MCP_VERSION" >/dev/null &&
+        echo "$CHROME_MCP_SHA256  chrome-devtools-mcp-$CHROME_MCP_VERSION.tgz" | sha256sum -c --quiet - &&
+        tar xzf "chrome-devtools-mcp-$CHROME_MCP_VERSION.tgz"); then
+        rm -rf "$CHROME_MCP_DIR"
+        mv "$WORK/chrome-mcp/package" "$CHROME_MCP_DIR"
+      else
+        warn "could not install chrome-devtools-mcp; Claude will not be offered the box's browser"
+      fi
+    fi
+  fi
+elif [ -d "$CHROME_MCP_DIR" ]; then
+  changed "remove $CHROME_MCP_DIR (features.browser is off)"
+  [ "$DRY" = 1 ] || rm -rf "$CHROME_MCP_DIR"
 fi
 
 # --- voice: whisper.cpp ----------------------------------------------------------------------------
