@@ -228,7 +228,10 @@ def child_args(account, args):
     if not os.path.exists(command):
         command = 'python3 -I ' + shlex.quote(os.path.abspath(__file__))
     # `=`, because --disallowedTools would otherwise swallow a prompt that follows it.
+    # Allowed here, not in anyone's settings.json: auto mode would otherwise block the
+    # command it was just told to use, on every new install. A deny rule still wins.
     return ['--append-system-prompt=' + PERSONAL_TOLD.format(command=command),
+            f'--allowedTools=Bash({command} artifact:*)',
             '--disallowedTools=' + ','.join(PERSONAL_WITHOUT), *args]
 
 

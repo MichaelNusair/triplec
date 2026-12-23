@@ -44,7 +44,7 @@ FAKE = r'''#!/usr/bin/env python3
 import json, os, sys, time
 home, me = os.environ['CLAUDE_CONFIG_DIR'], os.environ['TRIPLEC_CLAUDE_ACCOUNT']
 token = os.environ.get('CLAUDE_CODE_OAUTH_TOKEN', '')
-told = [a for a in sys.argv[1:] if a.startswith(('--append-system-prompt=', '--disallowedTools='))]
+told = [a for a in sys.argv[1:] if a.startswith(('--append-system-prompt=', '--allowedTools=', '--disallowedTools='))]
 with open(home + '/told', 'a') as f: f.write(json.dumps([me, told]) + '\n')
 with open(home + '/calls', 'a') as f: f.write(json.dumps([me, token, [a for a in sys.argv[1:] if a not in told], os.environ.get('ANTHROPIC_MODEL')]) + '\n')
 sid = '11111111-2222-3333-4444-555555555555'
@@ -95,7 +95,10 @@ check('a cap resumes the same conversation on the organization, told to continue
       and calls[1][2][:2] == ['--resume', '11111111-2222-3333-4444-555555555555'] and 'Continue' in calls[1][2][2], (calls, proc))
 with open(f'{root}/home/told') as f: told = dict(json.loads(line) for line in f)
 check('personal is told artifacts live in the organization, and cannot publish its own',
-      'artifact [--file' in told['personal'][0] and 'publish_files' in told['personal'][1], told)
+      'artifact [--file' in told['personal'][0] and 'publish_files' in told['personal'][2], told)
+rule = told['personal'][1]
+check('…and may run that one command without a rule in anyone\'s settings', rule.startswith('--allowedTools=Bash(') and rule.endswith(' artifact:*)')
+      and rule[len('--allowedTools=Bash('):-len(':*)')] in told['personal'][0], rule)
 check('…while the organization uses its own artifact tools', told['organization'] == [], told)
 with open(f'{root}/state.json') as f: saved = json.load(f)
 check('…and the cap is on record for every other session', saved['caps']['personal']['until'] > time.time() + 3000, saved)

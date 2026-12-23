@@ -41,7 +41,7 @@ the one it always had, and `chat-service/host.js` is the only file that knows bo
 removes any it inherited. Every agent is a terminal pane in the Mux: the interactive
 CLI itself, started by `cc` as `claude` in the slot's tmux session with no flags, so
 it takes the developer's own settings and asks for approval in the terminal, exactly
-as it does over SSH. (With two accounts, a session on the first does get two flags: see
+as it does over SSH. (With two accounts, a session on the first does get three flags: see
 [below](#two-claude-accounts).) (The chat, which drove the CLI headless and relayed its
 permission prompts to a phone, was removed on 2026-12-17; `claude.permissionMode`
 and `claude.effort` configured it and are ignored now.)
@@ -180,9 +180,10 @@ Each call does that one request in a short, hidden Claude on the second account'
 prints the raw results, and ends. The conversation itself stays on the first. You do not
 run it yourself: ask for the artifact as usual.
 
-- In auto mode Claude Code may block the command, since it acts on another account. To
-  allow it, add this to `permissions.allow` in `~/.claude/settings.json`, with your own
-  home directory. It lets every session read, publish, edit and reply to artifacts as you:
+- Nothing to set up: TripleC starts a session on the first account with this one command
+  allowed, so it does not ask, in auto mode either. That session can read, publish, edit
+  and reply to artifacts as you. To stop that, add this to `permissions.deny` in
+  `~/.claude/settings.json`, with your own home directory:
   `Bash(/home/you/.local/share/triplec/bin/triplec-accounts artifact:*)`
 - It uses the second account's plan, on Haiku. A read took about nine seconds.
 - The hidden Claude has artifact tools and `Read`, no shell, and cannot delete an artifact.
