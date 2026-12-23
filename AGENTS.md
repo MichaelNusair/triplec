@@ -599,6 +599,8 @@ landing/                 The public marketing page. Static, no build step.
   landing-test.js        Runs analytics.js in a stub browser. `npm run test:landing`.
 scripts/                 What runs on the box, shipped in the payload.
   cc-session.sh          `cc`: open or rejoin a project's or slot's tmux session.
+  claude-accounts.py     Host installs: which Claude account a session is on. The first
+                         until capped, then the second (docs/HOST.md).
   build-payload.sh       Stages and tars the payload; install-payload.sh installs
                          it as root. deploy.sh and the updater both run them.
   triplec-update.mjs     The on-box updater (docs/UPDATES.md): follow a branch,

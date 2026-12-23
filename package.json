@@ -40,6 +40,7 @@
     "test:turns": "cd chat-service && node turn-watcher-test.js",
     "test:broker": "node claude-broker/broker-test.js",
     "test:mux": "cd chat-service && node mux-test.js",
+    "test:accounts": "python3 -I scripts/claude-accounts-test.py",
     "test:term": "cd chat-service && node term-test.js",
     "test:browser": "cd chat-service && node browser-test.js",
     "test:landing": "node landing/landing-test.js",

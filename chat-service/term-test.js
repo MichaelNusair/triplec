@@ -69,7 +69,7 @@ case "$1" in
       *pane_start_command*) cat "${root}/pane-start" 2>/dev/null || echo 'bash -lc claude' ;; *) echo 4242 ;; esac ;;
   list-sessions) [ -e "${root}/no-server" ] && exit 1
     case "$*" in
-      *pane_start_command*) printf "claude-demo/slot-2\\tbash -lc claude\\nclaude-demo/slot-7\\tbash -lc 'codex --dangerously-bypass-approvals-and-sandbox'\\nshell\\tbash\\nshell-demo/slot-6\\tbash -l\\n" ;;
+      *pane_start_command*) printf "claude-demo/slot-2\\tbash -lc claude\\tpersonal\\nclaude-demo/slot-7\\tbash -lc 'codex --dangerously-bypass-approvals-and-sandbox'\\nshell\\tbash\\nshell-demo/slot-6\\tbash -l\\n" ;;
       *) printf 'claude-demo/slot-2\\nclaude-demo/slot-7\\nshell\\nshell-demo/slot-6\\n' ;;
     esac ;;
   attach-session) echo "FAKE-ATTACH:$3 IN:$(pwd)" ;;
@@ -95,7 +95,7 @@ const runCc = async (args, env = {}) => {
   await writeFile(tmuxLog, '');
   try {
     const { stdout, stderr } = await execFileAsync('bash', [join(repo, 'scripts', 'cc-session.sh'), ...args], {
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PROJECTS_ROOT: projects, ...env },
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PROJECTS_ROOT: projects, TRIPLEC_PERSONAL_TOKEN_FILE: '/nonexistent', ...env },
     });
     return { ok: true, out: stdout + stderr, log: await readFile(tmuxLog, 'utf8') };
   } catch (err) {
@@ -136,6 +136,12 @@ console.log('cc, naming a slot');
   const noAgent = await runCc(['demo/slot-3'], { CC_AGENT: 'gpt' });
   check('an agent that is neither is refused before tmux is asked',
     !noAgent.ok && /Not an agent: gpt/.test(noAgent.out) && !noAgent.log.includes('new-session'), noAgent.out + noAgent.log);
+
+  const token = join(root, 'personal-token');
+  await writeFile(token, 'x\n');
+  const managed = await runCc(['demo/slot-3'], { TRIPLEC_PERSONAL_TOKEN_FILE: token });
+  check('with a personal token saved, Claude is started through the account chooser',
+    managed.log.includes(`bash -lc 'exec python3 -I "${join(repo, 'scripts', 'claude-accounts.py')}" run'`), managed.log);
 
   const rejoin = await runCc(['demo/slot-3'], { FAKE_TMUX_HAS: '=claude-demo/slot-3' });
   check('a running slot session is rejoined, not restarted',

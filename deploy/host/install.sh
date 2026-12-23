@@ -382,7 +382,7 @@ mkdir -p "$STAGE/chat-service/public/pwa-icons"
   cp "$SOURCE/pwa-icons/$icon" "$STAGE/chat-service/public/pwa-icons/"
 done
 mkdir -p "$STAGE/scripts" "$STAGE/docs" "$STAGE/deploy/host"
-cp "$SOURCE/scripts/cc-session.sh" "$STAGE/scripts/"
+cp "$SOURCE/scripts/cc-session.sh" "$SOURCE/scripts/claude-accounts.py" "$STAGE/scripts/"
 [ "$F_BROWSER" = true ] && cp "$SOURCE/scripts/triplec-browser.sh" "$STAGE/scripts/"
 # The updater, and the settings modules it shares with config.mjs (which imports
 # them, so uninstall.sh needs them here too: auto-update-config.mjs, and
@@ -404,6 +404,13 @@ cat >"$STAGE/bin/triplec-config" <<CFG
 exec "$NODE" "$INSTALL_DIR/scripts/box-config.mjs" "\$@" --host "$CONFIG"
 CFG
 chmod 0755 "$STAGE/bin/triplec-config"
+# Which Claude account terminal sessions use: login | status.
+cat >"$STAGE/bin/triplec-accounts" <<ACC
+#!/bin/sh
+# Written by TripleC's deploy/host/install.sh. See scripts/claude-accounts.py.
+exec python3 -I "$INSTALL_DIR/scripts/claude-accounts.py" "\$@"
+ACC
+chmod 0755 "$STAGE/bin/triplec-accounts"
 for doc in SECURITY.md HOST.md; do
   [ -f "$SOURCE/docs/$doc" ] && cp "$SOURCE/docs/$doc" "$STAGE/docs/"
 done

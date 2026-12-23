@@ -110,13 +110,18 @@ async function tmux(args) {
  * pane's to rejoin, and the reason a slot reads as taken.
  */
 export async function withTerminals(answer) {
-  const agents = await tmuxAgents();
+  const accounts = new Map();
+  const agents = await tmuxAgents(accounts);
   const sessions = new Set(agents.keys());
-  const agentIn = (session) => (agents.has(session) ? { agent: agents.get(session) } : {});
+  const agentIn = (session) => ({
+    ...(agents.has(session) ? { agent: agents.get(session) } : {}),
+    ...(accounts.has(session) ? { account: accounts.get(session) } : {}),
+  });
   return {
     ...answer,
     rootTerminal: sessions.has(`claude-${answer.name}`),
     ...(agents.has(`claude-${answer.name}`) ? { rootAgent: agents.get(`claude-${answer.name}`) } : {}),
+    ...(accounts.has(`claude-${answer.name}`) ? { rootAccount: accounts.get(`claude-${answer.name}`) } : {}),
     rootShell: sessions.has(`shell-${answer.name}`),
     slots: (answer.slots || []).map((s) => ({
       ...s,
@@ -130,13 +135,17 @@ export async function withTerminals(answer) {
 /**
  * Every tmux session on this box, by name, with the agent an agent session runs.
  * Read from the command tmux started its pane with, which is `cc`'s: see AGENTS.
+ *
+ * `accounts`, a Map, is filled with the Claude account of each session that has one:
+ * scripts/claude-accounts.py puts it on the session, and changes it when it moves.
  */
-export async function tmuxAgents() {
-  const res = await tmux(['list-sessions', '-F', '#{session_name}\t#{pane_start_command}']);
+export async function tmuxAgents(accounts = null) {
+  const res = await tmux(['list-sessions', '-F', '#{session_name}\t#{pane_start_command}\t#{@claude_account}']);
   const out = new Map();
   for (const line of res.ok && res.out ? res.out.split('\n') : []) {
-    const [name, command = ''] = line.split('\t');
+    const [name, command = '', account = ''] = line.split('\t');
     if (name) out.set(name, agentOfCommand(command));
+    if (name && accounts && ['personal', 'organization'].includes(account)) accounts.set(name, account);
   }
   return out;
 }

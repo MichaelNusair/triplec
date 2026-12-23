@@ -140,6 +140,43 @@ rest of the server is slow (`chat-service/load.js`).
 events are single JSON lines starting `{"audit":"triplec"`; a log agent that ships
 the journal or syslog ships them with no further configuration.
 
+## Two Claude accounts
+
+Claude Code has one saved login, so a `/login` in one session moves all of them. To
+use one plan until it is capped and another only after that:
+
+1. Keep the **second** account as the saved login (`claude auth login`).
+2. Run `~/.local/share/triplec/bin/triplec-accounts login`, which takes a token from
+   `claude setup-token` made while signed in to the **first** account. It is kept
+   in `~/.config/triplec/claude-personal-token`, readable only by you.
+
+From then on every Claude that `cc` or the Mux starts is run by
+`scripts/claude-accounts.py`:
+
+- It starts on the first account, unless that is capped.
+- When a plan limit refuses a turn, Claude is restarted on the other account with the
+  same conversation and told to continue. Other sessions know about the cap too. If
+  both accounts are capped it stays where it is and Claude Code waits as usual.
+- After the first resets, new sessions start on it. A session on the second returns
+  once it has been idle for 30 minutes with no command running.
+- Any plan limit counts as capped, a single model's weekly one included.
+
+`triplec-accounts status` lists the caps and each running session's account, and the
+Mux shows the account on terminal panes. Delete the token file to turn it all off.
+
+What to know:
+
+- A restart ends commands Claude had running in the background, and drops text typed
+  but not sent.
+- A `setup-token` session has no claude.ai connectors and no Remote Control. MCP
+  servers configured on the box work on both accounts.
+- A token does not carry the plan, so Claude Code would default to Sonnet. Sessions
+  on the first account are started on Opus instead, unless you have set a model yourself.
+- Usage credits on the first account are spent before the cap is reported, so turn
+  them off there if the second should take over at 100% of the plan.
+- `/login` inside a session on the first account changes that session's account without the label
+  knowing. Codex, the editor's Claude panel and a bare `claude` are not managed.
+
 ## Conformance
 
 ```bash

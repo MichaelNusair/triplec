@@ -124,7 +124,15 @@ case "$agent" in
   # Codex's counterpart to the `bypassPermissions` mode Claude runs in on this box:
   # no prompt before a command, and no sandbox of its own — the box is the sandbox.
   codex) program="bash -lc 'codex --dangerously-bypass-approvals-and-sandbox'" ;;
-  claude) program='bash -lc claude' ;;
+  claude)
+    program='bash -lc claude'
+    # With a personal account's token saved, Claude is started on that account until it
+    # is capped, then on the organization's: see claude-accounts.py, beside this file.
+    accounts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/claude-accounts.py"
+    if [ -f "$accounts" ] && [ -s "${TRIPLEC_PERSONAL_TOKEN_FILE:-$HOME/.config/triplec/claude-personal-token}" ]; then
+      program="bash -lc 'exec python3 -I \"$accounts\" run'"
+    fi
+    ;;
   *) printf 'Not an agent: %s (claude or codex)\n' "$agent" >&2; exit 1 ;;
 esac
 

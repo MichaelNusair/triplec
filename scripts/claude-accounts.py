@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+"""
+Which Claude account each terminal session uses: personal until it is capped, and
+only then the organization's.
+
+Claude Code has one saved login per config directory, so every session on the box
+shared whichever account last ran /login. A second config directory would split
+the transcripts, MCP servers and settings in two. So the organization stays the
+saved login, and personal is a long-lived token (`claude setup-token`) handed to a
+session in CLAUDE_CODE_OAUTH_TOKEN, which outranks the saved login. Everything in
+~/.claude stays shared, which is what lets a conversation change account.
+
+`cc` starts Claude through `run` when a personal token is saved, and exactly as
+before when none is. `run` stays as the parent of `claude` and:
+
+  * starts it on personal, unless personal is known to be capped;
+  * reads the transcript for the record Claude Code writes when a plan limit
+    refuses a turn (`apiError: usage_limit_reached`, with the reset time), notes the
+    cap for every session, and resumes the same conversation on the other account;
+  * once personal has reset, takes an organization session back to it, but only
+    after it has sat idle for IDLE_BACK seconds with no command running.
+
+The account is put on the tmux session as @claude_account, for the Mux.
+
+  claude-accounts.py login    save the personal token (prompts; never in argv)
+  claude-accounts.py status   caps, and the account of every running session
+  claude-accounts.py run      what `cc` runs
+"""
+import calendar
+import fcntl
+import glob
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+HOME = os.path.expanduser('~')
+CLAUDE_HOME = os.environ.get('CLAUDE_CONFIG_DIR') or os.path.join(HOME, '.claude')
+TOKEN_FILE = os.environ.get('TRIPLEC_PERSONAL_TOKEN_FILE') or os.path.join(HOME, '.config/triplec/claude-personal-token')
+STATE_FILE = os.environ.get('TRIPLEC_ACCOUNTS_STATE') or os.path.join(HOME, '.local/state/triplec/claude-accounts.json')
+POLL = float(os.environ.get('TRIPLEC_ACCOUNTS_POLL') or 2)
+IDLE_BACK = float(os.environ.get('TRIPLEC_ACCOUNTS_IDLE') or 1800)
+# A cap whose record carries no reset time: try again after this long.
+UNKNOWN_RESET = 3600
+PERSONAL, ORG = 'personal', 'organization'
+MARK = 'TRIPLEC_CLAUDE_ACCOUNT'
+CONTINUE = 'The {old} account hit its usage limit, so this conversation now runs on the {new} account. Continue where you left off.'
+
+
+def read_token():
+    """The personal token, or None. Refused when anyone else can read it."""
+    try:
+        if os.stat(TOKEN_FILE).st_mode & 0o077:
+            print(f'{TOKEN_FILE} is readable by others; not using it. Run: chmod 600 {TOKEN_FILE}', file=sys.stderr)
+            return None
+        with open(TOKEN_FILE) as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
+
+def read_caps(now=None):
+    """{account: {until, type}} for the caps still in force."""
+    now = time.time() if now is None else now
+    try:
+        with open(STATE_FILE) as f:
+            caps = json.load(f).get('caps', {})
+        return {a: c for a, c in caps.items() if a in (PERSONAL, ORG) and c.get('until', 0) > now}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
+
+
+def write_private(path, text):
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))  # 0600
+    with os.fdopen(fd, 'w') as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def record_cap(account, until, kind):
+    os.makedirs(os.path.dirname(STATE_FILE), mode=0o700, exist_ok=True)
+    # Several sessions can hit the same cap in the same second.
+    with open(STATE_FILE + '.lock', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        caps = read_caps()
+        if until >= caps.get(account, {}).get('until', 0):
+            caps[account] = {'until': until, 'type': kind}
+        write_private(STATE_FILE, json.dumps({'caps': caps}) + '\n')
+
+
+def choose(caps, has_personal):
+    """Personal unless it is capped. With both capped, the organization waits it out."""
+    return PERSONAL if has_personal and PERSONAL not in caps else ORG
+
+
+def cap_in(line, since):
+    """(until, type) when a transcript line is this conversation refused by a plan limit."""
+    if '"usage_limit_reached"' not in line:
+        return None
+    try:
+        entry = json.loads(line)
+        if entry.get('apiError') != 'usage_limit_reached' or entry.get('isSidechain'):
+            return None
+        at = calendar.timegm(time.strptime(entry['timestamp'][:19], '%Y-%m-%dT%H:%M:%S'))
+        if at < int(since):
+            return None  # an earlier run's, read again on resume
+        limits = entry.get('quotaLimits') or {}
+        until = limits.get('resetsAt')
+        if not isinstance(until, (int, float)) or until <= at:
+            until = at + UNKNOWN_RESET
+        return until, str(limits.get('rateLimitType') or 'unknown')
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def registry(pid):
+    """Claude Code's own record of the conversation a process holds, or {}."""
+    try:
+        with open(os.path.join(CLAUDE_HOME, 'sessions', f'{pid}.json')) as f:
+            entry = json.load(f)
+        if entry.get('pid') == pid and re.fullmatch(r'[0-9a-fA-F-]{8,64}', entry.get('sessionId') or ''):
+            return entry
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    return {}
+
+
+def transcript_of(session_id):
+    found = glob.glob(os.path.join(CLAUDE_HOME, 'projects', '*', f'{session_id}.jsonl'))
+    return max(found, key=os.path.getmtime) if found else None
+
+
+class Tail:
+    """The complete lines added to a conversation's transcript since the last look."""
+
+    def __init__(self):
+        self.path, self.offset = None, 0
+
+    def lines(self, path):
+        if path != self.path:
+            self.path, self.offset = path, 0
+        try:
+            with open(path, 'rb') as f:
+                f.seek(self.offset)
+                data = f.read()
+        except OSError:
+            return []
+        end = data.rfind(b'\n') + 1  # a line still being written waits for its end
+        self.offset += end
+        return data[:end].decode('utf-8', 'replace').splitlines()
+
+
+def running_command(pid):
+    """Whether Claude has a shell command alive: one it started in the background."""
+    try:
+        out = subprocess.run(['ps', '-ww', '--ppid', str(pid), '-o', 'args='], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return 'shell-snapshots' in out
+
+
+def idle_for(pid, entry, path, now):
+    """Seconds since anything happened in the conversation; 0 when that is not certain."""
+    if entry.get('status') != 'idle' or not path:
+        return 0
+    seen = [entry.get('statusUpdatedAt', 0) / 1000, entry.get('updatedAt', 0) / 1000]
+    try:
+        # Its sub-agents write beside it, in a directory named for the conversation.
+        for file in [path, *glob.glob(os.path.join(path[:-len('.jsonl')], '**', '*.jsonl'), recursive=True)]:
+            seen.append(os.path.getmtime(file))
+    except OSError:
+        return 0
+    quiet = now - max(seen)
+    return 0 if quiet >= IDLE_BACK and running_command(pid) else quiet
+
+
+def label(account):
+    pane = os.environ.get('TMUX_PANE')
+    if pane:
+        subprocess.run(['tmux', 'set-option', '-t', pane, '@claude_account', account],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+
+def chosen_model():
+    try:
+        with open(os.path.join(CLAUDE_HOME, 'settings.json')) as f:
+            settings = json.load(f)
+        return settings.get('model') or (settings.get('env') or {}).get('ANTHROPIC_MODEL')
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def child_env(account, token):
+    env = {**os.environ, MARK: account}
+    env.pop('CLAUDE_CODE_OAUTH_TOKEN', None)
+    if account == PERSONAL:
+        env['CLAUDE_CODE_OAUTH_TOKEN'] = token
+        # A token does not tell Claude Code its plan, and without one the default
+        # model is Sonnet. Whoever chose a model, here or in settings, keeps it.
+        if not env.get('ANTHROPIC_MODEL') and not chosen_model():
+            env['ANTHROPIC_MODEL'] = 'opus'
+    return env
+
+
+def stop(proc):
+    proc.terminate()
+    try:
+        proc.wait(15)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+
+
+def default_signals():
+    for sig in (signal.SIGINT, signal.SIGQUIT):
+        signal.signal(sig, signal.SIG_DFL)
+
+
+def run(args):
+    # Ctrl-C is Claude's to answer, never this process's.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGQUIT, signal.SIG_IGN)
+    current = []
+
+    def end(signum, _frame):
+        for proc in current:
+            proc.send_signal(signum)
+        sys.exit(128 + signum)
+    signal.signal(signal.SIGTERM, end)
+    signal.signal(signal.SIGHUP, end)
+
+    account = choose(read_caps(), bool(read_token()))
+    while True:
+        token = read_token()
+        if account == PERSONAL and not token:
+            account = ORG
+        label(account)
+        started = time.time()
+        proc = subprocess.Popen(['claude', *args], env=child_env(account, token), preexec_fn=default_signals)
+        current[:] = [proc]
+        move = watch(proc, account, started)
+        if not move:
+            code = proc.returncode
+            return code if code >= 0 else 128 - code
+        account, session_id, prompt = move
+        stop(proc)
+        print(f'\r\nTripleC: continuing this conversation on the {account} account.\r\n', flush=True)
+        args = ['--resume', session_id, *([prompt] if prompt else [])]
+
+
+def watch(proc, account, started):
+    """Until Claude exits (None), or should be resumed on another account."""
+    tail = Tail()
+    while True:
+        try:
+            proc.wait(POLL)
+            return None
+        except subprocess.TimeoutExpired:
+            pass
+        entry = registry(proc.pid)
+        path = transcript_of(entry['sessionId']) if entry else None
+        if not path:
+            continue
+        for line in tail.lines(path):
+            cap = cap_in(line, started)
+            if not cap:
+                continue
+            record_cap(account, *cap)
+            other = ORG if account == PERSONAL else PERSONAL
+            if other not in read_caps() and (other == ORG or read_token()):
+                return other, entry['sessionId'], CONTINUE.format(old=account, new=other)
+        if (account == ORG and choose(read_caps(), bool(read_token())) == PERSONAL
+                and idle_for(proc.pid, entry, path, time.time()) >= IDLE_BACK):
+            return PERSONAL, entry['sessionId'], None
+
+
+def login():
+    import getpass
+    print('1. In another terminal run:  claude setup-token')
+    print('   In the browser page it opens, make sure your PERSONAL account is the one')
+    print('   signed in, not the organization. The token belongs to whichever it is.')
+    token = re.sub(r'\s+', '', getpass.getpass('2. Paste the token here (it is not shown): '))
+    if not re.fullmatch(r'sk-ant-oat\S{20,}', token):
+        print('That is not a token from `claude setup-token` (they start with sk-ant-oat). Nothing saved.', file=sys.stderr)
+        return 1
+    write_private(TOKEN_FILE, token + '\n')
+    print(f'Saved to {TOKEN_FILE}. Sessions started from now on use personal first.')
+    return 0
+
+
+def status():
+    caps = read_caps()
+    print(f"personal token: {'saved' if read_token() else 'not saved (run: triplec-accounts login)'}")
+    for account in (PERSONAL, ORG):
+        cap = caps.get(account)
+        print(f'{account}: ' + (f"capped ({cap['type']}) until {time.strftime('%a %H:%M %Z', time.localtime(cap['until']))}" if cap else 'available'))
+    print('\nrunning sessions')
+    for file in sorted(glob.glob(os.path.join(CLAUDE_HOME, 'sessions', '*.json'))):
+        name = os.path.basename(file)[:-len('.json')]
+        entry = registry(int(name)) if name.isdigit() else {}
+        try:
+            with open(f'/proc/{int(name)}/environ', 'rb') as f:
+                env = f.read().split(b'\0')
+        except (OSError, ValueError):
+            continue  # exited, and left its file behind
+        if not entry:
+            continue
+        mark = next((v.split(b'=', 1)[1].decode() for v in env if v.startswith(MARK.encode() + b'=')), None)
+        print(f"  {mark or 'saved login (not managed)':26} {str(entry.get('tmux') or '-').split(':')[0]:36} {entry.get('cwd', '')}")
+    return 0
+
+
+if __name__ == '__main__':
+    command, rest = (sys.argv[1] if len(sys.argv) > 1 else 'status'), sys.argv[2:]
+    if command == 'run':
+        sys.exit(run(rest))
+    if command in ('login', 'status'):
+        sys.exit({'login': login, 'status': status}[command]())
+    print('usage: triplec-accounts login | status', file=sys.stderr)
+    sys.exit(2)

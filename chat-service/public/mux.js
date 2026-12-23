@@ -620,7 +620,7 @@
     const slots = state.slots.get(name);
     const places = [{
       n: 0, cwd: project.path, created: true, dirty: 0, unpushed: 0, held: false, busy: false, elsewhere: 0,
-      sessions: [], terminal: Boolean(slots?.rootTerminal), agent: slots?.rootAgent, shell: Boolean(slots?.rootShell),
+      sessions: [], terminal: Boolean(slots?.rootTerminal), agent: slots?.rootAgent, account: slots?.rootAccount, shell: Boolean(slots?.rootShell),
     }];
     if (slots?.enabled) places.push(...slots.slots);
     return places;
@@ -733,7 +733,7 @@
       || latest?.title
       || (place.created ? 'Nothing yet' : 'Not created yet');
     const facts = [];
-    if (place.terminal) facts.push('terminal');
+    if (place.terminal) facts.push(place.account ? `terminal, ${place.account} account` : 'terminal');
     if (place.shell) facts.push('shell');
     if (place.n && place.branch && place.branch !== `slot-${place.n}`) facts.push(place.branch);
     if (place.dirty) facts.push(`${place.dirty} changed`);
@@ -1281,7 +1281,10 @@
       : `${index + 1}`;
     const untitled = { terminal: `${AGENTS[pane.agent] || 'Claude'} in a terminal`, shell: 'Shell', browser: 'Chrome on the box' }[pane.kind];
     $('.mux-pane-title', el).textContent = pane.title || (pane.cwd ? untitled : '');
-    $('.mux-pane-sub', el).textContent = pane.sub || '';
+    // Which Claude account the terminal is on, when this box manages two.
+    const account = pane.kind === 'terminal' && pane.cwd
+      ? placesOf(pane.project).find((p) => p.cwd === pane.cwd)?.account : '';
+    $('.mux-pane-sub', el).textContent = [account, pane.sub].filter(Boolean).join(' · ');
     for (const b of el.querySelectorAll('.mux-pane-btn')) b.hidden = !pane.cwd;
     // A shell has no Claude to listen to or replace; its way back is the kind button.
     $('[data-act="shell"]', el).hidden = !pane.cwd || pane.kind !== 'terminal';
