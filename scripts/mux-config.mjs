@@ -40,7 +40,7 @@ export const MUX_DEFAULTS = {
   workspaces: 5,
   lagSeconds: 4,
   slotTerminals: false,
-  show: { lag: false, progress: true, notes: true, details: true, account: true },
+  show: { lag: true, progress: true, notes: true, details: true, account: true },
 };
 
 /** The range each may be set to. Above these a box runs out of memory, not features. */

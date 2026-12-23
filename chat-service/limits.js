@@ -19,7 +19,7 @@ export const DEFAULTS = {
   workspaces: 5,
   lagSeconds: 4,
   slotTerminals: false,
-  show: { lag: false, progress: true, notes: true, details: true, account: true },
+  show: { lag: true, progress: true, notes: true, details: true, account: true },
 };
 export const BOUNDS = { slots: [1, 32], panes: [1, 16], workspaces: [1, 20], lagSeconds: [1, 600] };
 

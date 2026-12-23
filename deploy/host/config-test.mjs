@@ -248,7 +248,7 @@ test('env: the default contract, exactly', () => {
     ['TRIPLEC_MUX_WORKSPACES', '5'],
     ['TRIPLEC_MUX_LAG_SECONDS', '4'],
     ['TRIPLEC_MUX_SLOT_TERMINALS', '0'],
-    ['TRIPLEC_MUX_SHOW_LAG', '0'],
+    ['TRIPLEC_MUX_SHOW_LAG', '1'],
     ['TRIPLEC_MUX_SHOW_PROGRESS', '1'],
     ['TRIPLEC_MUX_SHOW_NOTES', '1'],
     ['TRIPLEC_MUX_SHOW_DETAILS', '1'],

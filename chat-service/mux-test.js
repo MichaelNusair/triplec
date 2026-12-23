@@ -1010,10 +1010,10 @@ console.log('the deployment decides how much of the Mux there is');
   check('each is taken from its own variable',
     JSON.stringify(read({ TRIPLEC_MUX_SLOTS: '20', TRIPLEC_MUX_PANES: '12', TRIPLEC_MUX_WORKSPACES: '2' }))
       === JSON.stringify({ ...DEFAULTS, slots: 20, panes: 12, workspaces: 2 }));
-  check('the recommended way: slots are not opened, and the lag banner is off',
-    DEFAULTS.slotTerminals === false && DEFAULTS.show.lag === false && DEFAULTS.show.progress === true);
-  const chosen = read({ TRIPLEC_MUX_SLOT_TERMINALS: 'true', TRIPLEC_MUX_SHOW_LAG: '1', TRIPLEC_MUX_SHOW_NOTES: 'false', TRIPLEC_MUX_LAG_SECONDS: '9' });
-  check('…and each can be chosen', chosen.slotTerminals && chosen.show.lag && !chosen.show.notes && chosen.lagSeconds === 9, JSON.stringify(chosen));
+  check('the recommended way: slots are not opened, and every message is shown',
+    DEFAULTS.slotTerminals === false && Object.values(DEFAULTS.show).every((on) => on === true));
+  const chosen = read({ TRIPLEC_MUX_SLOT_TERMINALS: 'true', TRIPLEC_MUX_SHOW_LAG: '0', TRIPLEC_MUX_SHOW_NOTES: 'false', TRIPLEC_MUX_LAG_SECONDS: '9' });
+  check('…and each can be chosen', chosen.slotTerminals && !chosen.show.lag && !chosen.show.notes && chosen.lagSeconds === 9, JSON.stringify(chosen));
   const logged = [];
   const bad = readLimits({ TRIPLEC_MUX_SLOTS: '99', TRIPLEC_MUX_PANES: 'lots', TRIPLEC_MUX_WORKSPACES: '0' }, (m) => logged.push(m));
   check('a value out of range falls back to the default rather than stopping the service',
@@ -1054,7 +1054,7 @@ console.log('the deployment decides how much of the Mux there is');
 console.log('mux: slots are not for opening');
 {
   const { applyLimits, DEFAULTS } = await import('./limits.js');
-  const html = applyLimits(readFileSync(join(here, 'public', 'mux.html'), 'utf8'), DEFAULTS);
+  const html = applyLimits(readFileSync(join(here, 'public', 'mux.html'), 'utf8'), { ...DEFAULTS, show: { ...DEFAULTS.show, lag: false } });
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://claude.example.com/chat/mux' });
   const w = dom.window;
   const calls = [];
@@ -1100,7 +1100,7 @@ console.log('mux: slots are not for opening');
     && !calls.some((c) => c.url.startsWith('/api/slots/prepare')));
   mux.pending.set(99, { url: '/api/slow', started: Date.now() - 60_000 });
   mux.paintLate();
-  check('the lag banner stays hidden, and the load is not polled for it', w.document.querySelector('#mux-wait').hidden
+  check('with show.lag off the banner stays hidden, and the load is not polled for it', w.document.querySelector('#mux-wait').hidden
     && !calls.some((c) => c.url.startsWith('/api/load')));
   w.close();
 }
