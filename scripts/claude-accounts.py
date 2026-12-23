@@ -46,9 +46,10 @@ POLL = float(os.environ.get('TRIPLEC_ACCOUNTS_POLL') or 2)
 IDLE_BACK = float(os.environ.get('TRIPLEC_ACCOUNTS_IDLE') or 1800)
 # A cap whose record carries no reset time: try again after this long.
 UNKNOWN_RESET = 3600
+REFUSED = 'its login was refused'
 PERSONAL, ORG = 'personal', 'organization'
 MARK = 'TRIPLEC_CLAUDE_ACCOUNT'
-CONTINUE = 'The {old} account hit its usage limit, so this conversation now runs on the {new} account. Continue where you left off.'
+CONTINUE = 'The {old} account {why}, so this conversation now runs on the {new} account. Continue where you left off.'
 
 
 def read_token():
@@ -100,15 +101,19 @@ def choose(caps, has_personal):
 
 def cap_in(line, since):
     """(until, type) when a transcript line is this conversation refused by a plan limit."""
-    if '"usage_limit_reached"' not in line:
+    if '"usage_limit_reached"' not in line and '"authentication_failed"' not in line:
         return None
     try:
         entry = json.loads(line)
-        if entry.get('apiError') != 'usage_limit_reached' or entry.get('isSidechain'):
+        # A token that is refused — expired, revoked — is no more use than a capped one.
+        refused = entry.get('error') == 'authentication_failed' and entry.get('apiErrorStatus') == 401
+        if not (refused or entry.get('apiError') == 'usage_limit_reached') or entry.get('isSidechain'):
             return None
         at = calendar.timegm(time.strptime(entry['timestamp'][:19], '%Y-%m-%dT%H:%M:%S'))
         if at < int(since):
             return None  # an earlier run's, read again on resume
+        if refused:
+            return at + UNKNOWN_RESET, REFUSED
         limits = entry.get('quotaLimits') or {}
         until = limits.get('resetsAt')
         if not isinstance(until, (int, float)) or until <= at:
@@ -270,26 +275,82 @@ def watch(proc, account, started):
             cap = cap_in(line, started)
             if not cap:
                 continue
+            if account == ORG and cap[1] == REFUSED:
+                continue  # the saved login is /login's to mend, in this very session
             record_cap(account, *cap)
             other = ORG if account == PERSONAL else PERSONAL
             if other not in read_caps() and (other == ORG or read_token()):
-                return other, entry['sessionId'], CONTINUE.format(old=account, new=other)
+                return other, entry['sessionId'], CONTINUE.format(
+                    old=account, new=other, why='had its token refused' if cap[1] == REFUSED else 'hit its usage limit')
         if (account == ORG and choose(read_caps(), bool(read_token())) == PERSONAL
                 and idle_for(proc.pid, entry, path, time.time()) >= IDLE_BACK):
             return PERSONAL, entry['sessionId'], None
 
 
+def read_paste(prompt):
+    """What is pasted, not shown, line breaks and all.
+
+    A terminal wraps a token this long, and copying it can bring the break along. A
+    prompt that reads one line saves half a token and hands the rest to the shell.
+    """
+    import select
+    import termios
+    fd = sys.stdin.fileno()
+    sys.stdout.write(prompt)
+    sys.stdout.flush()
+    before = termios.tcgetattr(fd) if os.isatty(fd) else None
+    if before:
+        quiet = termios.tcgetattr(fd)
+        quiet[3] &= ~termios.ECHO
+        termios.tcsetattr(fd, termios.TCSADRAIN, quiet)
+    data = b''
+    try:
+        while b'\n' not in data or select.select([fd], [], [], 0.7)[0]:
+            chunk = os.read(fd, 4096)
+            if not chunk:
+                break
+            data += chunk
+    finally:
+        if before:
+            termios.tcsetattr(fd, termios.TCSADRAIN, before)
+        print()
+    return re.sub(r'\s+', '', data.decode('utf-8', 'replace'))
+
+
+def token_problem(token):
+    """Why Claude does not accept a token, or None: asked with one tiny request."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('CLAUDE', 'ANTHROPIC'))}
+    env['CLAUDE_CODE_OAUTH_TOKEN'] = token
+    if os.environ.get('CLAUDE_CONFIG_DIR'):
+        env['CLAUDE_CONFIG_DIR'] = os.environ['CLAUDE_CONFIG_DIR']
+    try:
+        out = subprocess.run(['claude', '-p', 'Reply with: ok', '--model', 'haiku', '--no-session-persistence', '--output-format', 'json'],
+                             env=env, cwd=HOME, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90).stdout
+        answer = json.loads(out)
+    except (OSError, ValueError, subprocess.SubprocessError) as err:
+        return f'could not ask Claude ({type(err).__name__})'
+    # A capped account's token is a good token.
+    if not answer.get('is_error') or answer.get('api_error') == 'usage_limit_reached':
+        return None
+    return str(answer.get('result') or 'no reason given')[:200]
+
+
 def login():
-    import getpass
     print('1. In another terminal run:  claude setup-token')
     print('   In the browser page it opens, make sure your PERSONAL account is the one')
     print('   signed in, not the organization. The token belongs to whichever it is.')
-    token = re.sub(r'\s+', '', getpass.getpass('2. Paste the token here (it is not shown): '))
+    token = read_paste('2. Paste the whole token here, then Enter (it is not shown): ')
     if not re.fullmatch(r'sk-ant-oat\S{20,}', token):
         print('That is not a token from `claude setup-token` (they start with sk-ant-oat). Nothing saved.', file=sys.stderr)
         return 1
+    print('Checking it with Claude…', flush=True)
+    problem = token_problem(token)
+    if problem:
+        print(f'Nothing saved. Claude did not accept it: {problem}', file=sys.stderr)
+        print('Copy the whole token: it is about 108 characters and usually wraps onto a second line.', file=sys.stderr)
+        return 1
     write_private(TOKEN_FILE, token + '\n')
-    print(f'Saved to {TOKEN_FILE}. Sessions started from now on use personal first.')
+    print(f'It works. Saved to {TOKEN_FILE}. Sessions started from now on use personal first.')
     return 0
 
 

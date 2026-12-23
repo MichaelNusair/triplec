@@ -37,12 +37,19 @@ check("a sub-agent's is not", acc.cap_in(record(now + 99, isSidechain=True), now
 check('a conversation that quotes the words is not', acc.cap_in(json.dumps({'message': '"usage_limit_reached"'}), now) is None)
 check('an ordinary 429 is not', acc.cap_in(record(now + 99, apiError='rate_limited'), now) is None)
 
+refusal = {'apiError': None, 'error': 'authentication_failed', 'apiErrorStatus': 401}
+check('a refused token counts too, for an hour', acc.cap_in(record(0, **refusal), now)[1] == acc.REFUSED)
+
 FAKE = r'''#!/usr/bin/env python3
 import json, os, sys, time
 home, me = os.environ['CLAUDE_CONFIG_DIR'], os.environ['TRIPLEC_CLAUDE_ACCOUNT']
 token = os.environ.get('CLAUDE_CODE_OAUTH_TOKEN', '')
 with open(home + '/calls', 'a') as f: f.write(json.dumps([me, token, sys.argv[1:], os.environ.get('ANTHROPIC_MODEL')]) + '\n')
 sid = '11111111-2222-3333-4444-555555555555'
+if '-p' in sys.argv:
+    good = token.endswith('-whole')
+    print(json.dumps({'is_error': not good, 'result': 'ok' if good else '401 OAuth access token is invalid.'}))
+    sys.exit(0)
 os.makedirs(home + '/sessions', exist_ok=True); os.makedirs(home + '/projects/p', exist_ok=True)
 old = (time.time() - 100) * 1000
 json.dump({'pid': os.getpid(), 'sessionId': sid, 'status': 'idle', 'statusUpdatedAt': old, 'updatedAt': old}, open(f'{home}/sessions/{os.getpid()}.json', 'w'))
@@ -102,6 +109,40 @@ proc, calls, _ = scenario(ANTHROPIC_MODEL='haiku')
 check('a model someone chose is kept', calls[0][3] == 'haiku', calls)
 proc, calls, _ = scenario(token=False)
 check('no token: the saved login, as before', calls[0] == ['organization', '', [], None], calls)
+
+print('login')
+
+
+def login(pasted):
+    root = tempfile.mkdtemp(prefix='accounts-test-')
+    os.makedirs(f'{root}/bin'); os.makedirs(f'{root}/home')
+    with open(f'{root}/bin/claude', 'w') as f: f.write(FAKE.replace("os.environ['TRIPLEC_CLAUDE_ACCOUNT']", "''"))
+    os.chmod(f'{root}/bin/claude', 0o755)
+    env = {**os.environ, 'PATH': f"{root}/bin:{os.environ['PATH']}", 'CLAUDE_CONFIG_DIR': f'{root}/home', 'TRIPLEC_PERSONAL_TOKEN_FILE': f'{root}/cfg/token'}
+    import pty
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execve(sys.executable, [sys.executable, '-I', script, 'login'], env)
+    out = b''
+    while b'not shown): ' not in out: out += os.read(fd, 4096)
+    os.write(fd, pasted.encode())
+    try:
+        while True:
+            chunk = os.read(fd, 4096)
+            if not chunk: break
+            out += chunk
+    except OSError: pass
+    _, code = os.waitpid(pid, 0)
+    path = f'{root}/cfg/token'
+    return os.waitstatus_to_exitcode(code), out.decode(), open(path).read().strip() if os.path.exists(path) else None, path
+
+
+half = 'sk-ant-oat01-' + 'a' * 60
+code, out, saved_token, path = login(half + '\n' + 'b' * 30 + '-whole\n')
+check('a token wrapped over two lines is read whole', code == 0 and saved_token == half + 'b' * 30 + '-whole', (code, saved_token))
+check('…kept where only its owner can read it, and never shown', os.stat(path).st_mode & 0o077 == 0 and 'bbbb' not in out, out)
+code, out, saved_token, _ = login(half + '\n')
+check('half a token is refused by Claude and not saved', code == 1 and saved_token is None and 'Nothing saved' in out, (code, out))
 
 print('failed' if failed else 'passed')
 sys.exit(bool(failed))

@@ -59,10 +59,19 @@ fi
 # this keeps only digits anyway, because each lands in a unit file. Empty means the
 # chat service's own default.
 MUX_SLOTS="" MUX_PANES="" MUX_WORKSPACES=""
+MUX_LAG_SECONDS="" MUX_SLOT_TERMINALS="" MUX_SHOW_LAG="" MUX_SHOW_PROGRESS="" MUX_SHOW_NOTES="" MUX_SHOW_DETAILS="" MUX_SHOW_ACCOUNT=""
 if [ -f /opt/claude-web/deployment/config.json ] && command -v jq >/dev/null; then
   MUX_SLOTS="$(jq -r '.mux.slots // empty' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
   MUX_PANES="$(jq -r '.mux.panes // empty' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
   MUX_WORKSPACES="$(jq -r '.mux.workspaces // empty' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
+  # Not `// empty`, which drops a false as if it were missing.
+  MUX_LAG_SECONDS="$(jq -r '.mux.lagSeconds | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
+  MUX_SLOT_TERMINALS="$(jq -r '.mux.slotTerminals | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
+  MUX_SHOW_LAG="$(jq -r '.mux.show.lag | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
+  MUX_SHOW_PROGRESS="$(jq -r '.mux.show.progress | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
+  MUX_SHOW_NOTES="$(jq -r '.mux.show.notes | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
+  MUX_SHOW_DETAILS="$(jq -r '.mux.show.details | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
+  MUX_SHOW_ACCOUNT="$(jq -r '.mux.show.account | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
 fi
 
 # The box page's settings (/chat/admin), over the values above for the keys the box
@@ -349,6 +358,24 @@ Then remove the worktree — `git worktree remove`, or `ExitWorktree` with `remo
 One left behind holds a branch and a second copy of the tree, and becomes the next
 session's confusion about whose work it is.
 
+PROJECTSMD
+if [ "$MUX_SLOT_TERMINALS" != true ]; then
+cat >> "$DATA_MNT/projects/CLAUDE.md" <<'PROJECTSMD'
+## Worktrees are yours, workspaces are the person's
+
+A project has one terminal, in its main checkout. Splitting work up is your job: give
+each parallel piece a worktree and clean it up when it is merged. When the person
+wants a second conversation on the same repository, TripleC makes a workspace.
+
+A directory named `<project>--<name>` is a workspace: another full clone of
+`<project>`, on a branch of its own. Everything above applies to it.
+
+A `.claude/worktrees/slot-N` is left from when terminals were opened in worktrees.
+Do not start work in one, and do not delete one that holds uncommitted or unpushed
+work without asking.
+PROJECTSMD
+else
+cat >> "$DATA_MNT/projects/CLAUDE.md" <<'PROJECTSMD'
 ## Except a slot: `.claude/worktrees/slot-1` … `slot-N`
 
 Every project TripleC clones or creates has standing worktrees for the agents in
@@ -374,6 +401,7 @@ A directory named `<project>--<name>` is a workspace: another full clone of
 it, except that its slots branch from and refresh to the workspace's branch, not the
 default one — so that branch is what the next agent there starts from.
 PROJECTSMD
+fi
 chown "$USER_NAME:$USER_NAME" "$DATA_MNT/projects/CLAUDE.md"
 
 # ---------------------------------------------------------------------------
@@ -1651,6 +1679,13 @@ Environment=GITHUB_SECRET_ARN=$GITHUB_SECRET_ARN
 Environment=TRIPLEC_MUX_SLOTS=$MUX_SLOTS
 Environment=TRIPLEC_MUX_PANES=$MUX_PANES
 Environment=TRIPLEC_MUX_WORKSPACES=$MUX_WORKSPACES
+Environment=TRIPLEC_MUX_LAG_SECONDS=$MUX_LAG_SECONDS
+Environment=TRIPLEC_MUX_SLOT_TERMINALS=$MUX_SLOT_TERMINALS
+Environment=TRIPLEC_MUX_SHOW_LAG=$MUX_SHOW_LAG
+Environment=TRIPLEC_MUX_SHOW_PROGRESS=$MUX_SHOW_PROGRESS
+Environment=TRIPLEC_MUX_SHOW_NOTES=$MUX_SHOW_NOTES
+Environment=TRIPLEC_MUX_SHOW_DETAILS=$MUX_SHOW_DETAILS
+Environment=TRIPLEC_MUX_SHOW_ACCOUNT=$MUX_SHOW_ACCOUNT
 WorkingDirectory=/opt/claude-web/chat-service
 ExecStart=/usr/bin/node server.js
 Restart=always

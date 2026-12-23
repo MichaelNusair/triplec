@@ -11,7 +11,21 @@
  *   panes       panes in the Mux, shared between every window that shows it
  *   workspaces  full clones of one repository, counting the original
  *
- * Each is a ceiling, not a quota to fill: slots are made on first use and a
+ * and how it behaves:
+ *
+ *   slotTerminals  whether people open terminals in slots. Off (recommended): a
+ *                  worktree is Claude's own way to split up its work, a project has
+ *                  one terminal in its checkout, and a second one is a workspace. On:
+ *                  standing slots, made with the project and opened from the sidebar.
+ *   lagSeconds     how late an answer is before the "waiting for the server" banner
+ *   show.*         which messages the Mux shows. Errors are always shown.
+ *     lag            the "waiting for the server" banner
+ *     progress       toasts that something started or finished
+ *     notes          the line in a pane about what it was started on
+ *     details        the small print under a sidebar row: branch, changed, unpushed
+ *     account        which Claude account a terminal is on
+ *
+ * Each number is a ceiling, not a quota to fill: slots are made on first use and a
  * workspace only when asked for. Lowering one hides what is above it and deletes
  * nothing: a slot past the new count keeps its worktree, its branch and its work,
  * and comes back when the number goes up again.
@@ -20,13 +34,21 @@
  * `npm install`, on whatever node the developer had.
  */
 
-export const MUX_DEFAULTS = { slots: 10, panes: 8, workspaces: 5 };
+export const MUX_DEFAULTS = {
+  slots: 10,
+  panes: 8,
+  workspaces: 5,
+  lagSeconds: 4,
+  slotTerminals: false,
+  show: { lag: false, progress: true, notes: true, details: true, account: true },
+};
 
 /** The range each may be set to. Above these a box runs out of memory, not features. */
 export const MUX_LIMITS = {
   slots: [1, 32],
   panes: [1, 16],
   workspaces: [1, 20],
+  lagSeconds: [1, 600],
 };
 
 /**
@@ -49,10 +71,24 @@ export function muxErrors(mux, at = 'mux') {
       errors.push([`${at}.${key}`, `must be a whole number from ${lo} to ${hi}. Got ${JSON.stringify(mux[key])}`]);
     }
   }
+  const bool = (value, key) => {
+    if (value !== undefined && typeof value !== 'boolean') errors.push([key, `must be true or false. Got ${JSON.stringify(value)}`]);
+  };
+  bool(mux.slotTerminals, `${at}.slotTerminals`);
+  if (mux.show !== undefined) {
+    if (!mux.show || typeof mux.show !== 'object' || Array.isArray(mux.show)) errors.push([`${at}.show`, 'must be an object']);
+    else {
+      for (const [key, value] of Object.entries(mux.show)) {
+        if (key in MUX_DEFAULTS.show) bool(value, `${at}.show.${key}`);
+        else errors.push([`${at}.show.${key}`, `unknown key (known: ${Object.keys(MUX_DEFAULTS.show).join(', ')})`]);
+      }
+    }
+  }
   return errors;
 }
 
 /** The config's value over the defaults. */
 export function resolveMux(mux) {
-  return { ...MUX_DEFAULTS, ...(mux && typeof mux === 'object' ? mux : {}) };
+  const own = mux && typeof mux === 'object' ? mux : {};
+  return { ...MUX_DEFAULTS, ...own, show: { ...MUX_DEFAULTS.show, ...(own.show || {}) } };
 }

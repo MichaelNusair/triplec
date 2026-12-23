@@ -41,8 +41,8 @@ other words for these. Settled with the owner on 2026-12-17; keep new UI to it.
 | --- | --- | --- |
 | Project | A directory under the projects root, usually a clone of one GitHub repository | `/workspace/projects/<name>/` |
 | Main checkout | The project directory itself, as against its slots | the same |
-| Feature | A second full clone of a project, on a branch of its own, with its own slots. **The code and the API still call it a workspace** (`workspaces.js`, `/api/projects/add-workspace`, `mux.workspaces`); only the words people read changed | `/workspace/projects/<project>--<slug>/`, its note in `.git/triplec-workspace.json` |
-| Slot | A worktree of a project (or a feature) for one agent at a time | `<project>/.claude/worktrees/slot-N/`, branch `slot-N` |
+| Feature | A second full clone of a project, on a branch of its own, with its own slots when `mux.slotTerminals` is on. **The code and the API still call it a workspace** (`workspaces.js`, `/api/projects/add-workspace`, `mux.workspaces`); only the words people read changed | `/workspace/projects/<project>--<slug>/`, its note in `.git/triplec-workspace.json` |
+| Slot | With `mux.slotTerminals` on: a worktree of a project (or a feature) for one agent at a time | `<project>/.claude/worktrees/slot-N/`, branch `slot-N` |
 | Terminal | The tmux session running Claude Code (or Codex) in a slot | `claude-<project>`, `claude-<project>/slot-N`; a plain shell is `shell-…` |
 | Conversation | One Claude Code conversation, identified by its session id | `~/.claude/projects/<cwd with / and . as ->/<session-id>.jsonl` |
 | Sub-agent | An agent a conversation launched; may launch its own | `<session-id>/subagents/agent-<id>.jsonl` beside it, and `agent-<id>.meta.json` (description, type, `parentAgentId`, `finished`) |
@@ -1003,6 +1003,16 @@ failure the service exists to prevent, so a change to `broker.js` lands at the n
 deliberate restart, chosen at a moment when losing the running work is acceptable.
 
 ### The mux and its slots
+
+**Two ways to open a second conversation, and `mux.slotTerminals` picks one.** Off,
+the default since 2026-12-23: a worktree is Claude's own way to split up its work, a
+project has one terminal, in its main checkout, and a second conversation on the same
+repository is a feature, a clone of its own. No standing slots are made, the project's
+`+` starts in the checkout or offers a feature when that is taken, and the server
+refuses to start anything in a slot (`SLOTS_CLOSED`). One already running can still be
+joined, so changing the setting strands nothing. On: everything below about slots.
+`mux.show.*` and `mux.lagSeconds` say which messages the Mux shows; an error is never
+one of them, so call `toast` for a failure and `say` for progress.
 
 `/chat/mux` is the app's main view: the bare domain redirects there, so does a
 bare `/chat/` (the chat that used to live there is gone), and it is the installed

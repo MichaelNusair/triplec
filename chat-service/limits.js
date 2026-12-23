@@ -1,8 +1,9 @@
 /**
- * How much of the Mux this deployment offers: slots per project, panes, and
- * workspaces per repository. The `mux` key of the deployment's config, whose
+ * How much of the Mux this deployment offers — slots per project, panes,
+ * workspaces per repository — whether slots are opened by people, and which messages
+ * it shows. The `mux` key of the deployment's config, whose
  * defaults and bounds are scripts/mux-config.mjs; it reaches this service as
- * TRIPLEC_MUX_SLOTS, TRIPLEC_MUX_PANES and TRIPLEC_MUX_WORKSPACES (bootstrap.sh on
+ * the TRIPLEC_MUX_* variables below (bootstrap.sh on
  * AWS, deploy/host/config.mjs on a host install).
  *
  * The bounds are repeated here rather than imported, because this directory is what
@@ -12,10 +13,31 @@
  * and a service that would not start over a slot count is worse than one with ten.
  */
 
-export const DEFAULTS = { slots: 10, panes: 8, workspaces: 5 };
-export const BOUNDS = { slots: [1, 32], panes: [1, 16], workspaces: [1, 20] };
+export const DEFAULTS = {
+  slots: 10,
+  panes: 8,
+  workspaces: 5,
+  lagSeconds: 4,
+  slotTerminals: false,
+  show: { lag: false, progress: true, notes: true, details: true, account: true },
+};
+export const BOUNDS = { slots: [1, 32], panes: [1, 16], workspaces: [1, 20], lagSeconds: [1, 600] };
 
-const ENV = { slots: 'TRIPLEC_MUX_SLOTS', panes: 'TRIPLEC_MUX_PANES', workspaces: 'TRIPLEC_MUX_WORKSPACES' };
+const ENV = {
+  slots: 'TRIPLEC_MUX_SLOTS',
+  panes: 'TRIPLEC_MUX_PANES',
+  workspaces: 'TRIPLEC_MUX_WORKSPACES',
+  lagSeconds: 'TRIPLEC_MUX_LAG_SECONDS',
+};
+
+function readFlag(env, name, fallback, log) {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return fallback;
+  if (raw === '1' || raw === 'true') return true;
+  if (raw === '0' || raw === 'false') return false;
+  log(`${name}=${JSON.stringify(raw)} is not true or false; using ${fallback}`);
+  return fallback;
+}
 
 export function readLimits(env = process.env, log = console.warn) {
   const out = {};
@@ -34,6 +56,10 @@ export function readLimits(env = process.env, log = console.warn) {
       out[key] = DEFAULTS[key];
     }
   }
+  out.slotTerminals = readFlag(env, 'TRIPLEC_MUX_SLOT_TERMINALS', DEFAULTS.slotTerminals, log);
+  out.show = Object.fromEntries(Object.entries(DEFAULTS.show).map(([key, fallback]) => [
+    key, readFlag(env, `TRIPLEC_MUX_SHOW_${key.toUpperCase()}`, fallback, log),
+  ]));
   return out;
 }
 
@@ -41,6 +67,10 @@ export const LIMITS = readLimits();
 
 /** The Mux page's <meta name="limits">, filled in when the page is served. */
 export function applyLimits(html, limits = LIMITS) {
-  const value = `slots=${limits.slots} panes=${limits.panes} workspaces=${limits.workspaces}`;
+  const value = [
+    ...['slots', 'panes', 'workspaces', 'lagSeconds'].filter((k) => limits[k] !== undefined).map((k) => `${k}=${limits[k]}`),
+    ...(limits.slotTerminals === undefined ? [] : [`slotTerminals=${Number(limits.slotTerminals)}`]),
+    ...Object.entries(limits.show || {}).map(([k, on]) => `show.${k}=${Number(on)}`),
+  ].join(' ');
   return html.replace(/(<meta name="limits" content=")([^"]*)(")/i, (_, before, _c, after) => `${before}${value}${after}`);
 }

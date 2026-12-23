@@ -412,6 +412,9 @@ export function envPairs(c) {
     ['TRIPLEC_MUX_SLOTS', String(c.mux.slots)],
     ['TRIPLEC_MUX_PANES', String(c.mux.panes)],
     ['TRIPLEC_MUX_WORKSPACES', String(c.mux.workspaces)],
+    ['TRIPLEC_MUX_LAG_SECONDS', String(c.mux.lagSeconds)],
+    ['TRIPLEC_MUX_SLOT_TERMINALS', flag(c.mux.slotTerminals)],
+    ...Object.entries(c.mux.show).map(([key, on]) => [`TRIPLEC_MUX_SHOW_${key.toUpperCase()}`, flag(on)]),
   );
   pairs.push(['CLAUDE_AUTH_MODE', c.claude.authMode]);
   if (c.claude.defaultModel) pairs.push(['ANTHROPIC_MODEL', c.claude.defaultModel]);

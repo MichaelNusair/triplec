@@ -187,6 +187,7 @@ async function startServer(env = {}, { expectExit = false } = {}) {
       GIT_CONFIG_NOSYSTEM: '1',
       USER: 'developer',
       TRIPLEC_MODE: 'host',
+      TRIPLEC_MUX_SLOT_TERMINALS: '1',
       PORT: String(port),
       PROJECTS_ROOT: join(root, 'projects'),
       CLAUDE_HOME: join(home, '.claude'),

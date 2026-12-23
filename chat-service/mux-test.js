@@ -33,6 +33,8 @@ const remotes = await realpath(await mkdtemp(join(tmpdir(), 'triplec-mux-remotes
 
 // session-manager reads these at import time, so they are set before it loads.
 process.env.PROJECTS_ROOT = root;
+// The standing slots, which is the older of the two ways; the other has its own part below.
+process.env.TRIPLEC_MUX_SLOT_TERMINALS = '1';
 process.env.CLAUDE_HOME = join(root, '.claude-home');
 process.env.GIT_AUTHOR_NAME = 'Test';
 process.env.GIT_AUTHOR_EMAIL = 'test@example.com';
@@ -1004,10 +1006,14 @@ console.log('the deployment decides how much of the Mux there is');
   const quiet = () => {};
   const read = (env) => readLimits(env, quiet);
   check('no setting is the defaults: ten slots, eight panes, five workspaces',
-    JSON.stringify(read({})) === JSON.stringify({ slots: 10, panes: 8, workspaces: 5 }));
+    JSON.stringify(read({})) === JSON.stringify(DEFAULTS) && DEFAULTS.slots === 10 && DEFAULTS.panes === 8 && DEFAULTS.workspaces === 5);
   check('each is taken from its own variable',
     JSON.stringify(read({ TRIPLEC_MUX_SLOTS: '20', TRIPLEC_MUX_PANES: '12', TRIPLEC_MUX_WORKSPACES: '2' }))
-      === JSON.stringify({ slots: 20, panes: 12, workspaces: 2 }));
+      === JSON.stringify({ ...DEFAULTS, slots: 20, panes: 12, workspaces: 2 }));
+  check('the recommended way: slots are not opened, and the lag banner is off',
+    DEFAULTS.slotTerminals === false && DEFAULTS.show.lag === false && DEFAULTS.show.progress === true);
+  const chosen = read({ TRIPLEC_MUX_SLOT_TERMINALS: 'true', TRIPLEC_MUX_SHOW_LAG: '1', TRIPLEC_MUX_SHOW_NOTES: 'false', TRIPLEC_MUX_LAG_SECONDS: '9' });
+  check('…and each can be chosen', chosen.slotTerminals && chosen.show.lag && !chosen.show.notes && chosen.lagSeconds === 9, JSON.stringify(chosen));
   const logged = [];
   const bad = readLimits({ TRIPLEC_MUX_SLOTS: '99', TRIPLEC_MUX_PANES: 'lots', TRIPLEC_MUX_WORKSPACES: '0' }, (m) => logged.push(m));
   check('a value out of range falls back to the default rather than stopping the service',
@@ -1021,6 +1027,8 @@ console.log('the deployment decides how much of the Mux there is');
   const boot = readFileSync(join(here, '..', 'infra', 'userdata', 'bootstrap.sh'), 'utf8');
   check('bootstrap.sh hands all three to the chat service',
     ['SLOTS', 'PANES', 'WORKSPACES'].every((k) => boot.includes(`Environment=TRIPLEC_MUX_${k}=$MUX_${k}`)));
+  check('…and every switch', ['LAG_SECONDS', 'SLOT_TERMINALS', ...Object.keys(DEFAULTS.show).map((k) => `SHOW_${k.toUpperCase()}`)]
+    .every((k) => boot.includes(`Environment=TRIPLEC_MUX_${k}=$MUX_${k}`)));
   check("…from the payload's config", ['slots', 'panes', 'workspaces'].every((k) => boot.includes(`.mux.${k} // empty`)));
 
   const html = applyLimits(page, { slots: 4, panes: 4, workspaces: 2 });
@@ -1040,6 +1048,60 @@ console.log('the deployment decides how much of the Mux there is');
   check('…a saved layout of eight it cannot show falls back to two', mux?.state.layout === 2, mux?.state.layout);
   const layouts = [...w.document.querySelectorAll('[data-layout]')].map((b) => b.dataset.layout).join(',');
   check('…and offers only the layouts that fit', layouts === '1,2,3,4', layouts);
+  w.close();
+}
+
+console.log('mux: slots are not for opening');
+{
+  const { applyLimits, DEFAULTS } = await import('./limits.js');
+  const html = applyLimits(readFileSync(join(here, 'public', 'mux.html'), 'utf8'), DEFAULTS);
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://claude.example.com/chat/mux' });
+  const w = dom.window;
+  const calls = [];
+  const path = '/workspace/projects/demo';
+  let projects = [{ name: 'demo', path, sessions: [] }];
+  let rootTerminal = false;
+  w.fetch = (url, options = {}) => {
+    calls.push({ url: String(url), body: options.body });
+    const reply = (body, ok = true) => Promise.resolve({ ok, status: ok ? 200 : 409, json: () => Promise.resolve(body) });
+    if (String(url).startsWith('/api/projects/add-workspace')) {
+      const ws = { name: 'demo--fix-login', path: `${path}--fix-login`, sessions: [], workspace: { parent: 'demo', name: 'Fix login', branch: null } };
+      projects = [...projects, ws];
+      return reply({ project: { ...ws, steps: [] } });
+    }
+    if (String(url).startsWith('/api/projects')) return reply({ projects });
+    if (String(url).startsWith('/api/slots')) {
+      const own = String(url).endsWith('project=demo');
+      return reply({ enabled: true, count: 10, rootTerminal: own && rootTerminal, slots: own ? [
+        { n: 4, cwd: `${path}/.claude/worktrees/slot-4`, created: true, terminal: true, dirty: 0, unpushed: 0 }] : [] });
+    }
+    return reply({});
+  };
+  w.Notification = undefined;
+  let asked = 0;
+  w.prompt = () => { asked++; return 'Fix login'; };
+  w.localStorage.setItem('triplec-mux', JSON.stringify({ layout: 2, expanded: ['demo'] }));
+  w.eval(readFileSync(join(here, 'public', 'mux.js'), 'utf8'));
+  await new Promise((r) => setTimeout(r, 100));
+  const mux = w.__muxForTest;
+  const rows = [...w.document.querySelectorAll('.mux-slot')];
+  check('a project shows its checkout, and only a slot something still runs in', rows.length === 2, rows.length);
+  check('the checkout is an ordinary place to work', !rows[0].classList.contains('view-only') && !/read-only/.test(rows[0].textContent));
+  check('a slot offers nothing new to start', !rows[1].querySelector('.mux-add:not(.mux-shell)'));
+  await mux.newInProject('demo');
+  check('+ starts in the checkout first, asking nothing', mux.state.panes[0].cwd === path && mux.state.panes[0].slot === 0 && asked === 0);
+  rootTerminal = true;
+  await mux.newInProject('demo');
+  check('…and when that is taken, makes a feature and opens its terminal beside it',
+    asked === 1 && mux.state.panes[1].project === 'demo--fix-login' && mux.state.panes[1].slot === 0 && mux.state.panes[0].cwd === path,
+    JSON.stringify(mux.state.panes.map((p) => p.cwd)));
+  await mux.startIn(0, 'demo', { n: 7, cwd: `${path}/.claude/worktrees/slot-7` }, 'terminal');
+  check('a slot is not opened, and nothing asks the server to make one', mux.state.panes[0].slot === 0
+    && !calls.some((c) => c.url.startsWith('/api/slots/prepare')));
+  mux.pending.set(99, { url: '/api/slow', started: Date.now() - 60_000 });
+  mux.paintLate();
+  check('the lag banner stays hidden, and the load is not polled for it', w.document.querySelector('#mux-wait').hidden
+    && !calls.some((c) => c.url.startsWith('/api/load')));
   w.close();
 }
 

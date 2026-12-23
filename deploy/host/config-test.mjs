@@ -180,6 +180,10 @@ test('mux.slots, panes and workspaces are whole numbers in range, and reach the 
   rejects(withChange('mux', { panes: 0 }), 'mux.panes', /1 to 16/);
   rejects(withChange('mux', { workspaces: 2.5 }), 'mux.workspaces');
   rejects(withChange('mux', { slot: 4 }), 'mux.slot', /unknown key/);
+  rejects(withChange('mux', { slotTerminals: 'yes' }), 'mux.slotTerminals', /true or false/);
+  rejects(withChange('mux', { show: { lags: true } }), 'mux.show.lags', /unknown key/);
+  const quiet = env(withChange('mux', { slotTerminals: true, show: { notes: false } }));
+  assert.deepEqual([quiet.TRIPLEC_MUX_SLOT_TERMINALS, quiet.TRIPLEC_MUX_SHOW_NOTES, quiet.TRIPLEC_MUX_SHOW_DETAILS], ['1', '0', '1']);
   const e = env(withChange('mux', { slots: 4, panes: 12, workspaces: 2 }));
   assert.deepEqual([e.TRIPLEC_MUX_SLOTS, e.TRIPLEC_MUX_PANES, e.TRIPLEC_MUX_WORKSPACES], ['4', '12', '2']);
 });
@@ -242,6 +246,13 @@ test('env: the default contract, exactly', () => {
     ['TRIPLEC_MUX_SLOTS', '10'],
     ['TRIPLEC_MUX_PANES', '8'],
     ['TRIPLEC_MUX_WORKSPACES', '5'],
+    ['TRIPLEC_MUX_LAG_SECONDS', '4'],
+    ['TRIPLEC_MUX_SLOT_TERMINALS', '0'],
+    ['TRIPLEC_MUX_SHOW_LAG', '0'],
+    ['TRIPLEC_MUX_SHOW_PROGRESS', '1'],
+    ['TRIPLEC_MUX_SHOW_NOTES', '1'],
+    ['TRIPLEC_MUX_SHOW_DETAILS', '1'],
+    ['TRIPLEC_MUX_SHOW_ACCOUNT', '1'],
     ['CLAUDE_AUTH_MODE', 'login'],
     ['TRIPLEC_LOGIN_PATH', '1'],
     ['PORT', '9997'],

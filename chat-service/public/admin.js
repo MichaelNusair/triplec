@@ -566,15 +566,101 @@ const SCOPE_NOTE = {
   box: 'applies when you press Apply',
   stack: 'needs a full deploy',
 };
-const ENUMS = { 'autoUpdate.mode': ['off', 'notify', 'install'] };
-const settings = { built: false, dirty: new Map(), saving: false, last: null, fieldsKey: '' };
+/*
+ * The menu. Each tab takes the keys that match and are not taken by a tab above it;
+ * the last takes whatever is left, so a key nobody described here still has a place.
+ * A tab with no key in this deployment (AWS and a host install differ) is not drawn.
+ */
+const TABS = [
+  { id: 'mux', title: 'Sessions', about: 'How work is laid out on the Mux.', match: /^(mux\.(slotTerminals|workspaces|slots|panes))$/ },
+  { id: 'messages', title: 'Messages', about: 'What the Mux tells you. Errors are always shown.', match: /^mux\./ },
+  { id: 'claude', title: 'Claude', about: 'The model and how much it may do by itself.', match: /^(claude\..*|defaultModel|permissionMode|effortLevel)$/ },
+  { id: 'updates', title: 'Updates', about: 'How this box keeps itself up to date.', match: /^autoUpdate\./ },
+  { id: 'features', title: 'Features', about: 'Parts of TripleC this box has.', match: /^features\./ },
+  { id: 'browser', title: 'Browser', about: 'The Chrome that runs on this box.', match: /^browser\./ },
+  { id: 'signin', title: 'Sign-in', about: 'Who can open this box. A mistake here can lock you out.', match: /^(auth|oidc)\.|^(authMode|allowedCidrs|instanceAdminAccess)$/ },
+  { id: 'identity', title: 'Name & projects', about: 'What the app and its commits are called, and the projects it lists.', match: /^(pwa\..*|gitUser.*|projects|projectsRoot)$/ },
+  { id: 'site', title: 'Site & security', about: 'The landing site and the security stack.', match: /^(landing|security|deployFrom)\./ },
+  { id: 'machine', title: 'Machine', about: 'Addresses, sizes and folders. Rarely changed.', match: /./ },
+];
+const tabOf = (p) => TABS.find((t) => t.match.test(p)).id;
 
-const sectionOf = (p) => (p.includes('.') ? p.split('.')[0] : 'general');
-const labelOf = (p) => (p.includes('.') ? p.split('.').slice(1).join('.') : p);
-const SECTION_TITLE = { general: 'General', oidc: 'Sign-in (OIDC)', pwa: 'App', autoUpdate: 'Auto-update', security: 'Security stack', landing: 'Landing site', deployFrom: 'Deploy box' };
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+/** The values a key may have, as [value, words]; the current one is added if missing. */
+const CHOICES = {
+  'autoUpdate.mode': [['off', 'Off'], ['notify', 'Tell me, don\'t install'], ['install', 'Install by itself']],
+  'mux.slotTerminals': [[false, 'Its own clone (recommended)'], [true, 'A worktree slot']],
+  'claude.authMode': [['login', 'Claude login'], ['bedrock', 'Amazon Bedrock'], ['vertex', 'Google Vertex AI'], ['apiKey', 'API key']],
+  'claude.permissionMode': ['manual', 'acceptEdits', 'auto', 'plan', 'dontAsk', 'bypassPermissions'].map((v) => [v, v]),
+  permissionMode: ['default', 'acceptEdits', 'plan', 'bypassPermissions'].map((v) => [v, v]),
+  'claude.effort': EFFORTS.map((v) => [v, v]),
+  authMode: [['password', 'Password'], ['oidc', 'Company sign-in (OIDC)']],
+  'browser.scale': [[1, '1× (smooth)'], [2, '2× (sharp, slower)']],
+};
+
+/** What each key is, in words. One not here is shown by its own name. */
+const WORDS = {
+  'mux.slotTerminals': ['A second session opens in', 'Features keep people\'s sessions apart and leave worktrees to Claude. Slots are the older way: numbered worktrees you open yourself.'],
+  'mux.workspaces': ['Clones per repository', 'The project itself plus its features.'],
+  'mux.slots': ['Slots per project', 'Only used when a second session opens in a slot.'],
+  'mux.panes': ['Panes', 'How many terminals the Mux can hold, across all its windows.'],
+  maxLiveSessions: ['Live sessions', 'No longer used.'],
+  'mux.show.lag': ['Waiting for the server', 'The banner that explains a slow answer.'],
+  'mux.lagSeconds': ['Show that banner after', 'Seconds without an answer.'],
+  'mux.show.progress': ['Progress', 'Short messages that something started or finished.'],
+  'mux.show.notes': ['Notes in a pane', 'What a new session was started on.'],
+  'mux.show.details': ['Sidebar details', 'Branch, changed files and unpushed commits under each row.'],
+  'mux.show.account': ['Claude account', 'Whether a terminal is on the personal or the organization account.'],
+  'claude.authMode': ['How Claude signs in', ''],
+  'claude.defaultModel': ['Default model', 'Empty is Claude Code\'s own choice.'],
+  defaultModel: ['Default model', ''],
+  'claude.permissionMode': ['Permission mode', 'No longer used: terminals take ~/.claude/settings.json.'],
+  permissionMode: ['Permission mode', 'What Claude may do without asking.'],
+  'claude.effort': ['Effort', 'No longer used: terminals take ~/.claude/settings.json.'],
+  effortLevel: ['Effort', ''],
+  'claude.loginShellPath': ['Use my shell\'s PATH', 'So tools installed for your shell are found.'],
+  'claude.vertex.projectId': ['Vertex project', 'Only with Google Vertex AI.'],
+  'claude.vertex.region': ['Vertex region', 'Only with Google Vertex AI.'],
+  'autoUpdate.mode': ['When there is an update', ''],
+  'autoUpdate.repo': ['Repository', ''],
+  'autoUpdate.branch': ['Branch', ''],
+  'autoUpdate.soakHours': ['Wait before installing', 'Hours a new version must be out first.'],
+  'autoUpdate.window': ['Only between', 'A daily time window. Empty is any time.'],
+  'autoUpdate.idleMinutes': ['Only when quiet for', 'Minutes with nobody using the app.'],
+  'autoUpdate.checkMinutes': ['Check every', 'Minutes.'],
+  'autoUpdate.push': ['Notify my devices', ''],
+  'features.editor': ['Editor', 'VS Code in the browser.'],
+  'features.voice': ['Voice', 'Dictation on this box.'],
+  'features.polish': ['Tidy dictation', 'Needs Amazon Bedrock.'],
+  'features.push': ['Notifications', 'Tell your devices when a turn ends.'],
+  'features.mux': ['Mux', 'The main view.'],
+  'features.admin': ['This page', 'Turning it off removes this page. Only the config file brings it back.'],
+  'features.retire': ['Delete projects', 'Push and delete a project from the Mux.'],
+  'features.browser': ['Browser', 'A Chrome that Claude can drive.'],
+  'browser.enabled': ['Browser', 'A Chrome that Claude can drive.'],
+  'browser.account': ['Google account', 'Whose Chrome profile opens. Empty is the last one used.'],
+  'browser.scale': ['Sharpness', ''],
+  'browser.fps': ['Frames per second', '60 is smoother and uses more CPU.'],
+  'pwa.name': ['App name', 'Shown in titles and on the home screen.'],
+  gitUserName: ['Git name', 'Who commits are from.'],
+  gitUserEmail: ['Git email', ''],
+  projects: ['Projects', 'The repositories on this box, as JSON.'],
+  projectsRoot: ['Projects folder', 'Where new projects are cloned.'],
+  allowedCidrs: ['Allowed networks', 'Address ranges that can reach the box.'],
+};
+
+const settings = { built: false, dirty: new Map(), saving: false, last: null, fieldsKey: '', tab: null, filter: '' };
+const TAB_KEY = 'triplec-settings-tab';
+
+const labelOf = (p) => WORDS[p]?.[0] || (p.includes('.') ? p.split('.').slice(1).join('.') : p);
+const choicesOf = (f) => {
+  const known = CHOICES[f.path];
+  if (!known) return null;
+  return known.some(([v]) => v === f.value) ? known : [...known, [f.value, String(f.value)]];
+};
 
 function kindOf(f) {
-  if (ENUMS[f.path]) return 'enum';
+  if (CHOICES[f.path]) return 'enum';
   const v = f.file ?? f.value;
   if (typeof v === 'boolean') return 'bool';
   if (typeof v === 'number') return 'number';
@@ -586,8 +672,9 @@ function kindOf(f) {
 function inputFor(f) {
   const kind = kindOf(f);
   const name = escapeHtml(f.path);
-  if (kind === 'enum') return `<select name="${name}">${ENUMS[f.path].map((o) => `<option value="${o}">${o}</option>`).join('')}</select>`;
-  if (kind === 'bool') return `<input type="checkbox" name="${name}">`;
+  // A choice's value is its JSON, so true, 2 and "2" stay what they are.
+  if (kind === 'enum') return `<select name="${name}">${choicesOf(f).map(([v, words]) => `<option value="${escapeHtml(JSON.stringify(v))}">${escapeHtml(words)}</option>`).join('')}</select>`;
+  if (kind === 'bool') return `<input type="checkbox" class="switch" name="${name}">`;
   if (kind === 'number') return `<input type="number" name="${name}" step="1">`;
   if (kind === 'list') return `<textarea name="${name}" rows="2" placeholder="one per line"></textarea>`;
   if (kind === 'json') return `<textarea name="${name}" rows="3" spellcheck="false"></textarea>`;
@@ -597,6 +684,7 @@ function inputFor(f) {
 function readField(form, f) {
   const el = form.elements[f.path];
   const kind = kindOf(f);
+  if (kind === 'enum') return JSON.parse(el.value);
   if (kind === 'bool') return el.checked;
   if (kind === 'number') return el.value === '' ? null : Number(el.value);
   if (kind === 'list') return el.value.split('\n').map((x) => x.trim()).filter(Boolean);
@@ -614,31 +702,44 @@ function writeField(form, f) {
   const el = form.elements[f.path];
   const kind = kindOf(f);
   const v = f.value;
-  if (kind === 'bool') el.checked = Boolean(v);
+  if (kind === 'enum') el.value = JSON.stringify(v);
+  else if (kind === 'bool') el.checked = Boolean(v);
   else if (kind === 'list') el.value = (v || []).join('\n');
   else if (kind === 'json') el.value = JSON.stringify(v, null, 1);
   else el.value = v ?? '';
 }
 
 function buildSettings(form, config) {
-  const groups = new Map();
-  for (const f of config.fields) {
-    const key = sectionOf(f.path);
-    groups.set(key, [...(groups.get(key) || []), f]);
-  }
+  // In the order WORDS has them, which puts what people change first; the rest after.
+  const order = Object.keys(WORDS);
+  const rank = (f) => (order.indexOf(f.path) + 1 || order.length + 1);
+  const groups = TABS.map((t) => ({ ...t, fields: config.fields.filter((f) => tabOf(f.path) === t.id).sort((a, b) => rank(a) - rank(b)) }))
+    .filter((t) => t.fields.length);
   form.innerHTML = `
     <div class="settings-intro"></div>
-    ${[...groups].map(([key, fields]) => `
-      <details class="settings-group" data-section="${escapeHtml(key)}"${key === 'general' || key === 'autoUpdate' ? ' open' : ''}>
-        <summary>${escapeHtml(SECTION_TITLE[key] || key)}<span class="settings-count"></span></summary>
-        ${fields.map((f) => `
-          <label class="setting" data-key="${escapeHtml(f.path)}">
+    <input type="search" class="settings-search" placeholder="Search all settings" aria-label="Search all settings">
+    <div class="settings-body">
+      <div class="settings-tabs" role="tablist" aria-label="Settings">
+        ${groups.map((t) => `<button type="button" role="tab" id="tab-${t.id}" aria-controls="panel-${t.id}" data-tab="${t.id}">
+          <span>${escapeHtml(t.title)}</span><span class="settings-count"></span></button>`).join('')}
+      </div>
+      <div class="settings-panels">
+        ${groups.map((t) => `
+        <section class="settings-group" role="tabpanel" id="panel-${t.id}" aria-labelledby="tab-${t.id}" data-section="${t.id}">
+          <h3>${escapeHtml(t.title)}</h3>
+          <p class="settings-about">${escapeHtml(t.about)}</p>
+          ${t.fields.map((f) => `
+          <label class="setting kind-${kindOf(f)}" data-key="${escapeHtml(f.path)}">
             <span class="setting-label">${escapeHtml(labelOf(f.path))}<span class="setting-origin"></span></span>
             <span class="setting-input">${inputFor(f)}</span>
-            <span class="setting-note"><span class="setting-scope ${f.scope}">${SCOPE_NOTE[f.scope]}</span><span class="setting-file"></span>
-              <button type="button" class="setting-reset hidden" data-reset="${escapeHtml(f.path)}">use the file's</button></span>
+            <span class="setting-note">${WORDS[f.path]?.[1] ? `<span class="setting-help">${escapeHtml(WORDS[f.path][1])}</span>` : ''}
+              <span class="setting-meta"><code>${escapeHtml(f.path)}</code> <span class="setting-scope ${f.scope}">${SCOPE_NOTE[f.scope]}</span><span class="setting-file"></span>
+              <button type="button" class="setting-reset hidden" data-reset="${escapeHtml(f.path)}">use the file's</button></span></span>
           </label>`).join('')}
-      </details>`).join('')}
+        </section>`).join('')}
+        <p class="settings-none hidden">No setting matches.</p>
+      </div>
+    </div>
     <div class="settings-bar">
       <p class="settings-status" role="status"></p>
       <div class="settings-actions">
@@ -648,7 +749,46 @@ function buildSettings(form, config) {
       </div>
       <p class="settings-pending hidden"></p>
     </div>`;
+  let wanted = settings.tab;
+  try {
+    wanted ||= localStorage.getItem(TAB_KEY);
+  } catch {
+    /* storage blocked: the first tab */
+  }
+  settings.tab = groups.some((t) => t.id === wanted) ? wanted : groups[0].id;
+  settings.filter = '';
+  showTab(form);
+  if (settings.built) {
+    settings.fieldsKey = config.fields.map((f) => f.path).join('|');
+    return; // the form's own listeners are already on it
+  }
+  form.addEventListener('click', (e) => {
+    const tab = e.target?.closest?.('[data-tab]')?.dataset.tab;
+    if (tab) pickTab(form, tab);
+    if (e.target?.classList?.contains('settings-revert')) {
+      settings.dirty.clear();
+      for (const f of settings.last.fields) writeField(form, f);
+      paintSettings(form);
+    }
+    if (e.target?.classList?.contains('settings-apply')) applySettings();
+  });
+  // As a tab list is expected to work: the arrows move along it.
+  form.addEventListener('keydown', (e) => {
+    if (!e.target?.dataset?.tab) return;
+    const tabs = [...form.querySelectorAll('[data-tab]')];
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const next = tabs[(tabs.indexOf(e.target) + step + tabs.length) % tabs.length];
+    pickTab(form, next.dataset.tab);
+    next.focus();
+  });
   form.addEventListener('input', (e) => {
+    if (e.target?.classList?.contains('settings-search')) {
+      settings.filter = e.target.value.trim().toLowerCase();
+      showTab(form);
+      return;
+    }
     const p = e.target?.name;
     if (!p) return;
     settings.dirty.set(p, true);
@@ -669,14 +809,45 @@ function buildSettings(form, config) {
     e.preventDefault();
     postSettings(form, { reset: [p] });
   });
-  form.querySelector('.settings-revert').addEventListener('click', () => {
-    settings.dirty.clear();
-    for (const f of settings.last.fields) writeField(form, f);
-    paintSettings(form);
-  });
-  form.querySelector('.settings-apply').addEventListener('click', applySettings);
   settings.built = true;
   settings.fieldsKey = config.fields.map((f) => f.path).join('|');
+}
+
+function pickTab(form, tab) {
+  settings.tab = tab;
+  settings.filter = '';
+  form.querySelector('.settings-search').value = '';
+  try {
+    localStorage.setItem(TAB_KEY, tab);
+  } catch {
+    /* not remembered */
+  }
+  showTab(form);
+}
+
+/** One tab's settings, or, with something typed in the search, every match. */
+function showTab(form) {
+  const words = settings.filter.split(/\s+/).filter(Boolean);
+  let shown = 0;
+  for (const panel of form.querySelectorAll('.settings-group')) {
+    let here = 0;
+    for (const row of panel.querySelectorAll('.setting')) {
+      const p = row.dataset.key;
+      const text = `${p} ${labelOf(p)} ${WORDS[p]?.[1] || ''}`.toLowerCase();
+      const hit = words.every((w) => text.includes(w));
+      row.classList.toggle('hidden', !hit);
+      here += hit;
+    }
+    const on = words.length ? here > 0 : panel.dataset.section === settings.tab;
+    panel.classList.toggle('hidden', !on);
+    if (on) shown += here;
+  }
+  form.querySelector('.settings-none').classList.toggle('hidden', shown > 0);
+  for (const tab of form.querySelectorAll('[data-tab]')) {
+    const on = !words.length && tab.dataset.tab === settings.tab;
+    tab.setAttribute('aria-selected', String(on));
+    tab.tabIndex = tab.dataset.tab === settings.tab ? 0 : -1;
+  }
 }
 
 function paintSettings(form) {
@@ -692,9 +863,13 @@ function paintSettings(form) {
     row.querySelector('.setting-file').textContent = f.changed ? ` · the file says ${shown(f.file)}` : '';
     row.querySelector('.setting-reset').classList.toggle('hidden', !f.changed);
   }
-  for (const group of form.querySelectorAll('.settings-group')) {
-    const n = group.querySelectorAll('.setting.changed').length;
-    group.querySelector('.settings-count').textContent = n ? ` · ${n} set here` : '';
+  for (const tab of form.querySelectorAll('[data-tab]')) {
+    const panel = form.querySelector(`#panel-${tab.dataset.tab}`);
+    const unsaved = panel.querySelectorAll('.setting.dirty').length;
+    const n = panel.querySelectorAll('.setting.changed').length;
+    const count = tab.querySelector('.settings-count');
+    count.textContent = unsaved ? '●' : n || '';
+    count.title = unsaved ? 'Not saved yet' : n ? `${n} set here` : '';
   }
   const dirty = settings.dirty.size;
   form.querySelector('.settings-save').disabled = !dirty || settings.saving;
@@ -710,7 +885,7 @@ function paintSettings(form) {
   const status = form.querySelector('.settings-status');
   const applied = settings.applied;
   if (dirty) status.textContent = 'Not saved yet.';
-  else if (applyPaths.length) status.textContent = `Saved, not installed yet: ${applyPaths.join(', ')}. Apply reinstalls this box with them and restarts the chat service, which ends any chat turn in progress; terminals and the editor keep running. If the app then answers without a login, the previous settings are put back.`;
+  else if (applyPaths.length) status.textContent = `Saved, not installed yet: ${applyPaths.map(labelOf).join(', ')}. Apply restarts the chat service; terminals and the editor keep running.`;
   else if (applied?.outcome === 'failed') status.textContent = `The last apply failed: ${applied.detail}`;
   else status.textContent = 'Saved here, a setting lasts across deploys until that key changes in the config file, which then wins.';
 
@@ -753,7 +928,7 @@ async function postSettings(form, body) {
 
 async function applySettings() {
   const paths = settings.last?.pendingApply || [];
-  if (!confirm(`Install ${paths.join(', ')} on this box now?\n\nThis restarts the chat service, which serves these pages. Terminals and the editor keep running.`)) return;
+  if (!confirm(`Install ${paths.map(labelOf).join(', ')} on this box now?\n\nThis restarts the chat service, which serves these pages. Terminals and the editor keep running.`)) return;
   settings.applying = true;
   paintSettings($('#settings-form'));
   try {
@@ -777,6 +952,7 @@ function renderSettings(config, applied) {
   const show = Boolean(config?.fields?.length);
   form.classList.toggle('hidden', !show);
   $('#settings-label').classList.toggle('hidden', !config);
+  $('#btn-settings').classList.toggle('hidden', !config);
   $('#settings-error').classList.toggle('hidden', !config?.error);
   $('#settings-error').textContent = config?.error ? `Settings could not be read: ${config.error}` : '';
   if (!show) return;
@@ -973,6 +1149,7 @@ async function refresh() {
 }
 
 $('#btn-refresh').addEventListener('click', refresh);
+$('#btn-settings').addEventListener('click', () => $('#settings-label').scrollIntoView({ behavior: 'smooth', block: 'start' }));
 for (const kind of Object.keys(SURFACES)) {
   $(`#stop-all-${kind}`).addEventListener('click', () => stopAll(kind));
 }

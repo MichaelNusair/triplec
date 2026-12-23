@@ -78,7 +78,7 @@ under **Updates**: the mode and every caution, what is installed and what the
 branch tip is, when the next check is, and what the last run did. A failed or
 held update is also one of the findings at the top.
 
-The settings can be changed there too, under **Settings → Auto-update**, with
+The settings can be changed there too, under **Settings → Updates**, with
 no file to edit and no deploy: the next timer run uses them. That is the same
 mechanism as every other setting on the page; see [Changing settings from the
 box page](DEPLOY.md#changing-settings-from-the-box-page).

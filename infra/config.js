@@ -19,7 +19,7 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { AUTO_UPDATE_DEFAULTS, validateAutoUpdate, resolveAutoUpdate } from '../scripts/auto-update-config.mjs';
 import { AWS_FILE, layer, readStore } from '../scripts/box-config.mjs';
-import { MUX_DEFAULTS, muxErrors } from '../scripts/mux-config.mjs';
+import { MUX_DEFAULTS, muxErrors, resolveMux } from '../scripts/mux-config.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, '..');
@@ -230,6 +230,7 @@ const DEFAULTS = {
    * workspaces — full clones of one repository on a branch of their own, counting
    * the original. Ceilings, not quotas: a slot is made on first use and a workspace
    * only when asked for. Lowering one hides what is above it and deletes nothing.
+   * `slotTerminals` and `show` are how it behaves and what it says.
    *
    * Ranges and the one definition are in scripts/mux-config.mjs, shared with a host
    * install. It reaches the box in the payload, like `browser`, and the box applies
@@ -500,7 +501,7 @@ export function resolveConfig(fromFile, { env = process.env, quiet = false, repo
     deployFrom: { ...DEFAULTS.deployFrom, ...(fromFile.deployFrom || {}) },
     security: { ...DEFAULTS.security, ...(fromFile.security || {}) },
     browser: { ...DEFAULTS.browser, ...(fromFile.browser || {}) },
-    mux: { ...DEFAULTS.mux, ...(fromFile.mux || {}) },
+    mux: resolveMux(fromFile.mux),
     // Validated on the file's own value below, so an unknown key in it is caught
     // rather than merged over and forgotten.
     autoUpdate: fromFile.autoUpdate,

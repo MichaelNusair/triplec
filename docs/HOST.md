@@ -52,7 +52,9 @@ over SSH. Hooks run under every permission mode, `bypassPermissions` included:
 verified with a project `PreToolUse` hook that exits 2, which blocked a `Write` in
 `bypassPermissions` and surfaced the hook's own message.
 
-**Slots.** A registered project gets `slots.count` worktrees (at most `mux.slots`,
+**Slots** are made and opened only with `mux.slotTerminals` on. It is off by default: a
+project has one terminal in its checkout, a second one is a workspace, and worktrees are
+Claude's own. The rest of this paragraph is about having it on. A registered project gets `slots.count` worktrees (at most `mux.slots`,
 ten by default) under `.claude/worktrees/slot-N`, each on a branch of that name.
 `slots.postCreate` is a shell command run once in a newly created slot — install
 dependencies, so the repository's commit hooks can run there — in the background
@@ -147,7 +149,8 @@ use one plan until it is capped and another only after that:
 
 1. Keep the **second** account as the saved login (`claude auth login`).
 2. Run `~/.local/share/triplec/bin/triplec-accounts login`, which takes a token from
-   `claude setup-token` made while signed in to the **first** account. It is kept
+   `claude setup-token` made while signed in to the **first** account, and saves it
+   only if Claude accepts it. It is kept
    in `~/.config/triplec/claude-personal-token`, readable only by you.
 
 From then on every Claude that `cc` or the Mux starts is run by
@@ -159,6 +162,8 @@ From then on every Claude that `cc` or the Mux starts is run by
   both accounts are capped it stays where it is and Claude Code waits as usual.
 - After the first resets, new sessions start on it. A session on the second returns
   once it has been idle for 30 minutes with no command running.
+- A token Claude refuses (expired, revoked) is treated as capped for an hour, so the
+  session carries on with the second account.
 - Any plan limit counts as capped, a single model's weekly one included.
 
 `triplec-accounts status` lists the caps and each running session's account, and the

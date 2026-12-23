@@ -50,16 +50,29 @@
   const STORE_KEY = 'triplec-mux';
   // How much of the Mux this deployment offers — its `mux` setting, which server.js
   // writes into <meta name="limits"> as "slots=10 panes=8 workspaces=5". A page
-  // served without it (an old server, a test) gets those defaults.
+  // served without it (an old server, a test) gets those defaults, and one that says
+  // nothing of slotTerminals or show.* gets what every server did before they existed.
   const LIMITS = (() => {
-    const out = { slots: 10, panes: 8, workspaces: 5 };
+    const out = {
+      slots: 10, panes: 8, workspaces: 5, lagSeconds: 4,
+      slotTerminals: true,
+      show: { lag: true, progress: true, notes: true, details: true, account: true },
+    };
     const raw = document.querySelector('meta[name="limits"]')?.content || '';
-    for (const [, key, n] of raw.matchAll(/(slots|panes|workspaces)=(\d+)/g)) {
+    for (const [, key, n] of raw.matchAll(/(slots|panes|workspaces|lagSeconds)=(\d+)/g)) {
       if (Number(n) >= 1) out[key] = Number(n);
+    }
+    for (const [, key, on] of raw.matchAll(/(slotTerminals|show\.\w+)=([01])/g)) {
+      if (key === 'slotTerminals') out.slotTerminals = on === '1';
+      else out.show[key.slice('show.'.length)] = on === '1';
     }
     return out;
   })();
   const PANES = LIMITS.panes;
+  // Whether people open terminals in slots. Off, a worktree is Claude's own affair: a
+  // project has its checkout's terminal, and a second one is a feature's.
+  const SLOT_TERMINALS = LIMITS.slotTerminals;
+  const SHOW = LIMITS.show;
   // A window cannot show more panes than the deployment has, so a layout bigger
   // than that is not offered.
   const LAYOUTS = Object.fromEntries(
@@ -290,7 +303,7 @@
    * load.js), polled while nothing is wrong, and says what that reading and its age
    * mean once a read has been out for LATE_MS.
    */
-  const LATE_MS = 4000;
+  const LATE_MS = LIMITS.lagSeconds * 1000;
   const LOAD_POLL_MS = 5000;
   // A reading older than this is the server not answering even that.
   const LOAD_STALE_MS = 12000;
@@ -306,7 +319,8 @@
   }
 
   async function pollLoad() {
-    if (loadInFlight) return;
+    // Read only to explain a wait, so not at all when the wait is not shown.
+    if (loadInFlight || !SHOW.lag) return;
     loadInFlight = true;
     try {
       // Not through api(): this request is the explanation, not something to explain.
@@ -372,7 +386,7 @@
     let oldest = null;
     for (const p of pending.values()) if (!oldest || p.started < oldest.started) oldest = p;
     const waited = oldest ? now - oldest.started : 0;
-    if (waited < LATE_MS) {
+    if (!SHOW.lag || waited < LATE_MS) {
       el.hidden = true;
       return;
     }
@@ -604,7 +618,7 @@
    * building: its terminal is for questions and looking around. Feature work belongs in a slot, because every other session on the box
    * shares that checkout's one working tree.
    */
-  const slotsOn = (name) => state.slots.get(name)?.enabled;
+  const slotsOn = (name) => SLOT_TERMINALS && state.slots.get(name)?.enabled;
   const MAIN_TERMINAL_NOTE = 'Main checkout: for reading and questions. Build features in a slot — '
     + 'every other session on this box shares this working tree.';
 
@@ -667,7 +681,7 @@
         + (waiting ? `<span class="mux-count attention">${waiting}</span>` : '')
         + (working ? `<span class="mux-count working">${working}</span>` : '');
       $('.mux-pname', toggle).textContent = ws ? ws.name : project.name;
-      if (ws) toggle.title = `${ws.parent}'s feature "${ws.name}" — its own clone${ws.branch ? `, on ${ws.branch}` : ''}, with its own slots`;
+      if (ws) toggle.title = `${ws.parent}'s feature "${ws.name}" — its own clone${ws.branch ? `, on ${ws.branch}` : ''}${SLOT_TERMINALS ? ', with its own slots' : ''}`;
       toggle.addEventListener('click', () => {
         if (state.expanded.has(project.name)) state.expanded.delete(project.name);
         else {
@@ -680,12 +694,14 @@
       const add = document.createElement('button');
       add.type = 'button';
       add.className = 'mux-add';
-      add.title = `New ${kindLabel(state.newKind)} in a free slot of ${project.name}`;
+      add.title = SLOT_TERMINALS ? `New ${kindLabel(state.newKind)} in a free slot of ${project.name}`
+        : `New ${kindLabel(state.newKind)} in ${project.name}, or in a new feature when it has one`;
       add.setAttribute('aria-label', add.title);
       add.textContent = '+';
       add.addEventListener('click', () => {
         closeSide();
-        newInFreeSlot(project.name);
+        if (SLOT_TERMINALS) newInFreeSlot(project.name);
+        else newInProject(project.name);
       });
       const manage = document.createElement('button');
       manage.type = 'button';
@@ -700,8 +716,8 @@
       if (open) {
         const slots = state.slots.get(project.name);
         if (!slots) {
-          group.insertAdjacentHTML('beforeend', '<div class="mux-empty small">Loading slots…</div>');
-        } else if (!slots.enabled) {
+          group.insertAdjacentHTML('beforeend', `<div class="mux-empty small">Loading${SLOT_TERMINALS ? ' slots' : ''}…</div>`);
+        } else if (!slots.enabled && SLOT_TERMINALS) {
           group.insertAdjacentHTML('beforeend',
             '<div class="mux-empty small">No git repository at the root, so no slots — everything runs in the project itself.</div>');
         }
@@ -724,6 +740,8 @@
     // the slots. What is already running there can be opened, and a terminal can be
     // started there for read-only work.
     const viewOnly = place.n === 0 && Boolean(slotsOn(project.name));
+    // With slots not for opening, one is listed only while something still runs in it.
+    const closed = place.n > 0 && !SLOT_TERMINALS;
     const latest = latestSession(project.name, place.cwd);
     // In a pane here or in the other window's: either way it has a number.
     const inPane = state.panes.findIndex((p) => p.cwd === place.cwd);
@@ -733,7 +751,7 @@
       || latest?.title
       || (place.created ? 'Nothing yet' : 'Not created yet');
     const facts = [];
-    if (place.terminal) facts.push(place.account ? `terminal, ${place.account} account` : 'terminal');
+    if (place.terminal) facts.push(place.account && SHOW.account ? `terminal, ${place.account} account` : 'terminal');
     if (place.shell) facts.push('shell');
     if (place.n && place.branch && place.branch !== `slot-${place.n}`) facts.push(place.branch);
     if (place.dirty) facts.push(`${place.dirty} changed`);
@@ -756,14 +774,16 @@
     $('.mux-slot-name', main).textContent = slotLabel(place.n) + (viewOnly ? ' · read-only work' : '')
       + (inPane >= 0 ? ` · pane ${inPane + 1}` : '');
     $('.mux-slot-title', main).textContent = title;
-    $('.mux-slot-facts', main).textContent = facts.join(' · ');
+    $('.mux-slot-facts', main).textContent = SHOW.details ? facts.join(' · ') : '';
     main.addEventListener('click', () => {
       closeSide();
       if (shown >= 0) {
         focusPane(shown);
         return;
       }
-      if (place.terminal) openIn(state.focus, { kind: 'terminal', project: project.name, slot: place.n, cwd: place.cwd, agent: place.agent });
+      // A slot left with only its shell, where nothing new is started.
+      if (closed && !place.terminal) startIn(state.focus, project.name, place, 'shell');
+      else if (place.terminal) openIn(state.focus, { kind: 'terminal', project: project.name, slot: place.n, cwd: place.cwd, agent: place.agent });
       else startIn(state.focus, project.name, place, viewOnly ? 'terminal' : state.newKind);
     });
 
@@ -797,7 +817,7 @@
 
     if (viewOnly) row.classList.add('view-only');
     // A running terminal is joined by the row itself; a second + would only do that again.
-    if (viewOnly && place.terminal) row.append(main, shell);
+    if (closed || ((viewOnly || !SLOT_TERMINALS) && place.terminal)) row.append(main, shell);
     else row.append(main, fresh, shell);
     return row;
   }
@@ -826,6 +846,44 @@
   }
 
   /**
+   * Something new in a project whose slots are not for opening: its own checkout's
+   * terminal, or, when that is taken, a feature: a full clone with a terminal of its
+   * own. A shell is no agent, so it always goes to the checkout.
+   */
+  async function newInProject(name, kind = state.newKind) {
+    await loadSlots(name);
+    const place = placesOf(name)[0];
+    if (!place) return;
+    state.expanded.add(name);
+    if (kind === 'shell' || !place.terminal) {
+      startIn(freePane(), name, place, kind);
+      return;
+    }
+    const project = projectByName(projectByName(name)?.workspace?.parent || name);
+    if (!project) return;
+    const have = state.projects.filter((p) => p.workspace?.parent === project.name).length;
+    if (have + 1 >= LIMITS.workspaces) {
+      toast(`${project.name} has ${have + 1} clones, which is the limit here. Delete a feature, or raise mux.workspaces on the box page.`, 6000);
+      return;
+    }
+    const label = window.prompt(`${projectTitle(name)} already has a terminal running. `
+      + `Name a new feature of ${project.name} to open another: it gets a clone of its own.`)?.trim();
+    if (!label) return;
+    say(`Cloning ${project.name} for "${label}"…`, 600000);
+    try {
+      await makeWorkspace(project, label, '');
+    } catch (err) {
+      toast(`Couldn't make the feature: ${err.message}`, 8000);
+    }
+  }
+
+  /** The first empty pane on screen, or the focused one. */
+  const freePane = () => {
+    const empty = shownIndex((p) => !p.cwd);
+    return empty >= 0 ? empty : state.focus;
+  };
+
+  /**
    * Something new in one place, after getting the slot ready for it.
    *
    * A terminal whose session is already running is not new — it is joined, with no
@@ -833,7 +891,11 @@
    * else that would put a second agent into a checkout already holding one asks.
    */
   async function startIn(index, name, place, kind = state.newKind, agent = state.newAgent) {
-    const mainNote = !place.n && slotsOn(name) ? MAIN_TERMINAL_NOTE : '';
+    if (place.n && !SLOT_TERMINALS && !(kind === 'shell' ? place.shell : place.terminal)) {
+      toast('Slots are for Claude\'s own worktrees here. Use + on the project for another terminal.', 5000);
+      return;
+    }
+    const mainNote = SHOW.notes && !place.n && slotsOn(name) ? MAIN_TERMINAL_NOTE : '';
     // A shell is not an agent: it takes any place, asks nothing, and refreshes
     // nothing — the server makes a slot that does not exist yet.
     if (kind === 'shell') {
@@ -857,7 +919,7 @@
     if (place.n) {
       // A slot made just now runs the project's set-up command first, which can take
       // minutes, so the toast stays up until the answer arrives.
-      toast(`Getting ${name} ${slotLabel(place.n)} ready…`, place.created === false ? 600000 : 6000);
+      say(`Getting ${name} ${slotLabel(place.n)} ready…`, place.created === false ? 600000 : 6000);
       try {
         const res = await api('/api/slots/prepare', {
           method: 'POST',
@@ -868,7 +930,8 @@
         if (!res.ok || !result.ok) throw new Error(result.error || `server returned ${res.status}`);
         cwd = result.cwd;
         // Said in the pane, because it is about what the new agent is starting from.
-        if (result.kept) note = `Started on ${result.branch} as it was: ${result.kept}.`;
+        if (!SHOW.notes) note = '';
+        else if (result.kept) note = `Started on ${result.branch} as it was: ${result.kept}.`;
         else if (result.refreshed && !result.fetched) note = `Up to date with ${result.base} as this machine last fetched it.`;
         // A new slot's set-up command (slots.postCreate) that failed. The slot is a
         // working checkout regardless; whoever starts here decides whether it matters.
@@ -1010,7 +1073,7 @@
   /** Take something off screen. It keeps running; that is the point. */
   function closePane(index) {
     const pane = state.panes[index];
-    if (pane.busy) toast(`${pane.title || labelFor(pane.cwd)} keeps working — it's in the sidebar, and on the phone.`);
+    if (pane.busy) say(`${pane.title || labelFor(pane.cwd)} keeps working — it's in the sidebar, and on the phone.`);
     state.panes[index] = emptyPane();
     pane.el?.remove();
     save([index]);
@@ -1282,7 +1345,7 @@
     const untitled = { terminal: `${AGENTS[pane.agent] || 'Claude'} in a terminal`, shell: 'Shell', browser: 'Chrome on the box' }[pane.kind];
     $('.mux-pane-title', el).textContent = pane.title || (pane.cwd ? untitled : '');
     // Which Claude account the terminal is on, when this box manages two.
-    const account = pane.kind === 'terminal' && pane.cwd
+    const account = SHOW.account && pane.kind === 'terminal' && pane.cwd
       ? placesOf(pane.project).find((p) => p.cwd === pane.cwd)?.account : '';
     $('.mux-pane-sub', el).textContent = [account, pane.sub].filter(Boolean).join(' · ');
     for (const b of el.querySelectorAll('.mux-pane-btn')) b.hidden = !pane.cwd;
@@ -1590,7 +1653,7 @@
     // The rows above are each repository's own checkout. Nothing commits a slot's.
     if (status.worktrees?.length) {
       tail.push({
-        label: 'Uncommitted in slots',
+        label: SLOT_TERMINALS ? 'Uncommitted in slots' : 'Uncommitted in worktrees',
         value: status.worktrees.map((w) => `${w.name} (${w.dirty})`).join(', '),
         atRisk: true,
       });
@@ -1612,7 +1675,7 @@
     const ws = sheetProject?.workspace;
     if (ws) {
       body += `<p class="hint">A feature of ${escapeHtml(ws.parent)}: its own clone${
-        ws.branch ? ` on ${escapeHtml(ws.branch)}` : ''}, with its own slots. Deleting it leaves ${escapeHtml(ws.parent)} as it is.</p>`;
+        ws.branch ? ` on ${escapeHtml(ws.branch)}` : ''}${SLOT_TERMINALS ? ', with its own slots' : ''}. Deleting it leaves ${escapeHtml(ws.parent)} as it is.</p>`;
     } else {
       const have = state.projects.filter((p) => p.workspace?.parent === sheetProject?.name).length;
       // At the limit the form could only be refused, so say so in its place.
@@ -1627,9 +1690,11 @@
         + '<input id="mux-input-workspace-branch" type="text" placeholder="branch (optional)" autocomplete="off" '
         + 'autocapitalize="none" autocorrect="off" spellcheck="false">'
         + '<button type="submit">Create</button></form>'
-        + `<p class="hint" id="mux-workspace-status">Another full clone of this repository, with its own main checkout and ${
-          ''}${LIMITS.slots} slots — one per orchestrated task. Its slots branch from the branch you give, or the default one. ${
-          ''}${have + 1} of ${LIMITS.workspaces} in use.</p>`;
+        + `<p class="hint" id="mux-workspace-status">${SLOT_TERMINALS
+          ? `Another full clone of this repository, with its own main checkout and ${LIMITS.slots} slots — one per `
+            + 'orchestrated task. Its slots branch from the branch you give, or the default one. '
+          : 'Another full clone of this repository, with a terminal of its own, on the branch you give or the default one. '
+        }${have + 1} of ${LIMITS.workspaces} in use.</p>`;
     }
     $('#mux-project-body').innerHTML = body;
     $('#mux-form-add-repo').addEventListener('submit', addRepoToProject);
@@ -1708,7 +1773,7 @@
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'could not clone that repository');
-      toast(`Cloned ${repo} into "${project.name}".`);
+      say(`Cloned ${repo} into "${project.name}".`);
       await loadProjects();
       // Re-read, so the new repository appears in the facts: the confirmation it landed.
       if (sheetProject?.name === project.name) await openProjectSheet(project);
@@ -1716,6 +1781,28 @@
       input.disabled = false;
       status.textContent = err.message;
     }
+  }
+
+  /** Make a feature and show it. Where slots are not for opening, its terminal is opened too. */
+  async function makeWorkspace(project, name, branch) {
+    const res = await api('/api/projects/add-workspace', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project: project.name, name, branch }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'could not make the feature');
+    const failed = (data.project.steps || []).filter((s) => !s.ok).map((s) => `${s.step}: ${s.error}`);
+    hideToast();
+    (failed.length ? toast : say)(
+      `Feature "${name}" is ready${failed.length ? ` — but ${failed.join('; ')}` : ''}.`, failed.length ? 8000 : 4000);
+    state.expanded.add(data.project.name);
+    save();
+    closeProjectSheet();
+    await loadProjects();
+    // Not through startIn, which clears the toast that says what failed.
+    const place = SLOT_TERMINALS ? null : placesOf(data.project.name)[0];
+    if (place) openIn(freePane(), { kind: 'terminal', project: data.project.name, slot: 0, cwd: place.cwd });
   }
 
   async function createWorkspace(e) {
@@ -1729,21 +1816,9 @@
     if (!project || !name) return;
     input.disabled = true;
     branchInput.disabled = true;
-    status.textContent = `Cloning ${project.name} for "${name}" and making its slots… this can take a few minutes.`;
+    status.textContent = `Cloning ${project.name} for "${name}"${SLOT_TERMINALS ? ' and making its slots' : ''}… this can take a few minutes.`;
     try {
-      const res = await api('/api/projects/add-workspace', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project: project.name, name, branch }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'could not make the feature');
-      const failed = (data.project.steps || []).filter((s) => !s.ok).map((s) => `${s.step}: ${s.error}`);
-      toast(`Feature "${name}" is ready${failed.length ? ` — but ${failed.join('; ')}` : ''}.`, failed.length ? 8000 : 4000);
-      state.expanded.add(data.project.name);
-      save();
-      closeProjectSheet();
-      await loadProjects();
+      await makeWorkspace(project, name, branch);
     } catch (err) {
       input.disabled = false;
       branchInput.disabled = false;
@@ -1824,6 +1899,10 @@
     el.classList.remove('hidden');
     clearTimeout(toast.timer);
     toast.timer = setTimeout(() => el.classList.add('hidden'), ms);
+  }
+  /** A toast that something started or finished: `mux.show.progress` turns these off. */
+  function say(message, ms) {
+    if (SHOW.progress) toast(message, ms);
   }
   function hideToast() {
     clearTimeout(toast.timer);
@@ -1968,7 +2047,7 @@
     state.first = firstFor(first);
     const now = new Set(visibleRange());
     const hidden = [...before].filter((i) => !now.has(i) && state.panes[i].cwd).length;
-    if (hidden) toast(`${hidden} pane${hidden === 1 ? '' : 's'} off screen — still running, and back when you show them again.`);
+    if (hidden) say(`${hidden} pane${hidden === 1 ? '' : 's'} off screen — still running, and back when you show them again.`);
     for (const [i, pane] of state.panes.entries()) {
       if (now.has(i)) continue;
       pane.el?.remove();
@@ -2199,7 +2278,7 @@
   // For mux-test.js, which drives this in jsdom without a server behind it.
   window.__muxForTest = {
     state, openIn, closePane, focusPane, showPanes, swapPanes, syncFromStorage, flag, renderGrid, renderSidebar, frameSrc, startIn, paneCount,
-    newInFreeSlot, switchKind, pollTerminals, pollSlots, polledProjects, openSide, closeSide, listen, arrive, arrivalFrom,
+    newInFreeSlot, newInProject, switchKind, pollTerminals, pollSlots, polledProjects, openSide, closeSide, listen, arrive, arrivalFrom,
     readOpens, writeOpens, openBrowser,
     api, pending, lateText, lateParts, paintLate, pollLoad, setLastLoad: (v) => { lastLoad = v; },
     openAddSheet, cloneRepo, createProject, openProjectSheet, removeProject, createWorkspace, projectTitle,

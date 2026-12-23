@@ -12,7 +12,8 @@ import { readdir, readFile, stat, mkdir, realpath, writeFile, rm } from 'fs/prom
 import { basename, dirname, join } from 'path';
 import { hostname, userInfo } from 'os';
 import { promisify } from 'util';
-import { ensureSlots, listSlots, prepareSlot, claudeCwds, parseSlot, slotPath } from './slots.js';
+import { LIMITS } from './limits.js';
+import { ensureSlots, excludeSlots, listSlots, prepareSlot, claudeCwds, parseSlot, slotPath } from './slots.js';
 import { MAX_WORKSPACES, readWorkspace, workspaceDirName, workspaceSlug, writeWorkspace } from './workspaces.js';
 import {
   PROJECTS_ROOT,
@@ -420,6 +421,16 @@ async function repoStatus(dir, rel, nested = []) {
   return repo;
 }
 
+/**
+ * A new project's standing slots, when people open terminals in them. When they do
+ * not (`mux.slotTerminals` off) a worktree is made by whoever needs one, and only
+ * kept out of the checkout's `git status`.
+ */
+async function addSlots(steps, path) {
+  if (LIMITS.slotTerminals) steps.push(slotStep(await ensureSlots(path)));
+  else if ((await stat(join(path, '.git')).catch(() => null))?.isDirectory()) await excludeSlots(path);
+}
+
 /** `ensureSlots`'s answer as one of the steps project creation reports. */
 function slotStep(result) {
   if (result.skipped) return { step: 'slots', ok: true, note: 'no repository at the root, so no slots' };
@@ -647,7 +658,7 @@ export class SessionManager {
 
     // Before GitHub, so a project whose remote failed still gets its slots: they
     // need a commit to branch from, not a remote.
-    steps.push(slotStep(await ensureSlots(path)));
+    await addSlots(steps, path);
 
     if (!github) return { name, path, sessions: [], steps };
 
@@ -804,12 +815,18 @@ export class SessionManager {
    * A project's slots and who is in each one. See slots.js. Every agent process is
    * another surface's — this service runs none — so all of them count as holding
    * the slot they are in.
+   *
+   * `sessions`, the tmux sessions alive, is given when slots are not for opening: the
+   * answer then holds only the slots one of them is still in.
    */
-  async slots(name) {
+  async slots(name, { sessions = null } = {}) {
     const path = projectPathFor(name);
     const info = await stat(path).catch(() => null);
     if (!info?.isDirectory()) throw new Error(`no project named "${name}"`);
-    return { name, path, ...(await listSlots(path, { others: await claudeCwds() })) };
+    return { name, path, ...(await listSlots(path, {
+      others: await claudeCwds(),
+      only: sessions && ((n) => sessions.has(`claude-${name}/slot-${n}`) || sessions.has(`shell-${name}/slot-${n}`)),
+    })) };
   }
 
   /** Create a slot if it is missing and refresh it if that is safe. See slots.js. */
@@ -1071,7 +1088,7 @@ export class SessionManager {
     if (!into) {
       const reg = await registerProject(target);
       if (reg) steps.push(reg);
-      steps.push(slotStep(await ensureSlots(path)));
+      await addSlots(steps, path);
     }
 
     // The project is what the client opens, so when the clone went *into* one, the
@@ -1177,7 +1194,7 @@ export class SessionManager {
     await writeWorkspace(path, workspace);
     const reg = await registerProject(target);
     if (reg) steps.push(reg);
-    steps.push(slotStep(await ensureSlots(path)));
+    await addSlots(steps, path);
     audit('workspace', { project, workspace: target, branch: on.out });
     return { name: target, path, sessions: [], workspace, steps };
   }

@@ -37,6 +37,7 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { promisify } from 'util';
 import { getGithubToken, projectPathFor } from './session-manager.js';
+import { LIMITS } from './limits.js';
 import { canHaveSlots, ensureSlot, parseSlot, resetSlot, slotPath } from './slots.js';
 import { HOST_MODE } from './host.js';
 import { hasRegistry, slotConfigFor } from './projects.js';
@@ -79,6 +80,18 @@ export function agentFor(value) {
 /** Which agent a running session holds, from the command tmux started it with. */
 export function agentOfCommand(command) {
   return /\bcodex\b/.test(String(command || '')) ? 'codex' : 'claude';
+}
+
+/** Why a slot is not opened, with `mux.slotTerminals` off. */
+export const SLOTS_CLOSED = 'slots are for Claude\'s own worktrees here, not for opening a terminal in. '
+  + 'Make a feature for a second conversation, or turn on mux.slotTerminals on the box page';
+
+/**
+ * Whether a target is a slot nobody may start something in. One that is already
+ * running, from before the setting changed or from `cc` by hand, can still be joined.
+ */
+async function slotClosed(target) {
+  return Boolean(target.slot) && !LIMITS.slotTerminals && !(await tmuxSessions()).has(target.session);
 }
 
 export function terminalTarget(project, slotValue, kindValue = 'claude') {
@@ -240,6 +253,10 @@ export async function serveTerminal(ws, query) {
 
   if (!(await stat(target.projectPath).catch(() => null))?.isDirectory()) {
     fail(`no project named "${target.project}"`);
+    return;
+  }
+  if (await slotClosed(target)) {
+    fail(SLOTS_CLOSED);
     return;
   }
   if (target.slot && !(await stat(join(target.dir, '.git')).catch(() => null))) {
@@ -524,6 +541,7 @@ export async function runInTerminal(project, slotValue, line) {
   if (!(await stat(target.projectPath).catch(() => null))?.isDirectory()) {
     throw Object.assign(new Error(`no project named "${target.project}"`), { status: 404 });
   }
+  if (await slotClosed(target)) throw Object.assign(new Error(SLOTS_CLOSED), { status: 409 });
   if (target.slot && !(await stat(join(target.dir, '.git')).catch(() => null))) {
     if (!(await canHaveSlots(target.projectPath))) throw new Error('this project has no git repository at its root, so it has no slots');
     const made = await ensureSlot(target.projectPath, target.slot);

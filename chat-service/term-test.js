@@ -217,6 +217,19 @@ console.log('term-relay.py');
   check("a command's own failure is passed on", failCode === 3, `exit ${failCode}`);
 }
 
+console.log('slots are not for opening, unless the deployment says so');
+{
+  await mkdir(join(projects, 'demo'), { recursive: true });
+  const ask = (slot) => execFileAsync(process.execPath, ['-e', `import('./terminal.js').then((t) => t.runInTerminal('demo', ${slot}, 'claude'))
+    .then((r) => console.log(JSON.stringify(r)), (e) => console.log(e.status, e.message)).then(() => process.exit(0))`], {
+    cwd: here,
+    env: { ...process.env, PROJECTS_ROOT: projects, TMUX_BIN: join(bin, 'tmux'), TRIPLEC_MUX_SLOT_TERMINALS: '' },
+  }).then((r) => r.stdout.trim());
+  const [closed, running] = await Promise.all([ask(3), ask(2)]);
+  check('a slot nothing runs in is refused by the server too, not only by the page', /^409 slots are for Claude/.test(closed), closed);
+  check('…and one whose terminal is still running is not', !/slots are for Claude/.test(running), running);
+}
+
 console.log('the socket, through the server');
 {
   // A project with slots, so the slot routes have something real to answer about.
@@ -242,6 +255,7 @@ console.log('the socket, through the server');
       AUTH_PASSWORD: PASSWORD,
       SESSION_SECRET: 'term-test-session-secret-0123456789abcdef0123456789',
       PROJECTS_ROOT: projects,
+      TRIPLEC_MUX_SLOT_TERMINALS: '1',
       CW_PUSH_DIR: join(root, 'push'),
       CC_SCRIPT: join(bin, 'cc'),
       TMUX_BIN: join(bin, 'tmux'),

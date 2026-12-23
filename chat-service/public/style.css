@@ -829,8 +829,9 @@ html, body {
    its input, and a line saying what the value means. */
 .settings-form { margin: 8px 12px 0; padding: 4px 13px 12px; border-radius: 12px;
   background: var(--bg-raised); border: 1px solid var(--border); }
-.setting { display: grid; grid-template-columns: 110px 1fr; gap: 2px 12px; align-items: center;
-  padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; }
+.setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 260px); gap: 3px 16px; align-items: center;
+  padding: 13px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.setting.hidden { display: none; }
 .setting-label { font-weight: 600; }
 .setting-origin { font-weight: 400; color: var(--accent); font-size: 12px; }
 .setting-input { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -839,16 +840,46 @@ html, body {
   background: var(--bg-input); color: var(--text); border: 1px solid var(--border); }
 .setting-input input[type="number"] { max-width: 110px; }
 .setting-unit { color: var(--text-dim); font-size: 12.5px; }
-.setting-note { grid-column: 2; color: var(--text-dim); font-size: 12px; line-height: 1.35; }
+/* A list or JSON needs the width; its name goes above it. */
+.setting.kind-list, .setting.kind-json { grid-template-columns: minmax(0, 1fr); }
+.setting.kind-bool .setting-input, .setting.kind-number .setting-input { justify-content: flex-end; }
+.setting-input .switch { appearance: none; -webkit-appearance: none; flex: 0 0 auto; width: 42px; height: 24px; margin: 0;
+  border-radius: 999px; background: var(--border); position: relative; cursor: pointer; transition: background .15s; }
+.setting-input .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
+  border-radius: 50%; background: var(--text); transition: transform .15s; }
+.setting-input .switch:checked { background: var(--accent); }
+.setting-input .switch:checked::after { transform: translateX(18px); }
+.setting-input :focus-visible, .settings-tabs :focus-visible, .settings-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.setting-help { display: block; font-size: 13px; }
+.setting-meta { display: block; margin-top: 2px; opacity: .8; }
+.setting-meta code { font-size: 11px; }
+.setting-note { grid-column: 1 / -1; color: var(--text-dim); font-size: 12px; line-height: 1.35; }
 .settings-status { margin: 10px 0 8px; color: var(--text-dim); font-size: 12.5px; line-height: 1.4; }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings-actions button { padding: 7px 14px; border-radius: 999px; font: inherit; font-size: 13px;
   border: 1px solid var(--border); background: var(--bg-input); color: var(--text); cursor: pointer; }
 .settings-actions .settings-save { background: var(--accent); color: #141413; border-color: var(--accent); font-weight: 600; }
 .settings-actions button:disabled { opacity: .45; cursor: default; }
-.settings-group { border-bottom: 1px solid var(--border); }
-.settings-group:last-of-type { border-bottom: none; }
-.settings-group > summary { padding: 11px 0; font-weight: 600; font-size: 14px; cursor: pointer; }
+.settings-search { width: 100%; margin: 10px 0 12px; padding: 9px 12px; border-radius: 10px; font: inherit; font-size: 14px;
+  background: var(--bg-input); color: var(--text); border: 1px solid var(--border); }
+.settings-body { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 20px; align-items: start; }
+.settings-tabs { position: sticky; top: 8px; display: flex; flex-direction: column; gap: 2px; }
+.settings-tabs button { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 40px;
+  padding: 8px 12px; border: none; border-radius: 10px; background: none; color: var(--text-dim); font: inherit; font-size: 14px;
+  text-align: left; white-space: nowrap; cursor: pointer; }
+.settings-tabs button:hover { background: var(--bg-input); color: var(--text); }
+.settings-tabs button[aria-selected="true"] { background: var(--bg-input); color: var(--text); font-weight: 600; }
+.settings-group.hidden { display: none; }
+.settings-group h3 { margin: 4px 0 0; font-size: 17px; }
+.settings-about { margin: 2px 0 4px; color: var(--text-dim); font-size: 13.5px; }
+.settings-none { color: var(--text-dim); font-size: 14px; }
+/* A phone: the menu is a strip that scrolls sideways, and a text field gets its own line. */
+@media (max-width: 640px) {
+  .settings-body { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .settings-tabs { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: none; }
+  .setting:not(.kind-bool):not(.kind-number) { grid-template-columns: minmax(0, 1fr); }
+  .setting.kind-bool, .setting.kind-number { grid-template-columns: minmax(0, 1fr) auto; }
+}
 .settings-count { font-weight: 400; color: var(--accent); font-size: 12.5px; }
 .settings-group .setting:last-child { border-bottom: none; }
 .setting-input textarea { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 8px; resize: vertical;
@@ -857,11 +888,14 @@ html, body {
 .setting.dirty .setting-label { color: var(--accent); }
 .setting-scope { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); }
 .setting-scope.stack { border-color: var(--accent); }
+/* The usual case, which the bar at the bottom already says. */
+.setting-scope.box { display: none; }
+#btn-settings { color: var(--text); }
 .setting-reset { background: none; border: none; color: var(--accent); font: inherit; font-size: 12px;
   padding: 0 0 0 6px; cursor: pointer; text-decoration: underline; }
 .settings-intro:empty { display: none; }
 .settings-intro { margin: 10px 0 0; font-size: 12.5px; color: var(--text-dim); }
-.settings-bar { position: sticky; bottom: 0; background: var(--bg-raised); padding-top: 4px; }
+.settings-bar { position: sticky; bottom: 0; z-index: 1; border-top: 1px solid var(--border); background: var(--bg-raised); padding-top: 4px; }
 .settings-pending { margin: 10px 0 0; padding: 9px 11px; border-radius: 10px; font-size: 12.5px; line-height: 1.4;
   border-left: 3px solid var(--accent); background: var(--bg-input); }
 

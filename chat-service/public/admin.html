@@ -25,6 +25,7 @@
       <span id="admin-title">This box</span>
       <span id="admin-sub" class="sub">loading…</span>
     </div>
+    <button id="btn-settings" class="label-btn hidden" type="button">Settings</button>
     <button id="btn-refresh" class="icon-btn" aria-label="Refresh">
       <svg viewBox="0 0 24 24"><path d="M17.6 6.4A8 8 0 1 0 19.7 13h-2.1a6 6 0 1 1-1.5-5.1L13 11h7V4z"/></svg>
     </button>
@@ -46,13 +47,6 @@
     <div class="section-label hidden" id="updates-label">Updates</div>
     <div id="updates" class="cards hidden"></div>
 
-    <!-- Every setting of this deployment, editable (admin.js, renderSettings). Built
-         once and refilled field by field, so the 5-second poll never wipes what
-         someone is typing. -->
-    <div class="section-label hidden" id="settings-label">Settings</div>
-    <p class="hint hidden" id="settings-error"></p>
-    <form id="settings-form" class="settings-form hidden" autocomplete="off"></form>
-
     <div class="section-label">Services</div>
     <div id="units" class="units"></div>
 
@@ -66,6 +60,13 @@
     <div class="section-label with-action">Terminal <span class="label-note">tmux, <code>cc</code></span>
       <button id="stop-all-tmux" class="label-btn hidden">End all</button></div>
     <div id="surface-tmux"></div>
+
+    <!-- Every setting of this deployment, editable (admin.js, renderSettings). Built
+         once and refilled field by field, so the 5-second poll never wipes what
+         someone is typing. -->
+    <div class="section-label hidden" id="settings-label">Settings</div>
+    <p class="hint hidden" id="settings-error"></p>
+    <form id="settings-form" class="settings-form hidden" autocomplete="off"></form>
 
     <p class="hint" id="admin-footer"></p>
   </div>

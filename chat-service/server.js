@@ -52,9 +52,9 @@ import {
 import { vapidPublicKey, addSubscription, removeSubscription, listSubscriptions, notifyAll, topicFor, wasGone, describeDevice, recordReceipt } from './push.js';
 import { startTurnWatcher } from './turn-watcher.js';
 import { createAdmin } from './admin.js';
-import { PASTE_LIMIT, RUN_LIMIT, runInTerminal, savePaste, serveTerminal, vendorFile, withTerminals } from './terminal.js';
+import { PASTE_LIMIT, RUN_LIMIT, runInTerminal, savePaste, serveTerminal, SLOTS_CLOSED, tmuxSessions, vendorFile, withTerminals } from './terminal.js';
 import { ensureSlot, slotOf } from './slots.js';
-import { applyLimits } from './limits.js';
+import { LIMITS, applyLimits } from './limits.js';
 import { startLoadSampler } from './load.js';
 import { browserStatus, novncFile, openInBrowser, resizeBrowser, restartBrowser, serveBrowser } from './browser.js';
 import { serveVideo, videoAvailable } from './browser-video.js';
@@ -675,7 +675,9 @@ const server = http.createServer(async (req, res) => {
         json(res, 400, { error: 'project is required' });
         return;
       }
-      json(res, 200, await withTerminals(await manager.slots(name)));
+      json(res, 200, await withTerminals(await manager.slots(name, {
+        sessions: LIMITS.slotTerminals ? null : await tmuxSessions(),
+      })));
       return;
     }
 
@@ -685,6 +687,10 @@ const server = http.createServer(async (req, res) => {
       const body = JSON.parse((await readBody(req, 4 * 1024)).toString() || '{}');
       if (!body.project) {
         json(res, 400, { error: 'project is required' });
+        return;
+      }
+      if (!LIMITS.slotTerminals) {
+        json(res, 409, { ok: false, error: SLOTS_CLOSED });
         return;
       }
       const result = await manager.prepareSlot(body.project, body.slot);

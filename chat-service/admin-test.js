@@ -774,11 +774,25 @@ const $ = (sel) => w.document.querySelector(sel);
   const form = $('#settings-form');
   check('the settings are a form on the page', !form.classList.contains('hidden') && !$('#settings-label').classList.contains('hidden'));
   check('one field per key, grouped', form.querySelectorAll('.setting').length === 9
-    && [...form.querySelectorAll('.settings-group summary')].some((x) => /Sign-in/.test(x.textContent)), form.querySelectorAll('.setting').length);
+    && [...form.querySelectorAll('[role="tab"]')].some((x) => /Sign-in/.test(x.textContent)), form.querySelectorAll('.setting').length);
   check('each the right kind of input', form.elements.instanceAdminAccess.type === 'checkbox' && form.elements.workspaceVolumeSize.type === 'number'
     && form.elements['autoUpdate.mode'].tagName === 'SELECT' && form.elements.allowedCidrs.tagName === 'TEXTAREA');
   check('filled with what applies', form.elements.instanceType.value === 't4g.2xlarge' && form.elements.defaultModel.value === 'opus'
-    && form.elements['autoUpdate.mode'].value === 'install' && form.elements.instanceAdminAccess.checked);
+    && JSON.parse(form.elements['autoUpdate.mode'].value) === 'install' && form.elements.instanceAdminAccess.checked);
+  const visible = () => [...form.querySelectorAll('.settings-group:not(.hidden)')].map((x) => x.dataset.section).join();
+  check('the settings come after everything the page reports',
+    Boolean($('#surface-tmux').compareDocumentPosition(form) & w.Node.DOCUMENT_POSITION_FOLLOWING));
+  check('one tab is open at a time', visible() === 'claude', visible());
+  form.querySelector('[data-tab="updates"]').click();
+  check('a tab opens its own settings', visible() === 'updates' && form.querySelector('[data-tab="updates"]').getAttribute('aria-selected') === 'true', visible());
+  const search = form.querySelector('.settings-search');
+  search.value = 'instance';
+  search.dispatchEvent(new w.Event('input', { bubbles: true }));
+  const hits = [...form.querySelectorAll('.settings-group:not(.hidden) .setting:not(.hidden)')].map((x) => x.dataset.key).sort().join();
+  check('search finds settings in every tab, and is not itself a change', hits === 'instanceAdminAccess,instanceType'
+    && form.querySelector('.settings-save').disabled, hits);
+  form.querySelector('[data-tab="machine"]').click();
+  check('picking a tab ends the search', visible() === 'machine' && search.value === '');
   const it = form.querySelector('[data-key="instanceType"]');
   check('a value set here says so, with the file\'s value and a way back to it',
     /set here/.test(it.textContent) && /the file says t4g.xlarge/.test(it.textContent) && !it.querySelector('.setting-reset').classList.contains('hidden'), it.textContent);

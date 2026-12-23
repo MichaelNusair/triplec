@@ -134,7 +134,7 @@ async function baseRef(projectPath) {
  * checkout shows `.claude/` as untracked, and a `git add -A` there records every slot's
  * nested checkouts — the worst thing a sweep can pick up.
  */
-async function excludeSlots(projectPath) {
+export async function excludeSlots(projectPath) {
   const file = join(projectPath, '.git', 'info', 'exclude');
   const line = '/.claude/worktrees/';
   const current = await readFile(file, 'utf8').catch(() => '');
@@ -394,12 +394,16 @@ export async function agentProcesses({ proc = '/proc' } = {}) {
  * `busy` are what this service's own conversations used to fill; they stay in the
  * shape, always empty and false, so a cached client reads them without breaking.
  * Whether a terminal's Claude is working is the pane's to say (claude-status).
+ *
+ * `only`, a function of the slot number, leaves the rest out without reading them:
+ * with `mux.slotTerminals` off, the list is just the slots something still runs in.
  */
-export async function listSlots(projectPath, { others = [] } = {}) {
+export async function listSlots(projectPath, { others = [], only = null } = {}) {
   if (!(await canHaveSlots(projectPath))) return { enabled: false, slots: [] };
   const slots = [];
   const { count } = slotConfigFor(projectPath);
   for (let n = 1; n <= count; n++) {
+    if (only && !only(n)) continue;
     const path = slotPath(projectPath, n);
     const inside = (cwd) => cwd === path || String(cwd).startsWith(`${path}/`);
     const created = await exists(join(path, '.git'));

@@ -121,6 +121,13 @@ export const AWS_BOX_KEYS = {
   'mux.slots': 'MUX_SLOTS',
   'mux.panes': 'MUX_PANES',
   'mux.workspaces': 'MUX_WORKSPACES',
+  'mux.lagSeconds': 'MUX_LAG_SECONDS',
+  'mux.slotTerminals': 'MUX_SLOT_TERMINALS',
+  'mux.show.lag': 'MUX_SHOW_LAG',
+  'mux.show.progress': 'MUX_SHOW_PROGRESS',
+  'mux.show.notes': 'MUX_SHOW_NOTES',
+  'mux.show.details': 'MUX_SHOW_DETAILS',
+  'mux.show.account': 'MUX_SHOW_ACCOUNT',
 };
 
 export function scopeOf(platform, p) {
