@@ -167,7 +167,9 @@ From then on every Claude that `cc` or the Mux starts is run by
 - Any plan limit counts as capped, a single model's weekly one included.
 
 `triplec-accounts status` lists the caps and each running session's account, and the
-Mux shows the account on terminal panes. Delete the token file to turn it all off.
+Mux puts a badge, **Personal** (the first) or **Org** (the second), on every Claude
+terminal, in the sidebar and in
+its pane's header. Delete the token file to turn it all off.
 
 What to know:
 

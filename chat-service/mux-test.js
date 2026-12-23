@@ -1072,8 +1072,8 @@ console.log('mux: slots are not for opening');
     if (String(url).startsWith('/api/projects')) return reply({ projects });
     if (String(url).startsWith('/api/slots')) {
       const own = String(url).endsWith('project=demo');
-      return reply({ enabled: true, count: 10, rootTerminal: own && rootTerminal, slots: own ? [
-        { n: 4, cwd: `${path}/.claude/worktrees/slot-4`, created: true, terminal: true, dirty: 0, unpushed: 0 }] : [] });
+      return reply({ enabled: true, count: 10, rootTerminal: own && rootTerminal, rootAccount: own && rootTerminal ? 'organization' : undefined, slots: own ? [
+        { n: 4, cwd: `${path}/.claude/worktrees/slot-4`, created: true, terminal: true, account: 'personal', dirty: 0, unpushed: 0 }] : [] });
     }
     return reply({});
   };
@@ -1095,6 +1095,10 @@ console.log('mux: slots are not for opening');
   check('…and when that is taken, makes a feature and opens its terminal beside it',
     asked === 1 && mux.state.panes[1].project === 'demo--fix-login' && mux.state.panes[1].slot === 0 && mux.state.panes[0].cwd === path,
     JSON.stringify(mux.state.panes.map((p) => p.cwd)));
+  const badges = (sel) => [...w.document.querySelectorAll(`${sel} .mux-account:not([hidden])`)].map((b) => b.textContent).join();
+  mux.renderGrid();
+  check('each terminal wears the account it is on, in the sidebar and in its pane',
+    badges('.mux-slot') === 'Org,Personal' && badges('.mux-pane') === 'Org', `${badges('.mux-slot')} | ${badges('.mux-pane')}`);
   await mux.startIn(0, 'demo', { n: 7, cwd: `${path}/.claude/worktrees/slot-7` }, 'terminal');
   check('a slot is not opened, and nothing asks the server to make one', mux.state.panes[0].slot === 0
     && !calls.some((c) => c.url.startsWith('/api/slots/prepare')));

@@ -39,7 +39,7 @@ import { promisify } from 'util';
 import { getGithubToken, projectPathFor } from './session-manager.js';
 import { LIMITS } from './limits.js';
 import { canHaveSlots, ensureSlot, parseSlot, resetSlot, slotPath } from './slots.js';
-import { HOST_MODE } from './host.js';
+import { HOST_MODE, USER_HOME } from './host.js';
 import { hasRegistry, slotConfigFor } from './projects.js';
 
 const execFileAsync = promisify(execFile);
@@ -118,6 +118,28 @@ async function tmux(args) {
 }
 
 /**
+ * Which kind of account Claude Code's saved login is, on a box that manages two; null
+ * on any other, where there is nothing to tell apart. The CLI's own file is a few
+ * hundred kilobytes and this is polled, so it is read again only when it changes.
+ */
+let savedLogin = { mtimeMs: null, account: null };
+async function savedAccount() {
+  const token = process.env.TRIPLEC_PERSONAL_TOKEN_FILE || join(USER_HOME, '.config', 'triplec', 'claude-personal-token');
+  if (!(await stat(token).catch(() => null))?.size) return null;
+  const file = join(process.env.CLAUDE_CONFIG_DIR || USER_HOME, '.claude.json');
+  try {
+    const { mtimeMs } = await stat(file);
+    if (mtimeMs !== savedLogin.mtimeMs) {
+      const type = JSON.parse(await readFile(file, 'utf8')).oauthAccount?.organizationType;
+      savedLogin = { mtimeMs, account: !type ? null : /team|enterprise/.test(type) ? 'organization' : 'personal' };
+    }
+  } catch {
+    /* being rewritten: the last answer stands */
+  }
+  return savedLogin.account;
+}
+
+/**
  * Mark which of a project's places — its own checkout and each slot — has a terminal
  * session alive, on an answer from `manager.slots`. A live session is a terminal
  * pane's to rejoin, and the reason a slot reads as taken.
@@ -125,6 +147,12 @@ async function tmux(args) {
 export async function withTerminals(answer) {
   const accounts = new Map();
   const agents = await tmuxAgents(accounts);
+  // One started without claude-accounts.py — before it was set up, or by a command
+  // line of your own — is on the saved login.
+  const saved = await savedAccount();
+  for (const [session, agent] of agents) {
+    if (saved && agent === 'claude' && session.startsWith('claude-') && !accounts.has(session)) accounts.set(session, saved);
+  }
   const sessions = new Set(agents.keys());
   const agentIn = (session) => ({
     ...(agents.has(session) ? { agent: agents.get(session) } : {}),
@@ -556,6 +584,8 @@ export async function runInTerminal(project, slotValue, line) {
     ? await tmux(['respawn-pane', '-k', '-t', `=${target.session}:`, '-c', target.dir, ...argv])
     : await tmux(['new-session', '-d', '-s', target.session, '-c', target.dir, ...argv]);
   if (!res.ok) throw new Error(`tmux refused: ${res.err || 'no reason given'}`);
+  // What claude-accounts.py said of the program this replaced.
+  if (existed) await tmux(['set-option', '-u', '-t', `=${target.session}:`, '@claude_account']);
   if (!existed) {
     // `cc`'s options, so it reads the same as a session `cc` started.
     await tmux(['set-option', '-t', `=${target.session}:`, 'remain-on-exit', 'off']);

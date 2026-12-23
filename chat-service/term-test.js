@@ -69,7 +69,7 @@ case "$1" in
       *pane_start_command*) cat "${root}/pane-start" 2>/dev/null || echo 'bash -lc claude' ;; *) echo 4242 ;; esac ;;
   list-sessions) [ -e "${root}/no-server" ] && exit 1
     case "$*" in
-      *pane_start_command*) printf "claude-demo/slot-2\\tbash -lc claude\\tpersonal\\nclaude-demo/slot-7\\tbash -lc 'codex --dangerously-bypass-approvals-and-sandbox'\\nshell\\tbash\\nshell-demo/slot-6\\tbash -l\\n" ;;
+      *pane_start_command*) printf "claude-demo/slot-2\\tbash -lc claude\\tpersonal\\nclaude-demo/slot-4\\tbash -lc claude\\t\\nclaude-demo/slot-7\\tbash -lc 'codex --dangerously-bypass-approvals-and-sandbox'\\nshell\\tbash\\nshell-demo/slot-6\\tbash -l\\n" ;;
       *) printf 'claude-demo/slot-2\\nclaude-demo/slot-7\\nshell\\nshell-demo/slot-6\\n' ;;
     esac ;;
   attach-session) echo "FAKE-ATTACH:$3 IN:$(pwd)" ;;
@@ -242,6 +242,7 @@ console.log('the socket, through the server');
   await git('add', '-A');
   await git('commit', '-q', '-m', 'first');
 
+  await writeFile(join(root, '.claude.json'), JSON.stringify({ oauthAccount: { organizationType: 'claude_team' } }));
   const PORT = await freePort();
   const PASSWORD = 'term-test-password-long-enough-ok';
   const child = spawn(process.execPath, ['server.js'], {
@@ -256,6 +257,8 @@ console.log('the socket, through the server');
       SESSION_SECRET: 'term-test-session-secret-0123456789abcdef0123456789',
       PROJECTS_ROOT: projects,
       TRIPLEC_MUX_SLOT_TERMINALS: '1',
+      TRIPLEC_PERSONAL_TOKEN_FILE: join(root, 'personal-token'),
+      CLAUDE_CONFIG_DIR: root,
       CW_PUSH_DIR: join(root, 'push'),
       CC_SCRIPT: join(bin, 'cc'),
       TMUX_BIN: join(bin, 'tmux'),
@@ -369,6 +372,11 @@ console.log('the socket, through the server');
   check('/api/slots says which slot has a terminal session',
     slots.slots.find((s) => s.n === 2)?.terminal === true && slots.slots.find((s) => s.n === 3)?.terminal === false
       && slots.rootTerminal === false, JSON.stringify(slots.slots?.map((s) => [s.n, s.terminal])));
+
+  const accountOf = (n) => slots.slots.find((s) => s.n === n)?.account;
+  check('…and the account of each Claude: its own, or the saved login\'s for one nothing manages; Codex has none',
+    accountOf(2) === 'personal' && accountOf(4) === 'organization' && accountOf(7) === undefined,
+    JSON.stringify([2, 4, 7].map(accountOf)));
 
   check('…and which has a bare shell, apart from its Claude',
     slots.slots.find((s) => s.n === 6)?.shell === true && slots.slots.find((s) => s.n === 6)?.terminal === false

@@ -727,6 +727,15 @@
     }
   }
 
+  /** The badge saying which Claude account a terminal is on; nothing when unknown. */
+  const ACCOUNTS = { personal: 'Personal', organization: 'Org' };
+  function paintAccount(el, account) {
+    el.hidden = !SHOW.account || !ACCOUNTS[account];
+    el.dataset.account = account || '';
+    el.textContent = ACCOUNTS[account] || '';
+    el.title = ACCOUNTS[account] ? `Claude here is using the ${account} account` : '';
+  }
+
   function slotRow(project, place) {
     const row = document.createElement('div');
     row.className = 'mux-slot';
@@ -751,7 +760,7 @@
       || latest?.title
       || (place.created ? 'Nothing yet' : 'Not created yet');
     const facts = [];
-    if (place.terminal) facts.push(place.account && SHOW.account ? `terminal, ${place.account} account` : 'terminal');
+    if (place.terminal) facts.push('terminal');
     if (place.shell) facts.push('shell');
     if (place.n && place.branch && place.branch !== `slot-${place.n}`) facts.push(place.branch);
     if (place.dirty) facts.push(`${place.dirty} changed`);
@@ -773,8 +782,12 @@
       </span>`;
     $('.mux-slot-name', main).textContent = slotLabel(place.n) + (viewOnly ? ' · read-only work' : '')
       + (inPane >= 0 ? ` · pane ${inPane + 1}` : '');
+    const badge = document.createElement('span');
+    badge.className = 'mux-account';
+    paintAccount(badge, place.terminal ? place.account : null);
     $('.mux-slot-title', main).textContent = title;
     $('.mux-slot-facts', main).textContent = SHOW.details ? facts.join(' · ') : '';
+    if (!badge.hidden) $('.mux-slot-facts', main).prepend(badge);
     main.addEventListener('click', () => {
       closeSide();
       if (shown >= 0) {
@@ -1151,6 +1164,7 @@
         <button type="button" class="mux-pane-btn mux-pane-back" data-act="back" title="Back to all the panes (the browser's Back does the same)">‹ Back</button>
         <span class="mux-dot"></span>
         <span class="mux-pane-label"></span>
+        <span class="mux-account" hidden></span>
         <span class="mux-pane-title"></span>
         <span class="mux-pane-sub"></span>
         <button type="button" class="mux-pane-btn mux-pane-kind" data-act="kind"></button>
@@ -1345,9 +1359,9 @@
     const untitled = { terminal: `${AGENTS[pane.agent] || 'Claude'} in a terminal`, shell: 'Shell', browser: 'Chrome on the box' }[pane.kind];
     $('.mux-pane-title', el).textContent = pane.title || (pane.cwd ? untitled : '');
     // Which Claude account the terminal is on, when this box manages two.
-    const account = SHOW.account && pane.kind === 'terminal' && pane.cwd
-      ? placesOf(pane.project).find((p) => p.cwd === pane.cwd)?.account : '';
-    $('.mux-pane-sub', el).textContent = [account, pane.sub].filter(Boolean).join(' · ');
+    paintAccount($('.mux-account', el), pane.kind === 'terminal' && pane.cwd
+      ? placesOf(pane.project).find((p) => p.cwd === pane.cwd)?.account : null);
+    $('.mux-pane-sub', el).textContent = pane.sub || '';
     for (const b of el.querySelectorAll('.mux-pane-btn')) b.hidden = !pane.cwd;
     // A shell has no Claude to listen to or replace; its way back is the kind button.
     $('[data-act="shell"]', el).hidden = !pane.cwd || pane.kind !== 'terminal';
