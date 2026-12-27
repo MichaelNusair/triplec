@@ -185,6 +185,12 @@ console.log('the socket');
   check("the page's bytes reach Xvnc unchanged (and come back through the fake)",
     Buffer.concat(c.got).equals(Buffer.from([250, 3, 2, 1])), Buffer.concat(c.got).toString('hex'));
 
+  const used = () => readFile(join(root, 'used')).then(() => true, () => false);
+  check('watching is not using: nothing says the browser is in use', !(await used()));
+  c.ws.send(Buffer.from([5, 0, 0, 1, 0, 1]));
+  await sleep(100);
+  check('a pointer in the pane does', await used());
+
   const big = Buffer.alloc(3 * 1024 * 1024, 7);
   let received = 0;
   c.ws.on('message', (d) => { received += d.length; });

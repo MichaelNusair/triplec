@@ -19,6 +19,7 @@
     "destroy": "cd infra && npx cdk destroy",
     "config": "node infra/print-config.js",
     "test": "node scripts/run-tests.mjs",
+    "test:chromeupdate": "node scripts/chrome-update-test.mjs",
     "test:auth": "cd chat-service && node auth-test.js",
     "test:host": "cd chat-service && node host-test.js",
     "test:overlay": "cd chat-service && node overlay-test.js",

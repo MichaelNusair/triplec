@@ -27,7 +27,7 @@
 import { execFile } from 'child_process';
 import { EventEmitter } from 'events';
 import { createConnection } from 'net';
-import { readFile, stat } from 'fs/promises';
+import { readFile, stat, writeFile } from 'fs/promises';
 import { dirname, join, normalize, sep } from 'path';
 import { fileURLToPath } from 'url';
 import { promisify } from 'util';
@@ -113,6 +113,17 @@ export async function restartBrowser({ run = execFileAsync } = {}) {
  * nothing here needs to understand it. Back-pressure each way, because a full-screen
  * repaint is megabytes and a phone on a train drains slowly.
  */
+// When someone last typed or pointed in a pane, as a file's mtime: what
+// scripts/triplec-chrome-update.sh reads before it restarts Chrome. An open pane asks
+// for the picture for ever, so only RFB's key (4, 255), pointer (5) and paste (6)
+// messages count, and once a minute is plenty.
+let usedAt = 0;
+function noteUse(data) {
+  if (![4, 5, 6, 255].includes(data[0]) || Date.now() - usedAt < 60_000) return;
+  usedAt = Date.now();
+  writeFile(join(BROWSER_DIR, 'used'), '').catch(() => {});
+}
+
 export function serveBrowser(ws) {
   const vnc = createConnection(socketPath());
   let open = false;
@@ -144,6 +155,7 @@ export function serveBrowser(ws) {
 
   ws.on('message', (data) => {
     if (vnc.destroyed) return;
+    noteUse(data);
     if (!vnc.write(data)) {
       ws.pause();
       vnc.once('drain', () => ws.resume());

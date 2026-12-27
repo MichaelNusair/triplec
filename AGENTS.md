@@ -611,6 +611,7 @@ scripts/                 What runs on the box, shipped in the payload.
   run-tests.mjs          `npm test`: every `test:*` script, several at once.
   box-config.mjs         Settings saved on the box page, layered over the config
                          file. box-config-test.mjs.
+  triplec-chrome-update.sh  Host mode: upgrades Chrome, restarts it when idle.
   triplec-browser.sh     Starts Chrome on Xvnc for the Browser pane.
   host-conformance.sh    Host mode's conformance check (docs/HOST.md).
 pwa/                     Assets copied into chat-service/public/ by deploy.sh.

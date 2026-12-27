@@ -267,8 +267,8 @@ if [ "$F_BROWSER" = true ]; then
 fi
 apt_install "${need[@]}"
 # Chrome itself, when the VM has no Chrome or Chromium. On amd64, Google's own
-# package, which also adds Google's apt repository, so the VM's ordinary upgrades
-# keep it current. On arm64, for which Google publishes no Chrome package, Chrome
+# package, which also adds Google's apt repository; triplec-chrome-update.timer
+# upgrades it from there (Ubuntu's unattended upgrades take only Ubuntu's packages). On arm64, for which Google publishes no Chrome package, Chrome
 # for Testing's current Stable build, kept under installDir and refreshed by every
 # run of this script once Stable has moved; its libraries come from the deb.deps
 # file it ships, which `apt-get satisfy` reads as written. The browser is part of
@@ -385,7 +385,7 @@ mkdir -p "$STAGE/chat-service/public/pwa-icons"
 done
 mkdir -p "$STAGE/scripts" "$STAGE/docs" "$STAGE/deploy/host"
 cp "$SOURCE/scripts/cc-session.sh" "$SOURCE/scripts/claude-accounts.py" "$STAGE/scripts/"
-[ "$F_BROWSER" = true ] && cp "$SOURCE/scripts/triplec-browser.sh" "$STAGE/scripts/"
+[ "$F_BROWSER" = true ] && cp "$SOURCE/scripts/triplec-browser.sh" "$SOURCE/scripts/triplec-chrome-update.sh" "$STAGE/scripts/"
 # How a Claude started by claude-accounts.py reaches that browser. Its server is
 # installed further down. Google's usage reporting and URL lookups are off, sign-in
 # headers are kept out of transcripts, and a call names its tab, because several
@@ -991,6 +991,43 @@ CPUWeight=1000
 WantedBy=multi-user.target
 UNIT
   sync_file "$WORK/triplec-browser.service" "$UNIT_DIR/triplec-browser.service" 0644 root && { UNITS_CHANGED=1; BROWSER_UNIT_CHANGED=1; }
+
+  # Chrome kept on the latest Stable, and restarted on it while nobody is using it.
+  cat >"$WORK/triplec-chrome-update.service" <<UNIT
+# Written by TripleC's deploy/host/install.sh; re-run it rather than editing this.
+[Unit]
+Description=Keep the Browser pane's Chrome on the latest version
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=$USER_NAME
+Group=$MY_GROUP
+Environment=HOME=$HOME_DIR
+Environment=BROWSER_RUN_DIR=/run/triplec-browser
+Environment=BROWSER_PROFILE=$STATE_DIR/browser/profile
+Environment=BROWSER_DEBUG_PORT=9222
+Environment=BROWSER_CHROME=$BROWSER_CHROME
+ExecStart=$INSTALL_DIR/scripts/triplec-chrome-update.sh
+Nice=10
+TimeoutStartSec=20min
+UNIT
+  sync_file "$WORK/triplec-chrome-update.service" "$UNIT_DIR/triplec-chrome-update.service" 0644 root && UNITS_CHANGED=1
+  cat >"$WORK/triplec-chrome-update.timer" <<UNIT
+# Written by TripleC's deploy/host/install.sh; re-run it rather than editing this.
+[Unit]
+Description=Check for a newer Chrome for the Browser pane
+
+[Timer]
+OnCalendar=*:7/15
+RandomizedDelaySec=60s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+  sync_file "$WORK/triplec-chrome-update.timer" "$UNIT_DIR/triplec-chrome-update.timer" 0644 root && UNITS_CHANGED=1
 fi
 
 if [ "$F_EDITOR" = true ]; then
@@ -1120,6 +1157,7 @@ if [ "$F_BROWSER" = true ]; then
     changed "systemctl restart triplec-browser (its unit changed)"
     [ "$DRY" = 1 ] || sudo systemctl restart triplec-browser.service
   fi
+  ensure_up triplec-chrome-update.timer
 fi
 ensure_up triplec-chat.service
 if [ "$PAYLOAD_CHANGED$ENV_CHANGED$CHAT_UNIT_CHANGED$NPM_RAN" != 0000 ] && ! started triplec-chat.service; then
@@ -1143,6 +1181,17 @@ for pair in "triplec-tmux:$F_MUX" "triplec-editor:$F_EDITOR" "triplec-broker:$F_
     fi
   fi
 done
+if [ "$F_BROWSER" != true ]; then
+  for unit in triplec-chrome-update.timer triplec-chrome-update.service; do
+    [ -f "$UNIT_DIR/$unit" ] || continue
+    changed "stop, disable and remove $unit (features.browser is off)"
+    if [ "$DRY" = 0 ]; then
+      sudo systemctl disable --now --quiet "$unit" 2>/dev/null || true
+      sudo rm -f "$UNIT_DIR/$unit"
+      sudo systemctl daemon-reload
+    fi
+  done
+fi
 # The same for the update timer when autoUpdate.mode is off. The service is a
 # oneshot; stopping the timer is what stops it from running.
 if [ "$AUTO_UPDATE" = off ]; then

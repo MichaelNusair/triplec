@@ -138,8 +138,18 @@ for directory, info in cache.items():
 ' "$PROFILE/Local State" "$BROWSER_ACCOUNT" 2>/dev/null
 }
 
+# triplec-chrome-update.sh leaves restore-tabs before it restarts Chrome on a new
+# version, and looks for restores-tabs to know that this launcher understands it. Any
+# other exit is someone closing the window, which starts afresh.
+RESTORE="$(dirname "$PROFILE")/restore-tabs"
+: >"$RUN/restores-tabs"
 chrome_loop() {
   while :; do
+    restore_args=()
+    if [ -e "$RESTORE" ]; then
+      rm -f "$RESTORE"
+      restore_args=(--restore-last-session)
+    fi
     cur="$(xrandr 2>/dev/null | sed -n 's/.* current \([0-9]*\) x \([0-9]*\),.*/\1 \2/p')"
     read -r cw ch <<<"${cur:-$w $h}"
     # --window-size is in Chrome's own (scaled) pixels; the screen is in real ones.
@@ -157,7 +167,7 @@ chrome_loop() {
       --remote-debugging-port="$PORT" \
       --no-first-run --no-default-browser-check \
       --password-store=basic \
-      "${profile_args[@]}" \
+      "${profile_args[@]}" "${restore_args[@]}" \
       --force-device-scale-factor="$SCALE" \
       --window-position=0,0 --window-size="$win" \
       --disable-features=TranslateUI \

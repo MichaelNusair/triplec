@@ -97,6 +97,14 @@ service believes the header only from a socket owned by `tailscaled` (uid 0) —
 push work on any HTTPS origin, so both the proxy hostname and the tailnet hostname
 can be installed.
 
+**Chrome stays current.** `triplec-chrome-update.timer` upgrades Google Chrome from
+Google's repository within about an hour of a release (it needs passwordless sudo), then
+restarts the running one, tabs included, once nobody has used it for 15 minutes: no
+typing or clicking in a Browser pane, and no Claude driving it. `apt-mark hold
+google-chrome-stable` stops it. See what it did with
+`journalctl -u triplec-chrome-update`. A Chromium of the VM's own is upgraded by the
+distribution, and only restarted here.
+
 **Browser.** `features.browser` is on unless the config sets it to `false`: the browser
 is part of TripleC, and turning it off removes its service. `triplec-browser.service`
 runs a real Chrome on a virtual screen — the VM's own Chrome or Chromium if it has one,
