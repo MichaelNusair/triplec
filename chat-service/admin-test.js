@@ -613,6 +613,21 @@ console.log('\nTreats a tmux session as unrecoverable, because it is:');
   check('but not a name with two slashes',
     (await refusal(a.kill({ kind: 'tmux', target: 'claude-demo/slot-3/x', force: true })))?.message.includes('not a session name'));
 
+  // The sidebar's x: any session, by a name tmux itself lists.
+  s.tmux.push({ ...s.tmux[0], name: 'two words' });
+  const listing = makeDeps(s);
+  const x = createAdmin({ deps: { ...listing, run: async (cmd, args) => (args[0] === 'list-sessions' && args[2] === '#{session_name}'
+    ? { ok: true, out: s.tmux.map((t) => t.name).join('\n') } : listing.run(cmd, args)) } });
+  const before = s.killedSessions.length;
+  check('the x still needs force', (await refusal(x.kill({ kind: 'tmux', target: 'work', any: true })))?.message.includes('cannot be undone'));
+  for (const name of ['wor', '=work', 'work:', '', 'gone']) {
+    check(`the x refuses ${JSON.stringify(name)}, which is not a session's whole name`,
+      (await refusal(x.kill({ kind: 'tmux', target: name, any: true, force: true })))?.message.includes('already ended'));
+  }
+  check('and none of that ended anything', s.killedSessions.length === before);
+  await x.kill({ kind: 'tmux', target: 'two words', any: true, force: true });
+  check('the x ends a session made by hand, spaces and all', s.killedSessions.at(-1) === '=two words', s.killedSessions.join(','));
+
   check('an unknown kind is refused', Boolean(await refusal(a.kill({ kind: 'everything', target: '*', force: true }))));
 }
 

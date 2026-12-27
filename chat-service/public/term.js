@@ -11,7 +11,23 @@
  * it, and the terminal bell. On its own it is a page
  * for a phone, with the keys a phone keyboard lacks.
  */
-(() => {
+(function terminalPage() {
+  /*
+   * A page the mux loaded ahead of need (`?spare=1`): it stops here, with everything
+   * fetched, until it is told which terminal it is, and then starts as that one. So
+   * opening a session costs no page load. See keepSpares in mux.js.
+   */
+  if (new URLSearchParams(location.search).get('spare') === '1' && window.parent !== window) {
+    window.addEventListener('message', function open(e) {
+      if (e.origin !== location.origin || e.source !== window.parent || e.data?.type !== 'open') return;
+      window.removeEventListener('message', open);
+      history.replaceState(null, '', e.data.src);
+      terminalPage();
+    });
+    window.parent.postMessage({ source: 'triplec-term', type: 'spare-ready' }, location.origin);
+    return;
+  }
+
   const $ = (sel) => document.querySelector(sel);
   const params = new URLSearchParams(location.search);
   const EMBED = params.get('embed') === '1' && window.parent !== window;
@@ -301,7 +317,45 @@
     if (msg.type === 'input') predictor?.sent(msg.data);
   }
 
+  /*
+   * Until the session itself is on screen: a bar over the last row saying it is
+   * loading and, in a mux pane, the screen as the mux last saw it (`muxScreen`, from
+   * /api/term/screens) in place of an empty one.
+   *
+   * That picture may be seconds old, so nothing typed at it is sent: a digit meant for
+   * the menu on it could answer another one.
+   */
+  let picture = false;
+  function loading(text) {
+    const el = $('#term-loading');
+    if (!el) return;
+    el.textContent = text || '';
+    el.classList.toggle('hidden', !text);
+  }
+  function drawPicture() {
+    let text = null;
+    try {
+      text = EMBED ? window.parent.muxScreen?.(SESSION || `${kind}-${project}${slot ? `/slot-${slot}` : ''}`) : null;
+    } catch {
+      /* no mux to ask */
+    }
+    if (!text) return;
+    picture = true;
+    // Rows wider than the pane are cut rather than wrapped, and the last rows are the
+    // ones that stay. Colours run on from row to row, so none is dropped before writing.
+    term.write(`\x1b[?25l\x1b[?7l${text.replace(/\n$/, '').replace(/\n/g, '\r\n')}\x1b[0m\x1b[?7h`);
+  }
+  /** The first bytes of the session, or word that there will be none. */
+  function live() {
+    loading('');
+    if (!picture) return;
+    picture = false;
+    term.write('\x1b[0m\x1b[2J\x1b[H\x1b[?25h');
+    predictor?.reset();
+  }
+
   function connect() {
+    loading('Loading…');
     state.ended = false;
     state.fatal = false;
     $('#term-ended').classList.add('hidden');
@@ -321,6 +375,7 @@
       // bytes. Asked as "not a string" rather than `instanceof ArrayBuffer`, which is
       // false for a buffer made in another realm.
       if (typeof e.data !== 'string') {
+        live();
         term.write(new Uint8Array(e.data));
         return;
       }
@@ -343,6 +398,7 @@
         state.ended = true;
       } else if (msg.type === 'error') {
         state.fatal = true;
+        live();
         term.write(`\r\n\x1b[31m${String(msg.message || 'the terminal could not start')}\x1b[0m\r\n`);
         setStatus('error', 'could not start');
       }
@@ -354,11 +410,13 @@
       if (state.ended) {
         // `cc` exits when Claude does, and the session goes with it — on purpose, so
         // an empty shell never passes for a live Claude. Starting again is a choice.
+        live();
         setStatus('ended', 'session ended');
         $('#term-ended').classList.remove('hidden');
         return;
       }
       setStatus('reconnecting', 'reconnecting…');
+      loading('Reconnecting…');
       // A refused upgrade looks the same as a dropped network from here, so ask a
       // route that answers 401 which one it was — or this retries forever, signed out.
       try {
@@ -383,7 +441,7 @@
   // --- keyboard, size, scrolling ---------------------------------------------
   // Ctrl or Alt held on the phone's key bar changes the next thing typed; see below.
   let modifyTyped = (data) => data;
-  term.onData((data) => send({ type: 'input', data: modifyTyped(data) }));
+  term.onData((data) => { if (!picture) send({ type: 'input', data: modifyTyped(data) }); });
   // Mouse reports and the like: bytes, not text, so they go as a binary frame.
   term.onBinary((data) => {
     if (state.ws?.readyState !== WebSocket.OPEN) return;
@@ -1183,6 +1241,7 @@
     term.write('\x1b[31mNo project was named in the address.\x1b[0m\r\n');
     setStatus('error', 'no project');
   } else {
+    drawPicture();
     connect();
     // Not on a phone: the keyboard would open over the screen before it is drawn.
     if (!COARSE) term.focus();

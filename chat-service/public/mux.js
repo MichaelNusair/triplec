@@ -103,6 +103,8 @@
   const SLOTS_POLL_MS = 15000;
   const PROJECTS_POLL_MS = 60000;
   const TASKS_POLL_MS = 5000;
+  const VERSION_POLL_MS = 3000;
+  const SCREENS_POLL_MS = 10000;
   // The Other group's name in `expanded`; no project's can have a slash.
   const OTHER = '/other';
   const ENDED_SHOWN = 5;
@@ -112,6 +114,7 @@
 
   const state = {
     projects: [],              // /api/projects
+    groups: null,              // the custom groups, { version, list }, or null for none here: see groups.js
     loaded: false,             // whether /api/projects has answered once
     slots: new Map(),          // project name -> /api/slots answer
     tasks: null,               // /api/tasks, once asked: see pollTasks
@@ -150,6 +153,7 @@
       el: null,
       frame: null,
       src: '',
+      spare: null,     // { frame, ready }: see keepSpares
     };
   }
 
@@ -420,10 +424,13 @@
   }
 
   async function loadProjects() {
+    const epoch = groupsEpoch;
     try {
       const res = await api('/api/projects');
       if (!res.ok) throw new Error(`server returned ${res.status}`);
-      state.projects = (await res.json()).projects || [];
+      const body = await res.json();
+      state.projects = body.projects || [];
+      if (epoch === groupsEpoch) state.groups = body.groups || null;
       state.loaded = true;
     } catch (err) {
       if (!state.projects.length) {
@@ -438,8 +445,65 @@
     // A project never read is read once, so its rows are not "Loading slots…"; after
     // that only the ones worth keeping fresh. See polledProjects.
     const polled = new Set(polledProjects());
-    await Promise.all([...state.expanded].filter((name) => polled.has(name) || !state.slots.has(name)).map(loadSlots));
+    await Promise.all(expandedProjects().filter((name) => polled.has(name) || !state.slots.has(name)).map(loadSlots));
   }
+
+  /*
+   * The project list and the sidebar's groups are files on an install that has them
+   * (projects.json, groups.json), and somebody may rearrange them while this page is
+   * open. So their version is asked every few seconds, and a new one is read at once.
+   * A mistake is said once; the server keeps the last good list meanwhile.
+   */
+  let version; // undefined until asked; null where there is no such file
+  let versionError = null;
+  async function pollVersion() {
+    if (version === null) return;
+    let answer;
+    try {
+      // Not through api(): nobody is waiting on this, so it is never a late answer.
+      const res = await fetch('/api/projects/version', { credentials: 'same-origin' });
+      if (!res.ok) return;
+      answer = await res.json();
+    } catch {
+      return;
+    }
+    const first = version === undefined;
+    const changed = answer.version !== version;
+    version = answer.version ?? null;
+    if (answer.error && answer.error !== versionError) toast(`The sidebar's files have a mistake, so the last good list is still in use: ${answer.error}`, 10000);
+    versionError = answer.error || null;
+    if (first || !changed || versionError) return;
+    await loadProjects();
+    // A project may be somewhere else now, or have another number of slots.
+    await Promise.all(expandedProjects().filter(projectByName).map(loadSlots));
+    pollTasks();
+  }
+
+  /*
+   * What each session's screen last showed, so a pane opened on one has that to draw
+   * while it connects: see drawPicture in term.js. In memory only.
+   */
+  const screens = new Map(); // tmux session -> its screen, as text with colours
+  let screensNext = '';
+  let screensInFlight = false;
+  async function pollScreens() {
+    if (screensInFlight) return;
+    screensInFlight = true;
+    try {
+      const res = await fetch(`/api/term/screens?since=${encodeURIComponent(screensNext)}`, { credentials: 'same-origin' });
+      if (!res.ok) return;
+      const body = await res.json();
+      const running = new Set(body.sessions);
+      for (const name of screens.keys()) if (!running.has(name)) screens.delete(name);
+      for (const s of body.changed) screens.set(s.session, s.text);
+      screensNext = body.next;
+    } catch {
+      /* a pane opens empty, as it would without this */
+    } finally {
+      screensInFlight = false;
+    }
+  }
+  window.muxScreen = (session) => screens.get(session) || null;
 
   /*
    * The projects whose slots are re-read on a timer: the ones a pane on screen is
@@ -452,10 +516,12 @@
    * repository, on a busy box, that is the read the panes on screen queue behind.
    * Its rows keep the last answer, and showing one of its panes reads it again.
    */
+  // Other's key and the groups' start with a slash, which no project's name can.
+  const expandedProjects = () => [...state.expanded].filter((name) => name[0] !== '/');
   function polledProjects() {
     const shown = new Set(visiblePanes().map((p) => p.project).filter(Boolean));
     const paned = new Set(state.panes.map((p) => p.project).filter(Boolean));
-    return [...state.expanded].filter((name) => shown.has(name) || !paned.has(name));
+    return expandedProjects().filter((name) => shown.has(name) || !paned.has(name));
   }
   const pollSlots = () => Promise.all(polledProjects().map(loadSlots));
 
@@ -529,15 +595,26 @@
    * What is running on the box, for Other and for the panes holding one of those
    * sessions. Asked only while one of them is on show: it reads every transcript.
    */
+  let tasksEpoch = 0; // counts the sessions ended here: a list from before one still has it
   async function loadTasks() {
+    const epoch = tasksEpoch;
     const res = await api('/api/tasks');
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.error || `server returned ${res.status}`);
+    if (epoch !== tasksEpoch) return loadTasks();
     state.tasks = body.tasks || [];
     return state.tasks;
   }
-  async function pollTasks() {
-    if (!state.expanded.has(OTHER) && !visiblePanes().some(isSession)) return;
+  // A group's heading counts its sessions, so with groups they are always on show.
+  const listsTasks = () => state.expanded.has(OTHER) || groupList().length > 0;
+  // One at a time, as for the slots: on a busy box an answer can outlast the interval.
+  let tasksPoll = null;
+  function pollTasks() {
+    tasksPoll ||= readTasks().finally(() => { tasksPoll = null; });
+    return tasksPoll;
+  }
+  async function readTasks() {
+    if (!listsTasks() && !visiblePanes().some(isSession)) return;
     try {
       await loadTasks();
     } catch {
@@ -555,7 +632,7 @@
       if (wasBusy && !pane.busy && !watched(pane)) flag(pane.cwd, pane);
       paintPane(pane);
     }
-    if (state.expanded.has(OTHER)) renderSidebar();
+    if (listsTasks()) renderSidebar();
   }
   const isWorking = (task) => task.state === 'working' || task.state === 'agents';
 
@@ -706,11 +783,19 @@
   }
 
   function renderSidebar() {
+    // A row replaced under a press loses its click or its drag, and one taken away
+    // mid-drag ends it. Letting go draws the sidebar again.
+    if (dragged) return;
+    if (Date.now() - pressedAt < PRESS_MS) {
+      pressMissed = true;
+      return;
+    }
     const body = $('#mux-projects');
     if (!state.projects.length) {
       // Only once a load has answered: before that, "Loading…" is still true.
       if (state.loaded) {
         body.innerHTML = '<div class="mux-empty">No projects yet. Add one with the + above.</div>';
+        appendGroups(body);
         body.append(otherGroup());
       }
       return;
@@ -718,6 +803,7 @@
     const filter = state.filter.toLowerCase();
     body.innerHTML = '';
     const lastOf = new Map(); // project name -> the last group shown of it and its features
+    appendGroups(body);
     for (const project of sidebarOrder()) {
       const ws = project.workspace;
       if (filter && !`${project.name} ${ws?.name || ''}`.toLowerCase().includes(filter)) continue;
@@ -735,7 +821,7 @@
       toggle.setAttribute('aria-expanded', String(open));
       const working = placesOf(project.name).filter((p) => dotFor(p) === 'working').length;
       const waiting = placesOf(project.name).filter((p) => dotFor(p) === 'attention').length;
-      toggle.innerHTML = `<span class="mux-caret">${open ? '▾' : '▸'}</span><span class="mux-pname"></span>`
+      toggle.innerHTML = `<span class="mux-caret">${open ? '▾' : '▸'}</span>${kindIcon(ws ? 'feature' : 'folder')}<span class="mux-pname"></span>`
         + (waiting ? `<span class="mux-count attention">${waiting}</span>` : '')
         + (working ? `<span class="mux-count working">${working}</span>` : '');
       $('.mux-pname', toggle).textContent = ws ? ws.name : project.name;
@@ -796,6 +882,275 @@
     }
   }
 
+  // --- custom groups --------------------------------------------------------
+  /*
+   * Three kinds of heading, told apart by their icon: a project is a folder on the box,
+   * a feature is a clone of one, and a custom group is only a name somebody gave some
+   * sessions (groups.js). The first two list what runs in their directories, so nothing
+   * is moved in or out of them. Everything else is free: a session is dragged between
+   * custom groups and Other, and a group among the groups.
+   */
+  const ICONS = {
+    folder: ['A project: a folder on this machine', '<path d="M1.5 4.5v8h13V5.5H8L6.5 3.5h-5z"/>'],
+    feature: ['A feature: a clone of the project, on its own branch', '<circle cx="4.5" cy="3.5" r="1.7"/><circle cx="4.5" cy="12.5" r="1.7"/><circle cx="11.5" cy="5.5" r="1.7"/><path d="M4.5 5.2v5.6M11.5 7.2c0 2.600-4 2-6 4"/>'],
+    custom: ['A custom group: drag sessions into it, out of it, and around', '<rect x="1.500" y="2.500" width="13" height="3"/><rect x="1.500" y="6.700" width="13" height="3"/><rect x="1.500" y="10.900" width="13" height="3"/>'],
+  };
+  const kindIcon = (kind) => `<span class="mux-kind" data-kind-of="${kind}" title="${ICONS[kind][0]}"><svg viewBox="0 0 16 16" aria-hidden="true">${ICONS[kind][1]}</svg></span>`;
+
+  const groupList = () => state.groups?.list || [];
+  // In `expanded` too, but there when the group is folded: a group is open until then, or
+  // what somebody put in it elsewhere would seem to have vanished here.
+  const foldedKey = (name) => `/folded/${name}`;
+  // When a row was last pressed, 0 once let go. It runs out by itself, since letting go
+  // over a pane is told to the pane's frame and not to this page.
+  const PRESS_MS = 1500;
+  let pressedAt = 0;
+  let pressMissed = false;
+  let dragged = null; // { task } or { group }, while something in the sidebar is dragged
+
+  const wildcard = (text) => new RegExp(`^${text.split('*').map((s) => s.replace(/[\\^$.+?()[\]{}|]/g, '\\$&')).join('.*')}$`);
+  const matchesIn = (g, session) => !g.sessions.includes(`!${session}`)
+    && g.sessions.some((s) => s.includes('*') && s[0] !== '!' && wildcard(s).test(session));
+
+  /**
+   * The custom group a session is in, or null: the one with its conversation's id, then
+   * the one with its tmux name, then the first with a pattern for that name. Never for a
+   * project's own terminal, which is its project's.
+   */
+  function groupOf(task) {
+    if (task.project) return null;
+    const list = groupList();
+    return (task.sessionId && list.find((g) => g.sessions.includes(task.sessionId)))
+      || (task.session && (list.find((g) => g.sessions.includes(task.session)) || list.find((g) => matchesIn(g, task.session))))
+      || null;
+  }
+
+  /** What a session is written down as: its conversation, and its tmux name, which outlives a /clear. */
+  const keysOf = (task) => [task.sessionId, task.session].filter(Boolean);
+
+  /** A group's sessions, in the file's order; what only a pattern matches goes last. */
+  function tasksIn(group) {
+    const at = (t) => Math.min(...keysOf(t).map((k) => group.sessions.indexOf(k)).filter((i) => i >= 0), group.sessions.length);
+    return (state.tasks || []).filter((t) => groupOf(t) === group).sort((a, b) => at(a) - at(b));
+  }
+
+  /**
+   * Save a new arrangement, shown at once and taken back if the server refuses it. One
+   * request at a time, each on the version the last one made: a second drag before the
+   * first is answered would otherwise be refused as somebody else's change.
+   */
+  let groupsSaved = null; // what the server last confirmed, while a save is out
+  let groupsAgain = false;
+  let groupsEpoch = 0; // counts changes made here, so an answer from before one is dropped
+  async function saveGroups(list) {
+    const before = state.groups;
+    state.groups = { ...before, list };
+    groupsEpoch += 1;
+    renderSidebar();
+    groupsAgain = true;
+    if (groupsSaved) return;
+    groupsSaved = before;
+    let refused = false;
+    try {
+      while (groupsAgain) {
+        groupsAgain = false;
+        const res = await api('/api/groups', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ version: groupsSaved.version, groups: groupList() }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || `server returned ${res.status}`);
+        groupsSaved = body;
+      }
+    } catch (err) {
+      groupsAgain = false;
+      refused = true;
+      toast(`Couldn't change the groups: ${err.message}`, 6000);
+    }
+    state.groups = groupsSaved;
+    groupsSaved = null;
+    groupsEpoch += 1;
+    renderSidebar();
+    if (refused) loadProjects();
+  }
+
+  /** Put a session in a group, before another of its sessions or last; `null` is Other. */
+  function moveTask(task, name, before = null) {
+    const keys = keysOf(task);
+    const target = groupList().find((g) => g.name === name);
+    if (before === task || (!target && !groupOf(task))) return;
+    const list = groupList().map((g) => {
+      const kept = g.sessions.filter((s) => !keys.includes(s) && s !== `!${task.session}`);
+      if (g !== target) {
+        // Only Other needs keeping out of a pattern; any other group's own entry wins.
+        const caught = !target && task.session && matchesIn({ sessions: kept }, task.session);
+        return { ...g, sessions: caught ? [...kept, `!${task.session}`] : kept };
+      }
+      const order = tasksIn(g).filter((t) => t !== task);
+      const at = before ? order.indexOf(before) : -1;
+      order.splice(at < 0 ? order.length : at, 0, task);
+      const shown = order.flatMap(keysOf);
+      return { ...g, sessions: [...shown, ...kept.filter((s) => !shown.includes(s))] };
+    });
+    saveGroups(list);
+  }
+
+  function moveGroup(name, before = null) {
+    if (name === before) return;
+    const moving = groupList().find((g) => g.name === name);
+    const list = groupList().filter((g) => g !== moving);
+    const at = list.findIndex((g) => g.name === before);
+    list.splice(at < 0 ? list.length : at, 0, moving);
+    saveGroups(list);
+  }
+
+  /** Ask for a group's name; null when there is none to use. */
+  function askGroupName(question, current = '') {
+    const name = window.prompt(question, current)?.trim().slice(0, 100);
+    if (!name || name === current) return null;
+    if (!groupList().some((g) => g.name === name)) return name;
+    toast(`There is a group called ${name} already.`);
+    return null;
+  }
+
+  function newGroup(task = null) {
+    const name = askGroupName('Name the new group.');
+    if (!name) return;
+    const keys = task ? keysOf(task) : [];
+    saveGroups([...groupList().map((g) => ({ ...g, sessions: g.sessions.filter((s) => !keys.includes(s)) })), { name, sessions: keys }]);
+  }
+
+  /** The custom groups, first in the sidebar, and the row that makes one. */
+  function appendGroups(body) {
+    if (!state.groups) return;
+    const filter = state.filter.toLowerCase();
+    for (const g of groupList()) if (!filter || g.name.toLowerCase().includes(filter)) body.append(customGroup(g));
+    if (filter) return;
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'mux-new-feature mux-new-group';
+    add.textContent = '+ New group';
+    add.title = 'A custom group, for any sessions you like. Drop one here to start it with that';
+    add.addEventListener('click', () => newGroup());
+    body.append(add);
+  }
+
+  function customGroup(g) {
+    const key = foldedKey(g.name);
+    const open = !state.expanded.has(key);
+    const tasks = tasksIn(g);
+    const group = document.createElement('section');
+    group.className = 'mux-group';
+    group.dataset.group = g.name;
+    const head = document.createElement('div');
+    head.className = 'mux-project-head';
+    head.draggable = true;
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'mux-project-name';
+    toggle.setAttribute('aria-expanded', String(open));
+    const working = tasks.filter(isWorking).length;
+    toggle.innerHTML = `<span class="mux-caret">${open ? '▾' : '▸'}</span>${kindIcon('custom')}<span class="mux-pname"></span>`
+      + (working ? `<span class="mux-count working">${working}</span>` : '');
+    $('.mux-pname', toggle).textContent = g.name;
+    toggle.addEventListener('click', () => {
+      if (open) state.expanded.add(key);
+      else state.expanded.delete(key);
+      save();
+      renderSidebar();
+    });
+    const button = (text, title, act) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mux-add small';
+      b.textContent = text;
+      b.title = title;
+      b.setAttribute('aria-label', title);
+      b.addEventListener('click', act);
+      return b;
+    };
+    head.append(toggle, button('✎', `Rename the group ${g.name}`, () => {
+      const name = askGroupName(`Rename the group ${g.name}.`, g.name);
+      if (!name) return;
+      if (!open) state.expanded.add(foldedKey(name));
+      saveGroups(groupList().map((x) => (x.name === g.name ? { ...x, name } : x)));
+    }), button('−', `Remove the group ${g.name}; its sessions keep running, under Other`, () => {
+      if (tasks.length && !window.confirm(`Remove the group ${g.name}?\n\nIts sessions keep running, under Other.`)) return;
+      saveGroups(groupList().filter((x) => x.name !== g.name));
+    }));
+    group.append(head);
+    if (!open) return group;
+    if (!tasks.length) group.insertAdjacentHTML('beforeend', `<div class="mux-empty small">${state.tasks ? 'Drag sessions here.' : 'Loading…'}</div>`);
+    for (const task of tasks) group.append(taskRow(task));
+    return group;
+  }
+
+  /** Where a drop would land: a group (null for Other, `new` for a new one) and what it goes before. */
+  const taskOfRow = new WeakMap();
+  function dropAt(target) {
+    const el = target?.closest?.('.mux-group, .mux-other, .mux-new-group');
+    if (!el) return null;
+    if (el.matches('.mux-new-group')) return { el, isNew: true };
+    if (dragged.group) return { el, name: el.dataset.group || null };
+    if (el.matches('.mux-other')) return { el, name: null };
+    const row = target.closest('.mux-task');
+    return { el: row || el, name: el.dataset.group, before: taskOfRow.get(row) || null };
+  }
+  function paintDrop(at) {
+    for (const el of document.querySelectorAll('.drop-into, .drop-before')) el.classList.remove('drop-into', 'drop-before');
+    at?.el.classList.add(at.before || (dragged?.group && at.name) ? 'drop-before' : 'drop-into');
+  }
+  {
+    const list = $('#mux-projects');
+    list.addEventListener('dragstart', (e) => {
+      const row = e.target.closest?.('.mux-task');
+      const group = e.target.closest?.('.mux-group')?.dataset.group;
+      if (row ? !taskOfRow.has(row) : !group) return;
+      dragged = row ? { task: taskOfRow.get(row) } : { group };
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', row ? taskPlace(dragged.task) : group);
+      // The panes are frames, which take the pointer; the class keeps them out of it.
+      document.body.classList.add('side-drag');
+    });
+    list.addEventListener('dragover', (e) => {
+      if (!dragged) return;
+      const at = dropAt(e.target);
+      paintDrop(at);
+      if (!at) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+    });
+    list.addEventListener('dragleave', (e) => { if (!list.contains(e.relatedTarget)) paintDrop(null); });
+    list.addEventListener('drop', (e) => {
+      if (!dragged) return;
+      e.preventDefault();
+      const at = dropAt(e.target);
+      const { task, group } = dragged;
+      endDrag();
+      if (!at) return;
+      if (group) moveGroup(group, at.name || null);
+      else if (at.isNew) newGroup(task);
+      else moveTask(task, at.name, at.before);
+    });
+    const endDrag = () => {
+      paintDrop(null);
+      if (!dragged) return;
+      dragged = null;
+      document.body.classList.remove('side-drag');
+      renderSidebar();
+    };
+    list.addEventListener('dragend', endDrag);
+    list.addEventListener('pointerdown', () => { pressedAt = Date.now(); });
+    for (const type of ['pointerup', 'pointercancel']) {
+      window.addEventListener(type, () => {
+        pressedAt = 0;
+        if (!pressMissed) return;
+        pressMissed = false;
+        setTimeout(renderSidebar); // after the click this ends in
+      });
+    }
+  }
+
   /**
    * Other, the last group: everything running on the box, wherever it was started,
    * and the conversations that ended most recently. A click puts one in a pane.
@@ -835,7 +1190,9 @@
     const filter = state.filter.toLowerCase();
     const matches = (t) => !filter || `${taskPlace(t)} ${t.title}`.toLowerCase().includes(filter);
     // What no project above lists comes first.
-    const running = [...state.tasks].sort((a, b) => Boolean(a.project) - Boolean(b.project)).filter(matches);
+    // One in a group is listed there, and here only for the filter to find.
+    const running = [...state.tasks].sort((a, b) => Boolean(a.project) - Boolean(b.project)).filter(matches)
+      .filter((t) => filter || !groupOf(t));
     if (!running.length) line(filter ? 'Nothing running matches.' : 'Nothing is running.');
     for (const task of running) group.append(taskRow(task));
     const live = new Set(state.tasks.map((t) => t.sessionId));
@@ -880,7 +1237,65 @@
     ].filter(Boolean).join(' · ');
     main.addEventListener('click', () => openTask(task));
     row.append(main);
+    // A project's own terminal stays under its project, and an ended one has no row to keep.
+    if (state.groups && !task.project && !task.ended && keysOf(task).length) {
+      row.draggable = true;
+      taskOfRow.set(row, task);
+    }
+    if (task.session) row.append(...endButton(task.session, taskPlace(task), isWorking(task), task.project));
     return row;
+  }
+
+  /**
+   * The x on a running session's row: ends it, after asking. Unlike the task manager's
+   * End it takes any session, one made by hand included, so it names the one it ends.
+   * A list, empty where this install cannot end sessions.
+   */
+  function endButton(session, label, working, project = null) {
+    if (installFeatures?.admin === false) return [];
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'mux-add small mux-end';
+    button.title = `End ${label}`;
+    button.setAttribute('aria-label', button.title);
+    button.textContent = '×';
+    button.addEventListener('click', () => endSession(session, label, working, project));
+    return [button];
+  }
+
+  async function endSession(session, label, working, project) {
+    if (!window.confirm(`End ${label}?\n\n${working ? 'It is working right now. ' : ''}`
+      + `This closes the tmux session "${session}" and everything running in it.`)) return;
+    try {
+      const res = await api('/api/admin/kill', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'tmux', target: session, any: true, force: true }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `server returned ${res.status}`);
+    } catch (err) {
+      toast(`Couldn't end ${label}: ${err.message}`, 6000);
+      return;
+    }
+    tasksEpoch += 1;
+    if (state.tasks) state.tasks = state.tasks.filter((t) => t.session !== session);
+    screens.delete(session);
+    // Nothing is left to show in a pane that held it.
+    state.panes.forEach((pane, i) => {
+      if (sessionOf(pane) !== session) return;
+      pane.busy = false;
+      closePane(i);
+    });
+    renderSidebar();
+    if (project) loadSlots(project);
+    pollTasks();
+  }
+
+  /** The tmux session a pane shows, by `cc`'s names: see terminalTarget in terminal.js. */
+  function sessionOf(pane) {
+    if (isSession(pane)) return pane.session;
+    if (!pane?.project || isBrowser(pane)) return null;
+    return `${pane.kind === 'shell' ? 'shell' : 'claude'}-${pane.project}${pane.slot ? `/slot-${pane.slot}` : ''}`;
   }
 
   /**
@@ -1057,6 +1472,12 @@
     // A running terminal is joined by the row itself; a second + would only do that again.
     if (closed || ((viewOnly || !SLOT_TERMINALS) && place.terminal)) row.append(main, shell);
     else row.append(main, fresh, shell);
+    // Its agent first; the shell's own x comes once that is all there is.
+    if (place.terminal || place.shell) {
+      const kind = place.terminal ? 'terminal' : 'shell';
+      row.append(...endButton(sessionOf({ kind, project: project.name, slot: place.n }),
+        `${projectTitle(project.name)} · ${slotLabel(place.n)}${kind === 'shell' ? ' shell' : ''}`, dot === 'working', project.name));
+    }
     return row;
   }
 
@@ -1203,7 +1624,8 @@
     });
     unflag(cwd);
     pane.src = frameSrc(pane);
-    if (pane.frame) {
+    if (pane.spare?.ready && isTerm(kind)) useSpare(pane);
+    else if (pane.frame) {
       // A terminal frame and the browser's ask for different permissions, so a pane
       // changing kind gets a new frame rather than a new address in the old one.
       if (sameKind) pane.frame.src = pane.src;
@@ -1217,6 +1639,49 @@
     // On a phone, handing the frame the keyboard opens it over half of what was
     // just opened. A tap in the pane does that when it is wanted.
     focusPane(index, { input: !phone() });
+  }
+
+  /*
+   * A terminal page kept loaded, out of sight, in the panes the next click opens: the
+   * focused one and the first empty one. A frame cannot be moved between panes without
+   * reloading, so each has its own. It holds no session until it is used, and a pane
+   * whose spare is not ready yet loads its page as it would without one.
+   */
+  let spareTimer = null;
+  function keepSpares() {
+    clearTimeout(spareTimer);
+    // After what was just opened has had the network to itself.
+    spareTimer = setTimeout(() => {
+      const wanted = new Set([state.panes[state.focus], state.panes[freePane()]]);
+      for (const pane of state.panes) {
+        if (pane.spare && !pane.spare.frame.isConnected) pane.spare = null;
+        if (wanted.has(pane) && pane.el?.isConnected) {
+          if (pane.spare) continue;
+          const frame = document.createElement('iframe');
+          frame.className = 'mux-frame spare';
+          frame.tabIndex = -1;
+          frame.setAttribute('aria-hidden', 'true');
+          frame.allow = 'clipboard-read; clipboard-write';
+          frame.src = '/chat/term?embed=1&spare=1';
+          pane.spare = { frame, ready: false };
+          $('.mux-pane-body', pane.el).append(frame);
+        } else if (pane.spare) {
+          pane.spare.frame.remove();
+          pane.spare = null;
+        }
+      }
+    }, 1000);
+  }
+  function useSpare(pane) {
+    const { frame } = pane.spare;
+    pane.spare = null;
+    pane.frame = frame;
+    for (const el of [...frame.parentNode.children]) if (el !== frame) el.remove();
+    frame.classList.remove('spare');
+    frame.removeAttribute('tabindex');
+    frame.removeAttribute('aria-hidden');
+    frame.title = `Pane ${state.panes.indexOf(pane) + 1}: ${kindLabel(pane.kind)}`;
+    frame.contentWindow.postMessage({ type: 'open', src: pane.src }, location.origin);
   }
 
   function frameSrc(pane) {
@@ -1379,6 +1844,7 @@
     for (const p of visiblePanes()) paintPane(p);
     renderSidebar();
     save();
+    keepSpares();
     if (!input) return;
     try {
       pane.frame?.contentWindow?.postMessage({ type: 'focus' }, location.origin);
@@ -1598,7 +2064,8 @@
         }
       } else {
         pane.frame = null;
-        body.replaceChildren(placeholder(index));
+        for (const el of [...body.children]) if (el !== pane.spare?.frame) el.remove();
+        body.prepend(placeholder(index));
       }
       pane.el.style.order = String(at);
       if (pane.el.parentNode !== grid) grid.appendChild(pane.el);
@@ -1759,6 +2226,11 @@
     if (e.origin !== location.origin) return;
     const msg = e.data;
     if (msg?.source !== 'triplec-term') return;
+    if (msg.type === 'spare-ready') {
+      const of = state.panes.find((p) => p.spare?.frame.contentWindow === e.source);
+      if (of) of.spare.ready = true;
+      return;
+    }
     const pane = visiblePanes().find((p) => p.frame && p.frame.contentWindow === e.source);
     if (!pane) return;
     if (msg.type === 'pane-focus') {
@@ -2600,6 +3072,16 @@
   // What an arrival waits on: it can only find a slot once the projects are in.
   ready = loadProjects();
   ready.then(pollTerminals);
+  ready.then(pollTasks);
+  keepSpares();
+  pollVersion();
+  setInterval(() => {
+    if (document.visibilityState === 'visible') pollVersion();
+  }, VERSION_POLL_MS);
+  pollScreens();
+  setInterval(() => {
+    if (document.visibilityState === 'visible') pollScreens();
+  }, SCREENS_POLL_MS);
   if (arrival) arrive(arrival);
   setInterval(() => {
     if (document.visibilityState === 'visible') pollTerminals();
@@ -2627,7 +3109,7 @@
   window.__muxForTest = {
     state, openIn, closePane, focusPane, showPanes, swapPanes, syncFromStorage, flag, renderGrid, renderSidebar, frameSrc, startIn, paneCount,
     newInFreeSlot, newInProject, switchKind, pollTerminals, pollSlots, polledProjects, openSide, closeSide, listen, arrive, arrivalFrom,
-    readOpens, writeOpens, openBrowser, openTask, openSession, pollTasks,
+    readOpens, writeOpens, openBrowser, openTask, openSession, pollTasks, pollVersion, pollScreens, endSession, groupOf, moveTask,
     api, pending, lateText, lateParts, paintLate, pollLoad, setLastLoad: (v) => { lastLoad = v; },
     openAddSheet, cloneRepo, createProject, openProjectSheet, removeProject, createWorkspace, projectTitle,
   };

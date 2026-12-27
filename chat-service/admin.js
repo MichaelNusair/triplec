@@ -780,7 +780,7 @@ export function createAdmin({ deps: overrides = {} } = {}) {
    * question rather than a flag the client sets by habit. Only a probe, which by
    * definition has never been spoken to, goes on one tap.
    */
-  async function kill({ kind, target, force = false } = {}) {
+  async function kill({ kind, target, force = false, any = false } = {}) {
     if (kind === 'broker') {
       const pid = Number(target);
       if (!Number.isInteger(pid) || pid <= 1) throw new AdminBlocked('not a pid', { target });
@@ -813,11 +813,21 @@ export function createAdmin({ deps: overrides = {} } = {}) {
       // out which ones. One `/` is allowed, for a worktree slot's session —
       // `claude-<project>/slot-3`, see scripts/cc-session.sh — and neither half may
       // start with a dot, so nothing here reads like a path.
-      if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)?$/.test(name)) {
+      //
+      // `any` is the x on one row of the Mux's sidebar, which lists every session, so
+      // it may name one somebody made by hand. Such a name can hold spaces and more,
+      // so it is not matched against a pattern but has to be, exactly, one of the
+      // names tmux lists. Nothing that ends sessions in bulk sends it.
+      if (any) {
+        const listed = await deps.run('tmux', ['list-sessions', '-F', '#{session_name}']);
+        if (!name || !listed.ok || !listed.out.split('\n').includes(name)) {
+          throw new AdminBlocked('that session has already ended', { target });
+        }
+      } else if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)?$/.test(name)) {
         throw new AdminBlocked('not a session name', { target });
       }
       // `shell-` is a Mux shell pane's (terminal.js); anything else is someone's own.
-      if (!name.startsWith('claude-') && !name.startsWith('shell-')) {
+      if (!any && !name.startsWith('claude-') && !name.startsWith('shell-')) {
         throw new AdminBlocked('only sessions started by `cc` or a Mux shell can be stopped here', { target });
       }
       if (!force) {

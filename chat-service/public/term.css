@@ -41,6 +41,22 @@ body.term-page {
    border-box, so padding on the host is counted as width by the fit addon, and the
    last column hangs off the right edge. The addon subtracts the element's own. */
 .term-host { flex: 1; min-height: 0; }
+/* Takes no height, so showing it never resizes the terminal. */
+.term-loading-at { position: relative; flex: 0 0 auto; height: 0; }
+.term-loading {
+  position: absolute; z-index: 10; left: 0; right: 0; bottom: 0;
+  display: flex; align-items: center; gap: 8px; padding: 5px 12px;
+  background: var(--bg-raised); border-top: 1px solid var(--border);
+  color: var(--text-dim); font-size: 12px;
+}
+.term-loading.hidden { display: none; }
+.term-loading::before {
+  content: ''; width: 10px; height: 10px; border-radius: 50%;
+  border: 2px solid var(--border); border-top-color: var(--accent);
+  animation: term-loading .8s linear infinite;
+}
+@keyframes term-loading { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .term-loading::before { animation: none; } }
 .term-host .xterm { height: 100%; padding: 4px 4px 0 6px; }
 /* Every glyph in its own cell. Ligatures and contextual alternates let the browser
    draw "fe" or "fi" as one shape, which in a grid shows as a gap after the f. */

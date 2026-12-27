@@ -1136,7 +1136,8 @@ console.log('mux: slots are not for opening');
   const rows = [...w.document.querySelectorAll('.mux-slot')];
   check('a project shows its checkout, and only a slot something still runs in', rows.length === 2, rows.length);
   check('the checkout is an ordinary place to work', !rows[0].classList.contains('view-only') && !/read-only/.test(rows[0].textContent));
-  check('a slot offers nothing new to start', !rows[1].querySelector('.mux-add:not(.mux-shell)'));
+  check('a slot offers nothing new to start', !rows[1].querySelector('.mux-add:not(.mux-shell, .mux-end)'));
+  check('but what runs in it can be ended', Boolean(rows[1].querySelector('.mux-end')));
   await mux.newInProject('demo');
   check('+ starts in the checkout first, asking nothing', mux.state.panes[0].cwd === path && mux.state.panes[0].slot === 0 && asked === 0);
   rootTerminal = true;
@@ -1238,6 +1239,143 @@ console.log('Other: anything running, in a pane');
   tasks = [];
   await mux.openSession('mine');
   check('a session that has just ended opens nothing', !mux.state.panes[3].cwd);
+  w.close();
+}
+
+console.log('a sidebar that is rearranged, and the x that ends a session');
+{
+  const dom = new JSDOM(readFileSync(join(here, 'public', 'mux.html'), 'utf8'), {
+    runScripts: 'outside-only', url: 'https://claude.example.com/chat/mux',
+  });
+  const w = dom.window;
+  const task = (more) => ({ shell: false, agent: 'claude', state: 'idle', title: '', sessionId: null, cwd: '/x', ...more });
+  let tasks = [task({ session: 'Builder', state: 'working' }), task({ session: 'two words' }), task({ session: 'wd-1' }), task({ session: 'claude-mono', project: 'mono', slot: 0, dir: '/m' })];
+  const projects = [{ name: 'mono', path: '/m', sessions: [] }, { name: 'builder', path: '/p', sessions: [] }];
+  let groups = { version: 'g1', list: [] };
+  let refuseSave = false;
+  const versions = [];
+  let version = { version: '1', error: null };
+  const calls = [];
+  w.fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), body: options.body && JSON.parse(options.body) });
+    const reply = (body) => ({ ok: true, status: 200, json: async () => body });
+    if (url === '/api/tasks') return reply({ tasks });
+    if (url === '/api/projects/version') return reply(version);
+    if (url === '/api/projects') return reply({ projects, groups });
+    if (String(url).startsWith('/api/term/screens')) return reply({ next: 'b:1', sessions: ['Builder'], changed: [{ session: 'Builder', text: 'last seen' }] });
+    if (String(url).startsWith('/api/slots')) {
+      const name = new URL(url, 'https://x').searchParams.get('project');
+      return reply({ name, enabled: false, slots: [], rootTerminal: name === 'mono' });
+    }
+    if (url === '/api/groups') {
+      if (refuseSave) return { ok: false, status: 409, json: async () => ({ error: 'changed somewhere else' }) };
+      versions.push([JSON.parse(options.body).version, groups.version]);
+      groups = { version: `${groups.version}+`, list: JSON.parse(options.body).groups };
+      return reply(groups);
+    }
+    if (url === '/api/admin/kill') tasks = tasks.filter((t) => t.session !== JSON.parse(options.body).target);
+    return reply({});
+  };
+  w.localStorage.setItem('triplec-mux', JSON.stringify({ layout: 4, expanded: ['/other', 'builder', 'mono'] }));
+  w.eval(readFileSync(join(here, 'public', 'mux.js'), 'utf8'));
+  const settle = () => new Promise((r) => setTimeout(r, 60));
+  await settle();
+  const mux = w.__muxForTest;
+  const namesIn = (sel) => [...w.document.querySelectorAll(`${sel} .mux-task .mux-slot-name`)].map((e) => e.textContent).join();
+  check('a session no group names is under Other', namesIn('.mux-other') === 'Builder,two words,wd-1,mono · main checkout', namesIn('.mux-other'));
+  groups = { version: 'g2', list: [{ name: 'merges', sessions: ['wd-*'] }, { name: 'builder', sessions: ['Builder'] }] };
+  version = { version: '2', error: null };
+  await mux.pollVersion();
+  await settle();
+  const inGroup = (name) => namesIn(`[data-group="${name}"]`);
+  check('a new arrangement is shown at once, by name and by pattern, and a group is not its namesake project',
+    inGroup('builder') === 'Builder' && inGroup('merges') === 'wd-1' && namesIn('[data-project="builder"]') === '', `${inGroup('builder')} ${inGroup('merges')}`);
+  const order = [...w.document.querySelectorAll('#mux-projects > section')].map((e) => e.dataset.group || e.dataset.project || 'Other').join();
+  check('the groups come first, in the file\'s order', order === 'merges,builder,mono,builder,Other', order);
+  const icons = [...w.document.querySelectorAll('#mux-projects .mux-kind')].map((e) => e.dataset.kindOf).join();
+  check('and each kind of heading has its own icon', icons === 'custom,custom,folder,folder', icons);
+
+  // Drag and drop, as the browser reports it.
+  const rowOf = (name) => [...w.document.querySelectorAll('.mux-task')].find((r) => r.querySelector('.mux-slot-name').textContent.startsWith(name));
+  const headOf = (name) => w.document.querySelector(`[data-group="${name}"] .mux-project-head`);
+  const fire = (el, type) => {
+    const e = new w.Event(type, { bubbles: true, cancelable: true });
+    e.dataTransfer = { setData() {} };
+    el.dispatchEvent(e);
+    return e;
+  };
+  const drag = async (from, to) => {
+    fire(from, 'dragstart');
+    const over = fire(to, 'dragover').defaultPrevented;
+    if (over) fire(to, 'drop');
+    fire(from, 'dragend');
+    await settle();
+    return over;
+  };
+  const entries = (name) => groups.list.find((g) => g.name === name).sessions.join();
+  await drag(rowOf('two words'), rowOf('Builder'));
+  check('a session dropped on another goes in before it', inGroup('builder') === 'two words,Builder' && entries('builder') === 'two words,Builder', entries('builder'));
+  await drag(rowOf('wd-1'), headOf('builder'));
+  check('one dropped on a heading goes last, out of the pattern that had it', inGroup('builder') === 'two words,Builder,wd-1' && inGroup('merges') === '', inGroup('builder'));
+  await drag(rowOf('wd-1'), w.document.querySelector('.mux-other'));
+  check('one dropped on Other is in no group, a pattern\'s included', inGroup('merges') === '' && /wd-1/.test(namesIn('.mux-other')) && entries('merges') === 'wd-*,!wd-1', entries('merges'));
+  check('a project\'s own terminal is not dragged', !rowOf('mono').draggable && !w.document.querySelector('[data-project] .mux-slot[draggable="true"]'));
+  check('nothing is dropped on a project', !(await drag(rowOf('wd-1'), w.document.querySelector('[data-project="mono"]'))));
+  await drag(headOf('builder'), headOf('merges'));
+  check('a group is dragged before another', groups.list.map((g) => g.name).join() === 'builder,merges');
+  w.prompt = () => 'urgent';
+  await drag(rowOf('wd-1'), w.document.querySelector('.mux-new-group'));
+  check('a session dropped on New group starts one', inGroup('urgent') === 'wd-1', JSON.stringify(groups.list));
+  fire(rowOf('Builder'), 'dragstart');
+  const held = rowOf('Builder');
+  mux.renderSidebar();
+  check('a poll does not take the row away mid-drag', held.isConnected);
+  fire(held, 'dragend');
+  mux.moveTask(tasks[0], 'merges');
+  mux.moveTask(tasks[0], 'builder');
+  await settle();
+  check('a move made before the last is saved waits for it, and neither is lost', inGroup('builder') === 'two words,Builder'
+    && versions.every(([sent, held]) => sent === held), JSON.stringify(versions));
+  const pressed = rowOf('Builder');
+  fire(pressed, 'pointerdown');
+  mux.renderSidebar();
+  check('nor from under a press', pressed.isConnected);
+  fire(pressed, 'pointerup');
+  await settle();
+  check('letting go draws what was missed', !pressed.isConnected && Boolean(rowOf('Builder')));
+  refuseSave = true;
+  await drag(rowOf('two words'), w.document.querySelector('.mux-other'));
+  check('a refused save is said and taken back', /changed somewhere else/.test(w.document.body.textContent) && inGroup('builder') === 'two words,Builder', inGroup('builder'));
+  refuseSave = false;
+  groups = { ...groups, list: [{ name: 'a', sessions: ['Builder'] }, { name: 'b', sessions: ['id-9'] }] };
+  mux.state.groups = groups;
+  check('a conversation\'s id outranks its tmux name', mux.groupOf({ session: 'Builder', sessionId: 'id-9' }).name === 'b');
+  mux.renderSidebar();
+  const asked = calls.filter((c) => c.url === '/api/projects').length;
+  await mux.pollVersion();
+  check('the same version reads nothing again', calls.filter((c) => c.url === '/api/projects').length === asked);
+  version = { version: '3', error: 'it is not valid JSON' };
+  await mux.pollVersion();
+  check('a mistake in it is said, and the list stays', /not valid JSON/.test(w.document.body.textContent) && mux.state.projects.length === 2);
+  check('the last screen of a session is there for its pane', w.muxScreen('Builder') === 'last seen' && w.muxScreen('gone') === null);
+
+  const x = (label) => w.document.querySelector(`.mux-end[aria-label="End ${label}"]`);
+  mux.openTask(tasks[0]);
+  let said = '';
+  w.confirm = (text) => { said = text; return false; };
+  x('Builder').click();
+  await settle();
+  check('the x asks first, naming the session and that it is working', /Builder/.test(said) && /working right now/.test(said)
+    && !calls.some((c) => c.url === '/api/admin/kill'));
+  w.confirm = () => true;
+  x('Builder').click();
+  await settle();
+  const sent = calls.find((c) => c.url === '/api/admin/kill')?.body;
+  check('then it ends exactly that one', sent?.target === 'Builder' && sent.any && sent.force, JSON.stringify(sent));
+  check('its row and its pane go', !x('Builder') && !mux.state.panes.some((p) => p.session === 'Builder') && Boolean(x('two words')));
+  w.document.querySelector('[data-project="mono"] .mux-end').click();
+  await settle();
+  check('a project\'s own terminal ends by its session\'s name', calls.filter((c) => c.url === '/api/admin/kill').at(-1).body.target === 'claude-mono');
   w.close();
 }
 

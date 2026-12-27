@@ -62,6 +62,16 @@ const tmuxLog = join(root, 'tmux.log');
  */
 await writeFile(join(bin, 'tmux'), `#!/bin/bash
 printf '%s\\n' "$*" >> "${tmuxLog}"
+if [[ "$*" == *capture-pane* ]]; then
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      display-message) echo "$3"; shift 3 ;;
+      -t) printf 'SCREEN %s\n%s' "$2" "$(cat "${root}/screen" 2>/dev/null)"; echo; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  exit 0
+fi
 case "$1" in
   has-session) for t in $FAKE_TMUX_HAS; do [ "$3" = "$t" ] && exit 0; done; exit 1 ;;
   display-message) [ -e "${root}/no-server" ] && exit 1
@@ -510,6 +520,19 @@ console.log('the socket, through the server');
   check('not for a name that is a path', (await paste('project=..%2Fetc&slot=1', 'image/png', png)).status === 400);
   check('not without a session', (await paste('project=demo&slot=3', 'image/png', png, false)).status === 401);
 
+  // The screens a pane draws while it connects.
+  const screensOf = async (since = '') => (await fetch(`${BASE}/api/term/screens?since=${since}`, { headers: { Cookie: cookie } })).json();
+  const all = await screensOf();
+  check('every session\'s screen is given, each its own', all.changed.length === 4
+    && all.changed.every((s) => s.text.startsWith(`SCREEN =${s.session}:\n`)), JSON.stringify(all));
+  const none = await screensOf(all.next);
+  check('and only what changed after that, with every session still named', none.changed.length === 0 && none.sessions.length === 4, JSON.stringify(none));
+  await writeFile(join(root, 'screen'), 'more');
+  await sleep(2100);
+  const redrawn = await screensOf(all.next);
+  check('a screen that changed is sent again', redrawn.changed.length === 4 && redrawn.changed[0].text.includes('more'), JSON.stringify(redrawn));
+  check('a page from before a restart is sent everything', (await screensOf('00000000:99')).changed.length === 4);
+
   // Tasks: what is running, and a pane for any of it. Two agents of our own stand in —
   // one inside a tmux pane, one nowhere a pane can reach.
   const elsewhere = join(root, 'elsewhere');
@@ -585,7 +608,9 @@ console.log('terminal page');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://claude.example.com/chat/term?embed=1&project=demo&slot=3' });
   const w = dom.window;
   const posted = [];
-  Object.defineProperty(w, 'parent', { get: () => ({ postMessage: (m) => posted.push(m) }) });
+  const askedFor = [];
+  const muxScreen = (session) => { askedFor.push(session); return 'LAST SEEN\n❯ 1. Yes\n'; };
+  Object.defineProperty(w, 'parent', { get: () => ({ postMessage: (m) => posted.push(m), muxScreen }) });
   // A stand-in for xterm.js: what the page asks of it, and a way to type into it.
   const fake = { written: [], handlers: {}, cols: 100, rows: 30, focused: 0, resets: 0 };
   w.Terminal = function Terminal() {
@@ -652,9 +677,16 @@ console.log('terminal page');
   check('a tagged row\'s spans go back to inline, so the browser reorders them',
     /\.xterm-rows > div\.bidi span \{ display: inline; \}/.test(css));
 
+  const bar = w.document.querySelector('#term-loading');
+  check('while it connects the last screen is drawn, and a bar says it is loading', askedFor.join() === 'claude-demo/slot-3'
+    && fake.written.some((d) => String(d).includes('LAST SEEN\r\n❯ 1. Yes')) && !bar.classList.contains('hidden') && /Loading/.test(bar.textContent), bar.textContent);
+  fake.handlers.data('1');
+  check('and nothing typed at that old screen is sent', !ws.sent.some((m) => JSON.parse(m).type === 'input'));
   ws.fire('message', { data: JSON.stringify({ type: 'attached', session: 'claude-demo/slot-3', existed: true }) });
+  check('attached is not yet drawn, so the bar stays', !bar.classList.contains('hidden'));
   check('the mux is told it is attached', posted.some((m) => m.source === 'triplec-term' && m.type === 'term-state' && m.status === 'attached'));
   ws.fire('message', { data: new Uint8Array([104, 105]).buffer });
+  check('the first live bytes take the bar and the old screen away', bar.classList.contains('hidden') && String(fake.written.at(-2)).includes('\x1b[2J'));
   check('the terminal\'s bytes are drawn', fake.written.some((d) => d instanceof w.Uint8Array || d?.length === 2));
   fake.handlers.data('ls\r');
   check('typing is sent as input', ws.sent.some((m) => typeof m === 'string' && JSON.parse(m).type === 'input' && JSON.parse(m).data === 'ls\r'));

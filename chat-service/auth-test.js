@@ -170,6 +170,8 @@ console.log('\nRejects unauthenticated access:');
 // Every route that can reach the Claude process or the filesystem.
 const guarded = [
   ['GET', '/api/projects'],
+  ['GET', '/api/projects/version'],
+  ['POST', '/api/groups'],
   ['POST', '/api/projects'],
   // Reads and writes the project tree: status inspects a repository, remove
   // deletes a directory, clone runs git against the network.
@@ -263,6 +265,7 @@ const guarded = [
   ['POST', '/api/slots/prepare'],
   // Lists every agent on the box by title and directory, and starts a `claude`.
   ['GET', '/api/tasks'],
+  ['GET', '/api/term/screens'],
   ['POST', '/api/tasks/open'],
   // The Browser pane: Chrome on this box, signed in to whatever its owner signed in
   // to. The page and noVNC hold nothing secret, but resizing the screen and opening a

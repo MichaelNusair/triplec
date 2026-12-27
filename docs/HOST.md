@@ -70,8 +70,31 @@ stay listed throughout. No git call TripleC makes passes `--depth`, `--deepen` o
 a registered name uses its declared path. Creating or cloning a new name from the
 app makes it in `projectsRoot` and adds it to the registry: to `projects.json`,
 which the service reads, and to `config.json` beside it, so the next install or
-upgrade keeps it. With `retire` off there is no route that deletes a directory at
+upgrade keeps it. An open Mux follows an edit to `projects.json` within a few
+seconds, with no restart, and a file with a mistake in it is reported there while the
+last good list stays in use. Make the same edit in `config.json`, which the next install
+or upgrade writes `projects.json` from. With `retire` off there is no route that deletes a directory at
 all.
+
+**Arranging the sidebar.** A heading is one of three things, by its icon: a project (a
+folder), a feature (a clone of one), or a custom group, which is a name over any sessions
+you like. Drag sessions between custom groups and Other, and drop one on **+ New group**
+to start a group with it. A project's or a feature's own terminals stay where they are.
+The arrangement is `groups.json`, beside `projects.json`, by session and never by directory:
+
+```json
+[
+  { "name": "builder", "sessions": ["1f0c2d3e-0000-4000-8000-000000000000", "Builder"] },
+  { "name": "merges", "sessions": ["merge-*", "!merge-7"] }
+]
+```
+
+A session is a Claude conversation's id (`sessionId` in `~/.claude/sessions/*.json`) or a
+tmux session's name (`tmux ls`), where `*` stands for anything and `!` keeps a name out of
+the group's patterns. An id wins over a name, and a name over a pattern. A drag writes both
+the id and the name, because a conversation gets a new id after `/clear`. An open Mux
+follows an edit to the file within a few seconds, so you can also ask a Claude on the box
+to rearrange it. Rows are all that move: no session is renamed, moved or restarted.
 
 **Limits.** The service runs no `claude` processes of its own: every agent is a
 Mux pane, in the tmux unit, and the admin page shows memory per session.

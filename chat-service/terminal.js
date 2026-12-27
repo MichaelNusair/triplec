@@ -209,6 +209,58 @@ export async function tmuxSessions() {
   return new Set(res.ok && res.out ? res.out.split('\n') : []);
 }
 
+/*
+ * What every session's screen shows, for a pane to draw while it connects.
+ *
+ * Read when a page asks, never on a timer of its own, in one tmux call for all of
+ * them. Each screen carries the number of the read it last changed in, so a page that
+ * sends back the `next` it was given gets only the screens that changed since. Kept in
+ * memory only, here and in the page: a screen can have anything on it.
+ */
+const SCREENS_FRESH_MS = 2000;
+const screens = new Map(); // session -> { text, seq }
+const screensBoot = randomBytes(4).toString('hex'); // a restart counts from nothing again
+let screensSeq = 0;
+let screensAt = 0;
+let screensReading = null;
+
+async function readScreens() {
+  const names = [...await tmuxSessions()];
+  for (const name of screens.keys()) if (!names.includes(name)) screens.delete(name);
+  screensAt = Date.now();
+  if (!names.length) return;
+  // Not guessable, so nothing printed on a screen can pass for the line between two.
+  const mark = randomBytes(12).toString('hex');
+  const args = names.flatMap((name, i) => [
+    ...(i ? [';'] : []), 'display-message', '-p', `${mark} ${i}`, ';', 'capture-pane', '-p', '-e', '-t', `=${name}:`,
+  ]);
+  // A session that ends midway stops tmux there. What it had printed still counts,
+  // and the rest keep the screen they had until the next read.
+  const out = await execFileAsync(TMUX, args, { timeout: 5000, maxBuffer: 64 * 1024 * 1024 })
+    .then((r) => r.stdout, (err) => String(err.stdout || ''));
+  screensSeq += 1;
+  for (const part of out.split(`${mark} `).slice(1)) {
+    const eol = part.indexOf('\n');
+    const name = names[Number(part.slice(0, eol))];
+    const text = part.slice(eol + 1);
+    if (name && text.trim() && screens.get(name)?.text !== text) screens.set(name, { text, seq: screensSeq });
+  }
+}
+
+export async function terminalScreens(since = '') {
+  if (Date.now() - screensAt > SCREENS_FRESH_MS) {
+    screensReading ||= readScreens().finally(() => { screensReading = null; });
+  }
+  await screensReading;
+  const [boot, seq] = String(since || '').split(':');
+  const from = boot === screensBoot ? Number(seq) || 0 : 0;
+  return {
+    next: `${screensBoot}:${screensSeq}`,
+    sessions: [...screens.keys()],
+    changed: [...screens].filter(([, s]) => s.seq > from).map(([session, s]) => ({ session, text: s.text })),
+  };
+}
+
 /**
  * The tmux server's pid, or null when there is none.
  *

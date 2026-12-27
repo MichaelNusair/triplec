@@ -52,8 +52,10 @@ import {
 import { vapidPublicKey, addSubscription, removeSubscription, listSubscriptions, notifyAll, topicFor, wasGone, describeDevice, recordReceipt } from './push.js';
 import { startTurnWatcher } from './turn-watcher.js';
 import { createAdmin } from './admin.js';
-import { PASTE_LIMIT, RUN_LIMIT, runInTerminal, savePaste, serveTerminal, SLOTS_CLOSED, tmuxSessions, vendorFile, withTerminals } from './terminal.js';
+import { PASTE_LIMIT, RUN_LIMIT, runInTerminal, savePaste, serveTerminal, SLOTS_CLOSED, terminalScreens, tmuxSessions, vendorFile, withTerminals } from './terminal.js';
 import { listTasks, openTask } from './tasks.js';
+import { registryState } from './projects.js';
+import { groupsState, listGroups, saveGroups } from './groups.js';
 import { ensureSlot, slotOf } from './slots.js';
 import { LIMITS, applyLimits } from './limits.js';
 import { startLoadSampler } from './load.js';
@@ -138,8 +140,8 @@ function routeFeature(pathname) {
     || pathname.startsWith('/api/browser/') || pathname.startsWith('/vendor/novnc/')) return 'browser';
   if (pathname === '/mux' || pathname === '/mux.html' || pathname === '/term' || pathname === '/term.html'
     || pathname.startsWith('/vendor/') || pathname === '/api/slots' || pathname.startsWith('/api/slots/')
-    || pathname === '/ws/term' || pathname === '/api/term/paste' || pathname === '/api/term/run'
-    || pathname === '/api/tasks' || pathname === '/api/tasks/open') return 'mux';
+    || pathname === '/ws/term' || pathname === '/api/term/paste' || pathname === '/api/term/run' || pathname === '/api/term/screens'
+    || pathname === '/api/tasks' || pathname === '/api/tasks/open' || pathname === '/api/groups') return 'mux';
   if (pathname === '/admin' || pathname === '/admin.html' || pathname.startsWith('/api/admin/')) return 'admin';
   if (pathname === '/api/projects/remove') return 'retire';
   if (pathname.startsWith('/editor') || pathname.startsWith('/p/') || pathname === '/editor') return 'editor';
@@ -476,7 +478,32 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/projects' && req.method === 'GET') {
-      json(res, 200, { projects: await manager.listProjects() });
+      const projects = await manager.listProjects();
+      // null where this install has nowhere to keep them, so the page offers none.
+      const { version } = groupsState();
+      json(res, 200, { projects, groups: version ? { version, list: listGroups() } : null });
+      return;
+    }
+
+    // The sidebar's custom groups, rearranged by drag and drop. See groups.js.
+    if (pathname === '/api/groups' && req.method === 'POST') {
+      try {
+        const body = JSON.parse((await readBody(req, 512 * 1024)).toString() || '{}');
+        json(res, 200, await saveGroups(body?.version, body?.groups));
+      } catch (err) {
+        json(res, err instanceof SyntaxError ? 400 : err.status || 500, { error: err.message });
+      }
+      return;
+    }
+
+    // Whether the project list or the sidebar's groups changed, asked every few seconds
+    // by an open Mux: the list itself reads every transcript, and this is two stats.
+    if (pathname === '/api/projects/version' && req.method === 'GET') {
+      const [projects, groups] = [registryState(), groupsState()];
+      json(res, 200, {
+        version: projects.version || groups.version ? `${projects.version} ${groups.version}` : null,
+        error: projects.error || groups.error,
+      });
       return;
     }
 
@@ -669,6 +696,12 @@ const server = http.createServer(async (req, res) => {
       } catch (err) {
         json(res, err.status || 400, { error: err.message });
       }
+      return;
+    }
+
+    // Every session's screen as it was a moment ago, to draw while a pane connects.
+    if (pathname === '/api/term/screens' && req.method === 'GET') {
+      json(res, 200, await terminalScreens(url.searchParams.get('since')));
       return;
     }
 
@@ -1446,6 +1479,7 @@ const server = http.createServer(async (req, res) => {
           kind: body.kind,
           target: body.target,
           force: body.force === true,
+          any: body.any === true,
         });
         console.log(`admin stopped ${body.kind} ${body.target}${body.force ? ' (forced)' : ''}`);
         json(res, 200, result);

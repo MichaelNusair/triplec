@@ -310,6 +310,29 @@ try {
     let unreg = null;
     try { projects.projectPathFor('nope'); } catch (err) { unreg = err.message; }
     check('E1: an unregistered name names no directory', /no project named "nope"/.test(unreg || ''), unreg);
+    const { parseGroups } = await import('./groups.js');
+    const wrong = (value) => { try { parseGroups(JSON.stringify(value)); return false; } catch { return true; } };
+    check('E1: a list of groups that is not one is refused', wrong({}) && wrong([{ sessions: [] }]) && wrong([null])
+      && wrong([{ name: 'a' }, { name: 'a' }]) && wrong([{ name: 'a', sessions: 'x' }]) && !wrong([{ name: 'a' }]));
+
+    // An edit to the file is followed; a broken one is not.
+    const live = join(root, 'live-projects.json');
+    const put = (text) => writeFile(live, text);
+    await put('[]');
+    projects.setRegistry([{ name: 'a', path: '/srv/a' }], live);
+    const v1 = projects.registryState().version;
+    await put(JSON.stringify([{ name: 'z', path: '/srv/z' }, { name: 'a', path: '/srv/a' }]));
+    check('E1: an edited registry is read without a restart',
+      (await projects.listProjectDirs()).map((p) => p.name).join() === 'z,a' && projects.registryState().version !== v1);
+    await put('[{ "name": ');
+    const broken = projects.registryState();
+    check('E1: a broken edit keeps the last good list and says why', /not valid JSON/.test(broken.error || '') && projects.registered('z')?.path === '/srv/z', broken.error);
+    const add = await projects.registerProject('new');
+    check('E1: and is not written over by a project added meanwhile', add.ok === false && (await readFile(live, 'utf8')) === '[{ "name": ', JSON.stringify(add));
+    await rm(live);
+    check('E1: nor is anything lost while the file is missing', projects.registered('z') !== null);
+    await put(JSON.stringify([{ name: 'fixed', path: '/srv/f' }]));
+    check('E1: the repaired file is taken', projects.registered('fixed') !== null && projects.registryState().error === null);
     projects.setRegistry(null);
   }
 
@@ -443,6 +466,30 @@ try {
       const cfg = JSON.parse(await readFile(configFile, 'utf8'));
       check('E5: and to config.json, so a reinstall keeps it', cfg.mode === 'host' && cfg.projects.some((p) => p.name === 'surprise' && p.path === surprisePath));
       const listed = (await (await fetch(`${base}/api/projects`, { headers: auth })).json()).projects;
+      const groupsFile = join(configDir, 'groups.json');
+      const versionNow = async () => (await fetch(`${base}/api/projects/version`, { headers: auth })).json();
+      const v0 = await versionNow();
+      await writeFile(groupsFile, '[{"name":"merges","sessions":["wd-*"]}]');
+      const v1 = await versionNow();
+      const grouped = await (await fetch(`${base}/api/projects`, { headers: auth })).json();
+      check('E1: groups.json beside the registry is followed without a restart', v0.version !== v1.version && grouped.groups.list[0].name === 'merges', JSON.stringify([v0, v1, grouped.groups]));
+      const saveAs = async (version, groups) => {
+        const res = await fetch(`${base}/api/groups`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ version, groups }) });
+        return { status: res.status, body: await res.json() };
+      };
+      const onDisk = async () => JSON.parse(await readFile(groupsFile, 'utf8'));
+      const saved = await saveAs(grouped.groups.version, [{ name: 'merges', sessions: ['wd-1'] }]);
+      check('E1: a page can save a new arrangement', saved.status === 200 && (await onDisk())[0].sessions.join() === 'wd-1', JSON.stringify(saved));
+      const late = await saveAs(grouped.groups.version, []);
+      check('E1: but not over one it has not seen', late.status === 409 && (await onDisk()).length === 1, JSON.stringify(late));
+      check('E1: nor one that is not a list of groups', (await saveAs(saved.body.version, [{ sessions: [] }])).status === 400 && (await onDisk()).length === 1);
+      await writeFile(groupsFile, '[');
+      const over = await saveAs((await versionNow()).version, []);
+      check('E1: nor over a file with a mistake in it', over.status === 409 && (await readFile(groupsFile, 'utf8')) === '[', JSON.stringify(over));
+      const v2 = await versionNow();
+      const still = await (await fetch(`${base}/api/projects`, { headers: auth })).json();
+      check('E1: a mistake in it is reported and the last good groups stay', /not valid JSON/.test(v2.error || '') && still.groups.list[0].name === 'merges', JSON.stringify(v2));
+      await rm(groupsFile);
       check('E5: and is listed straight away', listed.some((p) => p.name === 'surprise'));
       // On GitHub too, with no workspace token: gh's own login does it.
       const viaGh = await (await fetch(`${base}/api/projects`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'surprise-gh', github: true }) })).json();

@@ -24,6 +24,7 @@
 import { readFileSync } from 'fs';
 import { readdir, readFile, rename, writeFile } from 'fs/promises';
 import { dirname, isAbsolute, join, normalize } from 'path';
+import { stampOf } from './groups.js';
 import { PROJECTS_ROOT } from './host.js';
 import { LIMITS } from './limits.js';
 
@@ -83,13 +84,48 @@ function loadRegistry(file = process.env.TRIPLEC_PROJECTS_FILE) {
   return parseRegistry(readFileSync(file, 'utf8'), file);
 }
 
-let REGISTRY = loadRegistry();
 let REGISTRY_FILE = process.env.TRIPLEC_PROJECTS_FILE || null;
+// Taken before the read: a write between the two is then seen as a change.
+let REGISTRY_STAMP = REGISTRY_FILE && stampOf(REGISTRY_FILE);
+let REGISTRY = loadRegistry();
+let REGISTRY_ERROR = null;
+
+/**
+ * The registry as its file says now, so an edit to it — by hand, or by a Claude asked
+ * to rearrange the projects — needs no restart.
+ *
+ * Starting on a bad file is refused; a running service keeps the last good list
+ * instead, and `registryState` says what is wrong. A file caught half-written, or
+ * missing for the moment an editor takes to replace it, is therefore harmless.
+ */
+function registry() {
+  if (!REGISTRY_FILE) return REGISTRY;
+  const stamp = stampOf(REGISTRY_FILE);
+  if (!stamp || stamp === REGISTRY_STAMP) return REGISTRY;
+  REGISTRY_STAMP = stamp;
+  try {
+    REGISTRY = loadRegistry(REGISTRY_FILE);
+    REGISTRY_ERROR = null;
+    console.log(`projects: read ${REGISTRY_FILE} again, ${REGISTRY.length} projects`);
+  } catch (err) {
+    REGISTRY_ERROR = err.message;
+    console.error(`projects: keeping the last good list: ${err.message}`);
+  }
+  return REGISTRY;
+}
+
+/** Which version of the list is in use, for a page to notice a change; null with no registry. */
+export function registryState() {
+  registry();
+  return { version: REGISTRY_FILE ? REGISTRY_STAMP : null, error: REGISTRY_ERROR };
+}
 
 /** For the tests: install a registry (or `null` for the projects root). */
 export function setRegistry(list, file = null) {
   REGISTRY = list ? parseRegistry(JSON.stringify(list)) : null;
   REGISTRY_FILE = file;
+  REGISTRY_STAMP = file && stampOf(file);
+  REGISTRY_ERROR = null;
 }
 
 async function writeAtomic(file, text) {
@@ -118,14 +154,17 @@ export function registerProject(name) {
 }
 
 async function addToRegistry(name) {
-  if (!REGISTRY) return null;
+  if (!registry()) return null;
   assertSafeName(name);
   if (registered(name)) return null;
+  // Writing the last good list would throw away the edit somebody is part-way through.
+  if (REGISTRY_ERROR) return { step: 'register', ok: false, error: `not added to the project list, which has a mistake in it: ${REGISTRY_ERROR}`.slice(0, 300) };
   const path = join(PROJECTS_ROOT, name);
   const entry = { name, path, slots: defaultSlots() };
   const next = parseRegistry(JSON.stringify([...REGISTRY, entry]));
   if (REGISTRY_FILE) await writeAtomic(REGISTRY_FILE, `${JSON.stringify(next, null, 2)}\n`);
   REGISTRY = next;
+  REGISTRY_STAMP = REGISTRY_FILE && stampOf(REGISTRY_FILE);
 
   const configFile = process.env.TRIPLEC_CONFIG_FILE
     || (REGISTRY_FILE ? join(dirname(REGISTRY_FILE), 'config.json') : null);
@@ -154,13 +193,14 @@ export function newProjectPathFor(name) {
   return registered(name)?.path || join(PROJECTS_ROOT, name);
 }
 
-export const hasRegistry = () => REGISTRY !== null;
+export const hasRegistry = () => registry() !== null;
 
 const defaultSlots = () => ({ count: MAX_SLOTS, postCreate: '' });
 
 /** Every project, `{name, path, slots}`, in no particular order. */
 export async function listProjectDirs() {
-  if (REGISTRY) return REGISTRY.map((p) => ({ ...p, slots: { ...p.slots } }));
+  const list = registry();
+  if (list) return list.map((p) => ({ ...p, slots: { ...p.slots } }));
   const entries = await readdir(PROJECTS_ROOT, { withFileTypes: true }).catch(() => []);
   return entries
     .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
@@ -169,7 +209,7 @@ export async function listProjectDirs() {
 
 /** The registered entry for a name, or null. Only meaningful with a registry. */
 export function registered(name) {
-  return REGISTRY?.find((p) => p.name === name) || null;
+  return registry()?.find((p) => p.name === name) || null;
 }
 
 /**
@@ -178,7 +218,7 @@ export function registered(name) {
  */
 export function projectPathFor(name) {
   assertSafeName(name);
-  if (REGISTRY) {
+  if (registry()) {
     const entry = registered(name);
     if (!entry) throw new Error(`no project named "${name}"`);
     return entry.path;
@@ -197,9 +237,10 @@ export function projectFor(cwd) {
   // shape any client sends, and resolving it is how a prefix check gets talked past.
   const path = normalize(raw).replace(/\/+$/, '');
   if (!isAbsolute(raw) || path !== raw) return null;
-  if (REGISTRY) {
+  const list = registry();
+  if (list) {
     let best = null;
-    for (const p of REGISTRY) {
+    for (const p of list) {
       if ((path === p.path || path.startsWith(`${p.path}/`)) && (!best || p.path.length > best.path.length)) {
         best = p;
       }
@@ -218,7 +259,7 @@ export function projectFor(cwd) {
  * is the check every route has always made (an editor can have the root open).
  */
 export function isUnderProjects(cwd) {
-  if (REGISTRY) return projectFor(cwd) !== null;
+  if (registry()) return projectFor(cwd) !== null;
   const raw = String(cwd || '');
   return raw.startsWith(PROJECTS_ROOT) && !/(^|\/)\.\.(\/|$)/.test(raw);
 }
@@ -235,6 +276,6 @@ export function projectLabel(cwd) {
 
 /** How a project's slots are configured: how many, and what runs in a new one. */
 export function slotConfigFor(projectPath) {
-  const p = REGISTRY?.find((entry) => entry.path === projectPath);
+  const p = registry()?.find((entry) => entry.path === projectPath);
   return p ? { ...p.slots } : defaultSlots();
 }
