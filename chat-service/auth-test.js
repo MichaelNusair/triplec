@@ -207,6 +207,8 @@ const guarded = [
   ['GET', '/api/first-prompt?cwd=/tmp&sessionId=x'],
   // Recent messages of a conversation, verbatim: the same private read, more of it.
   ['GET', '/api/claude-messages?cwd=/tmp&sessionId=x'],
+  // Writes to a transcript.
+  ['POST', '/api/claude-rename'],
   ['GET', '/api/features'],
   // Gone with the chat (2026-12-17); a route that no longer exists must still refuse.
   ['GET', '/api/transcript?cwd=/tmp&sessionId=x'],

@@ -48,6 +48,8 @@ import {
   isSyntheticUserText,
 } from './session-manager.js';
 
+import { cleanTitle, customTitle, writeTitle } from './titles.js';
+
 const BROKER_SOCKET =
   process.env.CLAUDE_BROKER_SOCKET || '/run/claude-broker/broker.sock';
 
@@ -810,7 +812,8 @@ export async function lastExchange(file, windows = TAIL_WINDOWS) {
   // writes several of them over a turn that was abandoned hours ago. `startedAt`
   // needs the message's own clock to tell those apart.
   let stateAt = null;
-  let title = null;
+  // A name a person gave it outranks any the CLI makes up. See titles.js.
+  let title = await customTitle(file);
   let cutOff = null;
   let question = null;
 
@@ -1062,6 +1065,23 @@ export async function recentMessagesFor(cwd, sessionId, agentId = null) {
     return { cwd, sessionId, agentId, messages: await recentMessages(agentFile(file, agentId), { sidechain: true }) };
   }
   return { cwd, sessionId, messages: await recentMessages(file) };
+}
+
+/** Name a conversation: the same entry `/rename` writes. See titles.js. */
+export async function renameConversation(cwd, sessionId, name) {
+  if (typeof cwd !== 'string' || !isUnderProjects(cwd)) {
+    throw new Error('cwd must be inside the projects root');
+  }
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(sessionId || ''))) {
+    throw new Error('sessionId is not a session id');
+  }
+  const title = cleanTitle(name);
+  const file = await transcriptOf(await projectPlaces(cwd), sessionId);
+  if (!(await stat(file).then((s) => s.isFile(), () => false))) {
+    throw Object.assign(new Error('that conversation has nothing saved yet'), { status: 404 });
+  }
+  await writeTitle(file, sessionId, title);
+  return { sessionId, title };
 }
 
 /**

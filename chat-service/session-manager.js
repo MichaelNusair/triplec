@@ -13,6 +13,7 @@ import { basename, dirname, join } from 'path';
 import { hostname, userInfo } from 'os';
 import { promisify } from 'util';
 import { LIMITS } from './limits.js';
+import { customTitle } from './titles.js';
 import { ensureSlots, excludeSlots, listSlots, prepareSlot, claudeCwds, parseSlot, slotPath } from './slots.js';
 import { MAX_WORKSPACES, readWorkspace, workspaceDirName, workspaceSlug, writeWorkspace } from './workspaces.js';
 import {
@@ -549,6 +550,8 @@ export class SessionManager {
    * message, which is what this always used.
    */
   async #titleOf(file) {
+    const named = await customTitle(file);
+    if (named) return truncate(named);
     try {
       const raw = await readFile(file, 'utf8');
       const lines = raw.split('\n');

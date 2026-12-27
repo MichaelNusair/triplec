@@ -39,7 +39,7 @@ import {
 } from './speak.js';
 import { mintSession, realtimeStatus } from './realtime.js';
 import { buildInfo, applyBuildStamp } from './build.js';
-import { claudeStatus, firstPromptFor, recentMessagesFor, subagentsFor } from './claude-status.js';
+import { claudeStatus, firstPromptFor, recentMessagesFor, renameConversation, subagentsFor } from './claude-status.js';
 import {
   codexFirstPromptFor, codexMessagesFor, codexStatus, isCodexConversation,
 } from './codex-status.js';
@@ -1121,6 +1121,17 @@ const server = http.createServer(async (req, res) => {
      * above carries the newest message, and this is the history behind it. Reads a
      * bounded tail of the transcript; see recentMessages in claude-status.js.
      */
+    // Name a conversation, from the title in a pane's header.
+    if (pathname === '/api/claude-rename' && req.method === 'POST') {
+      try {
+        const body = JSON.parse((await readBody(req, 8 * 1024)).toString() || '{}');
+        json(res, 200, await renameConversation(body?.cwd, body?.sessionId, body?.title));
+      } catch (err) {
+        json(res, err.status || 400, { error: err instanceof SyntaxError ? 'the body must be JSON' : err.message });
+      }
+      return;
+    }
+
     if (pathname === '/api/claude-messages' && req.method === 'GET') {
       const cwd = url.searchParams.get('cwd');
       const wanted = url.searchParams.get('sessionId');

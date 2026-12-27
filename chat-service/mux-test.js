@@ -271,6 +271,7 @@ console.log('mux page');
   const projectPath = '/workspace/projects/demo';
   const slotCwd = (n) => `${projectPath}/.claude/worktrees/slot-${n}`;
   let status = { state: 'idle', worktree: null, title: null };
+  let renameFails = false;
   w.fetch = (url, options = {}) => {
     calls.push({ url: String(url), method: options.method || 'GET', body: options.body });
     const reply = (body, code = 200) => Promise.resolve({ ok: code < 400, status: code, json: () => Promise.resolve(body) });
@@ -279,6 +280,7 @@ console.log('mux page');
         { sessionId: 'old-2', cwd: slotCwd(2), worktree: 'slot-2', title: 'slot two chat', mtime: 5 },
       ] }] });
     }
+    if (url === '/api/claude-rename' && renameFails) return reply({ error: 'no' }, 400);
     if (String(url).startsWith('/api/slots/prepare')) {
       const { slot } = JSON.parse(options.body);
       return reply({ ok: true, cwd: slotCwd(slot), base: 'origin/main', fetched: true, refreshed: true, kept: null, branch: `slot-${slot}` });
@@ -342,6 +344,39 @@ console.log('mux page');
   check('…and the slot row in the sidebar', doc.querySelector(`.mux-slot[data-cwd="${slotCwd(3)}"]`)?.classList.contains('is-attention'));
   check('…and the tab title counts it', /^\(1\) /.test(doc.title), doc.title);
   check('the pane takes the title its conversation has', pane0.el.querySelector('.mux-pane-title').textContent === 'fix the build');
+
+  // Renaming, by typing over the title.
+  {
+    const label = pane0.el.querySelector('.mux-pane-title');
+    const field = () => pane0.el.querySelector('.mux-pane-rename');
+    const renames = () => calls.filter((c) => c.url === '/api/claude-rename');
+    const type = (text, key) => {
+      label.click();
+      field().value = text;
+      field().dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true }));
+    };
+    label.click();
+    check('a title whose conversation is not known yet cannot be renamed', !field());
+    status = { state: 'idle', worktree: null, title: 'fix the build', sessionId: 'talk-3' };
+    await mux.pollTerminals();
+    label.click();
+    check('clicking the title makes it a field holding the name', field()?.value === 'fix the build' && label.hidden);
+    field().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    type('  ', 'Enter');
+    check('Escape and an empty name change nothing', !field() && !label.hidden && !renames().length && label.textContent === 'fix the build');
+    type('Billing  fix', 'Enter');
+    await new Promise((r) => setTimeout(r, 20));
+    check('Enter renames that conversation, once', renames().length === 1
+      && renames()[0].body === JSON.stringify({ cwd: slotCwd(3), sessionId: 'talk-3', title: 'Billing fix' }), renames()[0]?.body);
+    check('…and the pane and the sidebar say so', label.textContent === 'Billing fix'
+      && doc.querySelector(`.mux-slot[data-cwd="${slotCwd(3)}"] .mux-slot-title`).textContent === 'Billing fix');
+    renameFails = true;
+    type('Nope', 'Enter');
+    await new Promise((r) => setTimeout(r, 20));
+    check('a rename the server refuses puts the old name back', label.textContent === 'Billing fix');
+    status = { state: 'idle', worktree: null, title: 'fix the build', sessionId: 'talk-3' };
+    await mux.pollTerminals();
+  }
 
   // Full screen: the pane fills the window in place, and ‹ Back (or the browser's
   // Back) returns to the grid without either frame reloading.

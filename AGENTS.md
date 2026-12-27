@@ -1026,6 +1026,11 @@ a process there), and panes side by side — eight by default (`mux.panes`), sho
 one to eight at a time (layouts 1, 2, 3, 4, 6 and 8). The sidebar's head links to
 the box page (**Settings**) and, when this install has one, the **Browser**.
 
+**A conversation is renamed from its pane's header**: click the title, type, Enter.
+It appends the `custom-title` entry Claude Code's own `/rename` writes
+(`chat-service/titles.js`), so the name also shows on the phone and in
+`claude --resume`, and it outranks any `ai-title` written later. Not for Codex.
+
 **Projects are managed from the sidebar.** The `+` beside the filter is **Add a
 project** — clone `owner/repo`, browse the token's repositories, or create an
 empty one with an optional GitHub repository — and the ⋯ on a project opens its

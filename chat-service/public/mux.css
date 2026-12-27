@@ -124,6 +124,7 @@ button.mux-link { padding: 0; border: 0; background: none; font-family: inherit;
 .mux-pane {
   display: flex; flex-direction: column; min-height: 0; min-width: 0;
   border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--bg);
+  container-type: inline-size;
 }
 .mux-pane.focused { border-color: var(--accent-dim); }
 .mux-pane.attention { border-color: var(--mux-attention); box-shadow: 0 0 0 2px rgba(90, 169, 240, .35); }
@@ -142,6 +143,14 @@ button.mux-link { padding: 0; border: 0; background: none; font-family: inherit;
 .mux-account[data-account="organization"] { background: #263f63; color: #b3d2ff; }
 .mux-slot-facts .mux-account { margin: 2px 6px 0 0; }
 .mux-pane-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mux-pane-title[hidden] { display: none; }
+/* Some of it stays in a narrow pane, where the buttons would leave nothing to click. */
+.mux-pane-title.can-rename { min-width: 48px; cursor: text; border-radius: 4px; }
+.mux-pane-title.can-rename:hover { background: var(--bg-input); }
+.mux-pane-rename { flex: 1; min-width: 0; height: 22px; padding: 0 5px; border: 1px solid var(--accent-dim); border-radius: 4px;
+  background: var(--bg-input); color: var(--text); font: inherit; }
+/* While a name is typed it has the header to itself. */
+.mux-pane-head:has(.mux-pane-rename) :is(.mux-pane-btn, .mux-pane-label, .mux-pane-sub) { display: none; }
 .mux-pane-sub { flex: 0 0 auto; color: var(--text-dim); font-size: 11.5px; white-space: nowrap; }
 .mux-pane-btn {
   flex: 0 0 auto; width: 24px; height: 24px; border: 0; border-radius: 5px; background: none;
@@ -151,6 +160,12 @@ button.mux-link { padding: 0; border: 0; background: none; font-family: inherit;
 
 /* Full screen (enterFull in mux.js): the pane is restyled in place, never moved, so
    its frame does not reload. Below the drawer (40), sheets (50) and toasts (60). */
+/* A narrow pane's header: the buttons close up and the account shortens, so the title
+   and the ✕ both fit. */
+@container (max-width: 560px) {
+  .mux-pane-btn ~ .mux-pane-btn:not(.mux-pane-kind) { margin-left: -6px; }
+  .mux-pane-head .mux-account { flex: 0 1 auto; min-width: 20px; overflow: hidden; text-overflow: ellipsis; }
+}
 .mux-pane.full {
   position: fixed; inset: 0; z-index: 30;
   border: 0; border-radius: 0;
@@ -272,6 +287,7 @@ button.mux-link { padding: 0; border: 0; background: none; font-family: inherit;
 @media (max-width: 760px) {
   .mux-placeholder-open { display: block; }
   .mux-pane-label { display: none; }
+  .mux-pane-rename { height: 30px; font-size: 16px; }
 }
 
 /* --- managing projects ---

@@ -222,11 +222,14 @@ console.log('\nCalls a conversation what the CLI calls it:');
   await write('33333333-3333-3333-3333-333333333333',
     user('a conversation too young to have been named'));
   await write('44444444-4444-4444-4444-444444444444', '{"type":"ai-title"', user('a torn tail'));
+  await write('66666666-6666-6666-6666-666666666666',
+    JSON.stringify({ type: 'custom-title', customTitle: 'Named by hand', sessionId: 'x' }), aiTitle('Named later by the CLI'));
   await write('55555555-5555-5555-5555-555555555555', '');
 
   const byId = new Map((await manager.listSessions(path)).map((s) => [s.sessionId.slice(0, 1), s.title]));
   check('uses the name the CLI gave the conversation',
     byId.get('1') === 'Naming conversations in the list', byId.get('1'));
+  check('a name a person gave outranks a later one of the CLI\'s', byId.get('6') === 'Named by hand', byId.get('6'));
   check('an unnamed conversation still falls back to its opening message',
     byId.get('2') === 'the first thing actually typed', byId.get('2'));
   check('and a skill loader is not that message', byId.get('3') === 'a conversation too young to have been named', byId.get('3'));

@@ -41,7 +41,7 @@ process.env.PROJECTS_ROOT = PROJECTS;
 process.env.CLAUDE_HOME = CLAUDE_HOME;
 process.env.CLAUDE_BROKER_SOCKET = SOCKET;
 
-const { claudeStatus, firstPrompt, firstPromptFor, recentMessages, recentMessagesFor } =
+const { claudeStatus, firstPrompt, firstPromptFor, recentMessages, recentMessagesFor, renameConversation } =
   await import('./claude-status.js');
 
 let pass = 0;
@@ -501,6 +501,34 @@ ok(listed(OTHER)?.title === 'The other one' && listed(OTHER)?.said === 'what the
   'each is described well enough to pick out of a list');
 ok(listed(OTHER)?.live === true && listed(OTHER)?.clients === 0,
   'including a conversation still running with nobody watching it — the case this service exists for');
+
+// Renaming one, from a pane's header in the Mux.
+{
+  const NAMED = 'c3d4e5f6-1111-4000-8000-000000000000';
+  const file = path.join(PROJECT_DIR, `${NAMED}.jsonl`);
+  const nameOf = async () => (await claudeStatus(CWD, { sessionId: NAMED })).title;
+  // The last line torn, as a CLI that was killed leaves it.
+  fs.writeFileSync(file, `${title('Made up', NAMED)}\n${assistant('hello')}\n{"type":"us`);
+  ok(await nameOf() === 'Made up', 'a conversation nobody renamed keeps the name the CLI gave it');
+  const done = await renameConversation(CWD, NAMED, '  Billing\n\u001b fix ');
+  ok(done.title === 'Billing fix' && await nameOf() === 'Billing fix', 'a rename is one plain line, and shows at once');
+  const written = JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').at(-1));
+  ok(written.type === 'custom-title' && written.customTitle === 'Billing fix' && written.sessionId === NAMED,
+    'and is written the way /rename writes it, clear of a torn line');
+  fs.appendFileSync(file, `${title('Made up again', NAMED)}\n${assistant('x'.repeat(3 * 1024 * 1024))}\n${assistant('later')}\n`);
+  ok(await nameOf() === 'Billing fix', 'it holds when the CLI makes up another, megabytes later');
+  fs.appendFileSync(file, `${JSON.stringify({ type: 'custom-title', customTitle: 'From the CLI', sessionId: NAMED })}\n`);
+  ok(await nameOf() === 'From the CLI', 'and /rename in the terminal is picked up');
+  const refused = (...args) => renameConversation(...args).then(() => false, () => true);
+  ok(await refused(CWD, NAMED, '  ') && await refused(CWD, NAMED, 'x'.repeat(121)) && await refused(CWD, NAMED, { a: 1 }),
+    'an empty or overlong name is refused');
+  ok(await refused(CWD, '../../x', 'n') && await refused('/etc', NAMED, 'n') && await refused(undefined, NAMED, 'n'),
+    'so is anything outside the projects');
+  const missing = 'd4e5f6a7-1111-4000-8000-000000000000';
+  ok(await refused(CWD, missing, 'n') && !fs.existsSync(path.join(PROJECT_DIR, `${missing}.jsonl`)),
+    'and a conversation that is not there is not created');
+  fs.rmSync(file);
+}
 
 status = await claudeStatus(CWD, { sessionId: OTHER });
 ok(status.sessionId === OTHER && status.title === 'The other one',

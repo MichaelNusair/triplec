@@ -141,6 +141,7 @@
       slot: null,      // 1-10, or 0 for the project's own checkout
       cwd: null,
       title: '',
+      talk: null,      // the conversation that title names, { cwd, sessionId }, once known
       busy: false,
       sub: '',
       trouble: false,
@@ -512,7 +513,10 @@
       // A title from before the slot was reset is the conversation that ended, not
       // the one starting now.
       const since = resetAtFor(pane.project, pane.cwd);
-      if (status.title && (!since || (status.transcriptAt || 0) > since)) pane.title = status.title;
+      if (status.title && (!since || (status.transcriptAt || 0) > since)) {
+        pane.title = status.title;
+        pane.talk = status.sessionId && pane.agent !== 'codex' ? { cwd: pane.cwd, sessionId: status.sessionId } : null;
+      }
       const waiting = status.state === 'question';
       if ((wasBusy && !pane.busy) || (waiting && !pane.attention && wasBusy)) {
         if (!watched(pane)) flag(pane.cwd, pane);
@@ -546,6 +550,8 @@
       pane.busy = isWorking(task);
       pane.conversation = task.sessionId;
       if (task.title) pane.title = task.title;
+      const at = task.cwd || pane.dir;
+      pane.talk = task.title && task.sessionId && at ? { cwd: at, sessionId: task.sessionId } : null;
       if (wasBusy && !pane.busy && !watched(pane)) flag(pane.cwd, pane);
       paintPane(pane);
     }
@@ -1406,9 +1412,18 @@
       </header>
       <p class="mux-pane-note hidden"></p>
       <div class="mux-pane-body"></div>`;
-    el.addEventListener('pointerdown', () => {
-      if (state.focus !== state.panes.indexOf(pane)) focusPane(state.panes.indexOf(pane));
+    el.addEventListener('pointerdown', (e) => {
+      // A click on the name is about to type there: the terminal must not take the keyboard.
+      const input = !e.target.closest?.('.can-rename, .mux-pane-rename');
+      if (state.focus !== state.panes.indexOf(pane)) focusPane(state.panes.indexOf(pane), { input });
     }, true);
+    const title = el.querySelector('.mux-pane-title');
+    title.addEventListener('click', () => rename(pane));
+    title.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      rename(pane);
+    });
     el.querySelector('[data-act="close"]').addEventListener('click', (e) => {
       e.stopPropagation();
       closePane(state.panes.indexOf(pane));
@@ -1468,6 +1483,68 @@
     pane.el = el;
     void index;
     return el;
+  }
+
+  const canRename = (pane) => Boolean(pane.title && pane.talk && (pane.kind === 'terminal' || isSession(pane)));
+
+  /**
+   * The title, typed over where it stands. Enter or leaving it saves, Escape does not.
+   * The name goes into the conversation itself, so the phone and `claude --resume`
+   * show it too.
+   */
+  function rename(pane) {
+    const label = $('.mux-pane-title', pane.el);
+    if (!canRename(pane) || label.hidden) return;
+    const { talk, title: before } = pane;
+    const input = document.createElement('input');
+    input.className = 'mux-pane-rename';
+    input.maxLength = 120;
+    input.value = before;
+    input.setAttribute('aria-label', 'Name of this conversation');
+    label.hidden = true;
+    label.after(input);
+    input.focus();
+    input.select();
+    let over = false;
+    const finish = async (keep) => {
+      if (over) return;
+      over = true;
+      const name = input.value.replace(/\s+/g, ' ').trim();
+      input.remove();
+      label.hidden = false;
+      if (!keep || !name || name === before) return;
+      const show = (text) => {
+        // Something else may have been opened in the pane meanwhile.
+        if (pane.talk?.sessionId !== talk.sessionId) return;
+        pane.title = text;
+        paintPane(pane);
+        save();
+        renderSidebar();
+      };
+      show(name);
+      try {
+        const res = await api('/api/claude-rename', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...talk, title: name }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || `server returned ${res.status}`);
+        show(body.title || name);
+      } catch (err) {
+        show(before);
+        toast(`Couldn't rename it: ${err.message}`);
+      }
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      // Enter that picks a word in an input method is not the end of the name.
+      if (e.isComposing) return;
+      if (e.key !== 'Enter' && e.key !== 'Escape') return;
+      finish(e.key === 'Enter');
+      focusPane(state.panes.indexOf(pane)); // back to typing in the terminal
+    });
+    input.addEventListener('blur', () => finish(true));
   }
 
   function placeholder(index) {
@@ -1583,7 +1660,18 @@
       ? `${index + 1} · ${projectTitle(pane.project)} · ${slotLabel(pane.slot)} ·${kindMark(pane.kind)}`
       : isSession(pane) ? `${index + 1} · ${pane.session} ·${kindMark('terminal')}` : `${index + 1}`;
     const untitled = { terminal: `${AGENTS[pane.agent] || 'Claude'} in a terminal`, shell: 'Shell', session: 'A terminal', browser: 'Chrome on the box' }[pane.kind];
-    $('.mux-pane-title', el).textContent = pane.title || (pane.cwd ? untitled : '');
+    const title = $('.mux-pane-title', el);
+    title.textContent = pane.title || (pane.cwd ? untitled : '');
+    const nameable = canRename(pane);
+    title.classList.toggle('can-rename', nameable);
+    title.title = nameable ? `${pane.title} — click to rename` : pane.title || '';
+    if (nameable) {
+      title.tabIndex = 0;
+      title.setAttribute('role', 'button');
+    } else {
+      title.removeAttribute('tabindex');
+      title.removeAttribute('role');
+    }
     // Which Claude account the terminal is on, when this box manages two.
     paintAccount($('.mux-account', el), pane.kind === 'terminal' && pane.cwd
       ? placesOf(pane.project).find((p) => p.cwd === pane.cwd)?.account : null);
@@ -1692,6 +1780,7 @@
       // Claude exiting in a slot resets it (see resetSlot), so the title goes too.
       if (msg.status === 'ended' && pane.slot && pane.kind === 'terminal') {
         pane.title = '';
+        pane.talk = null;
         save();
       }
       // A terminal started or ended changes what its slot row says.
