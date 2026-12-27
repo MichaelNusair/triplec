@@ -661,7 +661,7 @@ the secret without a restart.
 
 ## Operating it
 
-Most of what you would open a shell for is on the box page, the **Box** link at the
+Most of what you would open a shell for is on the box page, the **Settings** link at the
 top of the Mux's sidebar (`https://<your-domain>/chat/admin`): every conversation
 running on every surface, and which terminal sessions are working or waiting on you,
 the state of each service, memory and disk, and a plain-language list of what is

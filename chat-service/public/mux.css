@@ -26,6 +26,8 @@ body.mux {
 .mux-brand { font-weight: 700; font-size: 16px; flex: 1; }
 .mux-link { color: var(--text-dim); text-decoration: none; font-size: 12.5px; }
 .mux-link:hover { color: var(--text); }
+.mux-apps { display: flex; gap: 12px; padding: 0 14px; }
+.mux-apps .mux-link { padding-bottom: 8px; }
 button.mux-link { padding: 0; border: 0; background: none; font-family: inherit; cursor: pointer; }
 
 .mux-layouts { display: flex; gap: 4px; padding: 0 14px 10px; }
@@ -256,7 +258,7 @@ button.mux-link { padding: 0; border: 0; background: none; font-family: inherit;
   .mux-slot-main { padding: 9px 6px 9px 26px; }
   .mux-slot-title { font-size: 14px; }
   .mux-foot-btn { padding: 10px; font-size: 14px; }
-  .mux-link { padding: 6px 2px; font-size: 14px; }
+  .mux-link, .mux-apps .mux-link { padding: 6px 2px; font-size: 14px; }
 }
 
 /* No hover on a touch screen, so a control that only appears on hover never would. */

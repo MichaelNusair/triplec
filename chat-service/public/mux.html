@@ -47,14 +47,17 @@
 <aside id="mux-side" class="mux-side">
   <header class="mux-head">
     <span class="mux-brand">Mux</span>
-    <!-- The code editor, in a tab of its own. Shown by mux.js when this install has one. -->
-    <a class="mux-link" id="mux-editor" href="/editor/" target="_blank" rel="noopener" hidden title="The code editor, in a new tab">Editor</a>
-    <a class="mux-link" href="/chat/admin">Box</a>
-    <!-- The box's own Chrome, in a pane. Shown by mux.js when this install has one. -->
-    <a class="mux-link" id="mux-browser" href="/chat/browser" hidden title="Chrome on the box — the same browser a Claude here can drive">Browser</a>
+    <a class="mux-link" href="/chat/admin" title="What is running on the box, and every setting">Settings</a>
     <!-- The task manager: tasks.js. Hidden by mux.js on an install without the box page. -->
     <button type="button" class="mux-link" id="mux-tasks-open" aria-controls="mux-tasks" aria-expanded="false" title="What is running in terminals, and ending it">Tasks</button>
   </header>
+  <!-- A line of its own for the two that open a tool. Takes no height with both hidden. -->
+  <nav class="mux-apps" aria-label="Tools">
+    <!-- The code editor, in a tab of its own. Shown by mux.js when this install has one. -->
+    <a class="mux-link" id="mux-editor" href="/editor/" target="_blank" rel="noopener" hidden title="The code editor, in a new tab">Editor</a>
+    <!-- The box's own Chrome, in a pane. Shown by mux.js when this install has one. -->
+    <a class="mux-link" id="mux-browser" href="/chat/browser" hidden title="Chrome on the box — the same browser a Claude here can drive">Browser</a>
+  </nav>
 
   <div class="mux-layouts" role="group" aria-label="Panes on screen">
     <button type="button" data-layout="1" title="One pane">1</button>

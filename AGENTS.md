@@ -1024,7 +1024,7 @@ the side with its worktree slots (ten by default, `mux.slots`), a light on each
 (orange working, blue ring finished while nobody looked, amber another surface has
 a process there), and panes side by side — eight by default (`mux.panes`), shown
 one to eight at a time (layouts 1, 2, 3, 4, 6 and 8). The sidebar's head links to
-the box page (**Box**) and, when this install has one, the **Browser**.
+the box page (**Settings**) and, when this install has one, the **Browser**.
 
 **Projects are managed from the sidebar.** The `+` beside the filter is **Add a
 project** — clone `owner/repo`, browse the token's repositories, or create an
