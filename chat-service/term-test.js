@@ -609,8 +609,10 @@ console.log('terminal page');
   const w = dom.window;
   const posted = [];
   const askedFor = [];
+  let muxWindow = null;
   const muxScreen = (session) => { askedFor.push(session); return 'LAST SEEN\n❯ 1. Yes\n'; };
-  Object.defineProperty(w, 'parent', { get: () => ({ postMessage: (m) => posted.push(m), muxScreen }) });
+  Object.defineProperty(w, 'parent', { get: () => muxWindow });
+  muxWindow = { postMessage: (m) => posted.push(m), muxScreen };
   // A stand-in for xterm.js: what the page asks of it, and a way to type into it.
   const fake = { written: [], handlers: {}, cols: 100, rows: 30, focused: 0, resets: 0 };
   w.Terminal = function Terminal() {
@@ -626,8 +628,10 @@ console.log('terminal page');
       parser: { registerOscHandler(code, f) { fake.handlers[`osc${code}`] = f; } },
     });
   };
-  w.FitAddon = { FitAddon: function FitAddon() { this.fit = () => {}; } };
-  w.ResizeObserver = function ResizeObserver() { this.observe = () => {}; };
+  let fits = 0;
+  let resized = () => {};
+  w.FitAddon = { FitAddon: function FitAddon() { this.fit = () => { fits++; }; } };
+  w.ResizeObserver = function ResizeObserver(f) { resized = f; this.observe = () => {}; };
   w.matchMedia = () => ({ matches: false, addEventListener() {} });
   const sockets = [];
   w.WebSocket = function FakeSocket(url) {
@@ -655,6 +659,16 @@ console.log('terminal page');
     url.pathname === '/ws/term' && url.searchParams.get('project') === 'demo' && url.searchParams.get('slot') === '3'
       && url.searchParams.get('cols') === '100', ws?.url);
   check('inside the mux it has no bar of its own', w.document.documentElement.classList.contains('embed'));
+  const keep = (kept) => w.dispatchEvent(Object.assign(new w.Event('message'), { data: { type: 'kept', kept }, origin: 'https://claude.example.com', source: muxWindow }));
+  keep(true);
+  let fitted = fits;
+  resized();
+  check('out of sight in the mux it leaves its session\'s size alone', fits === fitted);
+  keep(false);
+  check('and back on screen it fits its pane, and says it is shown', fits > fitted && ws.sent.some((m) => JSON.parse(m).type === 'shown'), JSON.stringify(ws.sent));
+  fitted = fits;
+  resized();
+  check('…and follows the pane\'s size again', fits > fitted);
 
   // xterm.js has no bidi, and its inline-block spans keep the browser's from reordering
   // a row: Hebrew would read backwards. A drawn row with right-to-left text is tagged.

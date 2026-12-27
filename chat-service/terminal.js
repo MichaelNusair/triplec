@@ -466,6 +466,27 @@ export async function serveTerminal(ws, query) {
   });
   relay.on('error', (err) => fail(`could not start the terminal: ${err.message}`));
 
+  let size = [cols, rows];
+  const resize = (c, r) => {
+    const payload = Buffer.alloc(4);
+    payload.writeUInt16BE(c, 0);
+    payload.writeUInt16BE(r, 2);
+    if (!relay.stdin.destroyed) relay.stdin.write(frame('r', payload));
+  };
+  /*
+   * A page kept connected in the background is on screen again. If another client has
+   * sized the session since, take it back: tmux follows the client that changed last, and
+   * a size sent again unchanged is no change, so it goes by way of one row less.
+   */
+  const shown = async () => {
+    const out = await tmux(['display-message', '-p', '-t', `=${target.session}:`, '#{window_width} #{window_height}']);
+    const [w, h] = out.out.split(' ').map(Number);
+    // The status line is up to five rows of the client's that the window has not got.
+    if (!w || !h || (w === size[0] && h <= size[1] && h >= size[1] - 5)) return;
+    resize(size[0], size[1] - 1);
+    setTimeout(() => resize(...size), 60);
+  };
+
   ws.on('message', (raw, isBinary) => {
     if (relay.exitCode !== null || relay.stdin.destroyed) return;
     if (isBinary) {
@@ -481,10 +502,11 @@ export async function serveTerminal(ws, query) {
     if (msg.type === 'input' && typeof msg.data === 'string') {
       relay.stdin.write(frame('d', Buffer.from(msg.data, 'utf8')));
     } else if (msg.type === 'resize') {
-      const size = Buffer.alloc(4);
-      size.writeUInt16BE(clampSize(msg.cols, cols), 0);
-      size.writeUInt16BE(clampSize(msg.rows, rows), 2);
-      relay.stdin.write(frame('r', size));
+      size = [clampSize(msg.cols, cols), clampSize(msg.rows, rows)];
+      resize(...size);
+    } else if (msg.type === 'shown') {
+      size = [clampSize(msg.cols, cols), clampSize(msg.rows, rows)];
+      shown().catch(() => {});
     } else if (msg.type === 'scroll' && Number.isFinite(msg.lines) && msg.lines !== 0) {
       scroll(target.session, msg.lines).catch(() => {});
     }

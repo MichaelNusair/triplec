@@ -1359,6 +1359,26 @@ console.log('a sidebar that is rearranged, and the x that ends a session');
   check('a mistake in it is said, and the list stays', /not valid JSON/.test(w.document.body.textContent) && mux.state.projects.length === 2);
   check('the last screen of a session is there for its pane', w.muxScreen('Builder') === 'last seen' && w.muxScreen('gone') === null);
 
+  // Switching sessions in one pane.
+  const index = mux.state.focus;
+  const pane = mux.state.panes[index];
+  const say = (frame, msg) => w.dispatchEvent(new w.MessageEvent('message', {
+    data: { source: 'triplec-term', ...msg }, origin: 'https://claude.example.com', source: frame.contentWindow,
+  }));
+  const show = (session) => { mux.openIn(index, { kind: 'session', session, dir: '/', cwd: `tmux:${session}` }); return pane.frame; };
+  const first = show('one');
+  say(first, { type: 'term-state', status: 'attached', text: 'rejoined' });
+  const second = show('two');
+  check('a terminal switched away from stays, out of sight', second !== first && first.isConnected && first.classList.contains('spare') && !second.classList.contains('spare'));
+  const third = show('three');
+  check('one that had not connected yet does not', !second.isConnected && third.isConnected);
+  say(third, { type: 'term-state', status: 'attached', text: 'rejoined' });
+  check('going back shows the same page again, not a new one', show('one') === first && !first.classList.contains('spare') && third.classList.contains('spare') && pane.sub === 'rejoined');
+  say(third, { type: 'term-state', status: 'ended', text: 'session ended' });
+  check('one whose session ends out of sight is let go', !third.isConnected && pane.sub === 'rejoined');
+  for (let i = 0; i < 14; i++) say(show(`many-${i}`), { type: 'term-state', status: 'attached', text: '' });
+  check('and only so many are kept, the latest', pane.kept.length === 10 && !first.isConnected && pane.kept.at(-1).key.includes('many-12'), String(pane.kept.length));
+
   const x = (label) => w.document.querySelector(`.mux-end[aria-label="End ${label}"]`);
   mux.openTask(tasks[0]);
   let said = '';

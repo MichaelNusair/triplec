@@ -148,7 +148,12 @@
     'Noto Sans Mono', 'Courier New',
   ];
   const OTHER = '<other>'; // never a name: fontName strips the brackets
+  // Switched away from in the mux, which keeps this page connected (leaveFrame in
+  // mux.js). Its size is left alone then: tmux sizes a session for the client that
+  // changed last, and that must not be one nobody is looking at.
+  let kept = false;
   function refit() {
+    if (kept) return;
     try {
       fit.fit();
     } catch {
@@ -326,20 +331,25 @@
    * the menu on it could answer another one.
    */
   let picture = false;
+  let waiting = true; // for the session's first bytes
   function loading(text) {
     const el = $('#term-loading');
     if (!el) return;
     el.textContent = text || '';
     el.classList.toggle('hidden', !text);
   }
-  function drawPicture() {
+  function drawPicture(tries = 0) {
     let text = null;
     try {
       text = EMBED ? window.parent.muxScreen?.(SESSION || `${kind}-${project}${slot ? `/slot-${slot}` : ''}`) : null;
     } catch {
       /* no mux to ask */
     }
-    if (!text) return;
+    if (!text) {
+      // A mux that was itself just opened may not have the screens yet.
+      if (EMBED && waiting && tries < 50) setTimeout(() => { if (waiting) drawPicture(tries + 1); }, 100);
+      return;
+    }
     picture = true;
     // Rows wider than the pane are cut rather than wrapped, and the last rows are the
     // ones that stay. Colours run on from row to row, so none is dropped before writing.
@@ -347,6 +357,7 @@
   }
   /** The first bytes of the session, or word that there will be none. */
   function live() {
+    waiting = false;
     loading('');
     if (!picture) return;
     picture = false;
@@ -454,13 +465,7 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => send({ type: 'resize', cols, rows }), 80);
   });
-  new ResizeObserver(() => {
-    try {
-      fit.fit();
-    } catch {
-      /* hidden; refitted when shown */
-    }
-  }).observe($('#term'));
+  new ResizeObserver(() => refit()).observe($('#term'));
 
   // The wheel scrolls tmux's history, in its copy mode, a few lines per notch.
   let wheel = 0;
@@ -1106,6 +1111,16 @@
     document.addEventListener('focusin', focused, true);
     window.addEventListener('message', (e) => {
       if (e.origin !== location.origin || e.source !== window.parent) return;
+      if (e.data?.type === 'kept') {
+        kept = e.data.kept === true;
+        if (kept) term.blur?.();
+        else {
+          refit();
+          rejoin();
+          // Another device may have resized the session meanwhile: see `shown` in terminal.js.
+          send({ type: 'shown', cols: term.cols, rows: term.rows });
+        }
+      }
       if (e.data?.type === 'focus') (composing() ? $('#term-line') : term).focus();
       // Alt+I while the mux's own page has the keyboard.
       if (e.data?.type === 'compose') showCompose(true);
@@ -1229,11 +1244,13 @@
   }
 
   // A phone that slept has a dead socket it still believes in. Rejoin on the way back.
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible') return;
+  function rejoin() {
     const ws = state.ws;
     const dead = !ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING;
     if (dead && !state.ended && !state.fatal) connect();
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') rejoin();
   });
 
   if (!project && !SESSION) {

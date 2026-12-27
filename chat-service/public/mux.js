@@ -104,7 +104,7 @@
   const PROJECTS_POLL_MS = 60000;
   const TASKS_POLL_MS = 5000;
   const VERSION_POLL_MS = 3000;
-  const SCREENS_POLL_MS = 10000;
+  const SCREENS_POLL_MS = 3000;
   // The Other group's name in `expanded`; no project's can have a slash.
   const OTHER = '/other';
   const ENDED_SHOWN = 5;
@@ -153,7 +153,9 @@
       el: null,
       frame: null,
       src: '',
-      spare: null,     // { frame, ready }: see keepSpares
+      joined: false,   // whether the terminal in it has connected
+      kept: [],        // terminals switched away from: see leaveFrame
+      spares: [],      // { frame, ready }: see keepSpares
     };
   }
 
@@ -1617,23 +1619,19 @@
 
   function openIn(index, { kind = 'terminal', project, slot, cwd, title = '', note = '', agent = state.newAgent, session = null, dir = null }) {
     const pane = state.panes[index];
-    const sameKind = pane.kind === kind;
+    const was = { kind: pane.kind, src: pane.src };
     Object.assign(pane, {
       kind, project, slot, cwd, session, dir, conversation: null, title: title || '',
       busy: false, sub: '', trouble: false, attention: false, note, agent: agentOf(agent),
     });
     unflag(cwd);
     pane.src = frameSrc(pane);
-    if (pane.spare?.ready && isTerm(kind)) useSpare(pane);
-    else if (pane.frame) {
-      // A terminal frame and the browser's ask for different permissions, so a pane
-      // changing kind gets a new frame rather than a new address in the old one.
-      if (sameKind) pane.frame.src = pane.src;
-      else {
-        pane.frame.remove();
-        pane.frame = null;
-      }
-    }
+    // Off screen, its frames went with its element.
+    for (const list of ['kept', 'spares']) pane[list] = pane[list].filter((k) => k.frame.isConnected);
+    leaveFrame(pane, was.kind, was.src, pane.src);
+    pane.joined = false;
+    // With neither, renderGrid makes a frame.
+    if (isTerm(kind) && !useKept(pane)) useSpare(pane);
     save();
     renderGrid();
     // On a phone, handing the frame the keyboard opens it over half of what was
@@ -1642,46 +1640,94 @@
   }
 
   /*
-   * A terminal page kept loaded, out of sight, in the panes the next click opens: the
-   * focused one and the first empty one. A frame cannot be moved between panes without
-   * reloading, so each has its own. It holds no session until it is used, and a pane
-   * whose spare is not ready yet loads its page as it would without one.
+   * Terminals switched away from, kept connected out of sight: going back to one shows it
+   * as it is now, scrolled where it was, with nothing to load. Each belongs to its pane,
+   * because a frame cannot be moved without reloading. The ones left longest ago go first.
+   */
+  const KEPT = phone() ? 2 : 10;
+  let keptAt = 0;
+  const pageKey = (src) => new URL(src, location.href).search;
+  function hideFrame(frame, hidden) {
+    frame.classList.toggle('spare', hidden);
+    if (hidden) {
+      frame.tabIndex = -1;
+      frame.setAttribute('aria-hidden', 'true');
+      if (document.activeElement === frame) frame.blur();
+    } else {
+      frame.removeAttribute('tabindex');
+      frame.removeAttribute('aria-hidden');
+    }
+  }
+  /** Take a pane's page off it. A terminal that was connected is kept, unless it is `next`. */
+  function leaveFrame(pane, kind, src, next = '') {
+    const { frame } = pane;
+    pane.frame = null;
+    if (!frame) return;
+    // One still loading is not kept: it takes the keyboard when it starts.
+    if (!isTerm(kind) || !pane.joined || (next && pageKey(src) === pageKey(next))) {
+      frame.remove();
+      return;
+    }
+    hideFrame(frame, true);
+    frame.contentWindow.postMessage({ type: 'kept', kept: true }, location.origin);
+    keptAt += 1;
+    pane.kept.push({ frame, key: pageKey(src), at: keptAt });
+    const all = state.panes.flatMap((p) => p.kept.map((k) => ({ p, k }))).sort((a, b) => a.k.at - b.k.at);
+    for (const { p, k } of all.slice(0, Math.max(0, all.length - KEPT))) dropKept(p, k);
+  }
+  function dropKept(pane, entry) {
+    pane.kept = pane.kept.filter((k) => k !== entry);
+    entry.frame.remove();
+  }
+  /** Show a kept terminal again, if this pane has the one wanted. */
+  function useKept(pane) {
+    const entry = pane.kept.find((k) => k.key === pageKey(pane.src));
+    if (!entry) return false;
+    pane.kept = pane.kept.filter((k) => k !== entry);
+    pane.frame = entry.frame;
+    pane.joined = true;
+    pane.sub = entry.sub ?? 'rejoined';
+    pane.trouble = Boolean(entry.trouble);
+    hideFrame(entry.frame, false);
+    entry.frame.contentWindow.postMessage({ type: 'kept', kept: false }, location.origin);
+    return true;
+  }
+
+  /*
+   * Terminal pages kept loaded, out of sight, in the panes the next click opens: two in
+   * the focused one, for one click right after another, and one in the first empty one.
+   * They hold no session until they are used.
    */
   let spareTimer = null;
   function keepSpares() {
     clearTimeout(spareTimer);
     // After what was just opened has had the network to itself.
     spareTimer = setTimeout(() => {
-      const wanted = new Set([state.panes[state.focus], state.panes[freePane()]]);
+      const free = state.panes[freePane()];
       for (const pane of state.panes) {
-        if (pane.spare && !pane.spare.frame.isConnected) pane.spare = null;
-        if (wanted.has(pane) && pane.el?.isConnected) {
-          if (pane.spare) continue;
+        const want = !pane.el?.isConnected ? 0 : pane === state.panes[state.focus] ? 2 : pane === free ? 1 : 0;
+        while (pane.spares.length > want) pane.spares.pop().frame.remove();
+        while (pane.spares.length < want) {
           const frame = document.createElement('iframe');
-          frame.className = 'mux-frame spare';
-          frame.tabIndex = -1;
-          frame.setAttribute('aria-hidden', 'true');
+          frame.className = 'mux-frame';
+          hideFrame(frame, true);
           frame.allow = 'clipboard-read; clipboard-write';
           frame.src = '/chat/term?embed=1&spare=1';
-          pane.spare = { frame, ready: false };
+          pane.spares.push({ frame, ready: false });
           $('.mux-pane-body', pane.el).append(frame);
-        } else if (pane.spare) {
-          pane.spare.frame.remove();
-          pane.spare = null;
         }
       }
-    }, 1000);
+    }, 300);
   }
   function useSpare(pane) {
-    const { frame } = pane.spare;
-    pane.spare = null;
-    pane.frame = frame;
-    for (const el of [...frame.parentNode.children]) if (el !== frame) el.remove();
-    frame.classList.remove('spare');
-    frame.removeAttribute('tabindex');
-    frame.removeAttribute('aria-hidden');
-    frame.title = `Pane ${state.panes.indexOf(pane) + 1}: ${kindLabel(pane.kind)}`;
-    frame.contentWindow.postMessage({ type: 'open', src: pane.src }, location.origin);
+    const spare = pane.spares.shift();
+    if (!spare) return false;
+    pane.frame = spare.frame;
+    hideFrame(pane.frame, false);
+    pane.frame.title = `Pane ${state.panes.indexOf(pane) + 1}: ${kindLabel(pane.kind)}`;
+    // One still loading is told when it says it is ready.
+    if (spare.ready) pane.frame.contentWindow.postMessage({ type: 'open', src: pane.src }, location.origin);
+    return true;
   }
 
   function frameSrc(pane) {
@@ -1764,10 +1810,8 @@
     const empty = shownIndex((p) => !p.cwd);
     const index = empty >= 0 ? empty : state.focus;
     const pane = state.panes[index];
-    if (pane.frame) {
-      pane.frame.remove();
-      pane.frame = null;
-    }
+    leaveFrame(pane, pane.kind, pane.src);
+    pane.joined = false;
     Object.assign(pane, {
       kind: 'browser', project: null, slot: null, session: null, dir: null, cwd: BROWSER_CWD, title: '',
       busy: false, sub: '', trouble: false, attention: false, note: '',
@@ -1947,6 +1991,9 @@
       input.click();
     });
     pane.el = el;
+    // Frames went with the element they were in.
+    pane.kept = [];
+    pane.spares = [];
     void index;
     return el;
   }
@@ -2060,11 +2107,14 @@
           pane.frame.allow = 'clipboard-read; clipboard-write';
           pane.frame.src = pane.src || frameSrc(pane);
           pane.src = pane.frame.src;
-          body.replaceChildren(pane.frame);
+          pane.joined = false;
+          body.prepend(pane.frame);
         }
+        $('.mux-placeholder', body)?.remove();
       } else {
         pane.frame = null;
-        for (const el of [...body.children]) if (el !== pane.spare?.frame) el.remove();
+        const hidden = new Set([...pane.spares, ...pane.kept].map((k) => k.frame));
+        for (const el of [...body.children]) if (!hidden.has(el)) el.remove();
         body.prepend(placeholder(index));
       }
       pane.el.style.order = String(at);
@@ -2227,8 +2277,21 @@
     const msg = e.data;
     if (msg?.source !== 'triplec-term') return;
     if (msg.type === 'spare-ready') {
-      const of = state.panes.find((p) => p.spare?.frame.contentWindow === e.source);
-      if (of) of.spare.ready = true;
+      for (const p of state.panes) {
+        const spare = p.spares.find((s) => s.frame.contentWindow === e.source);
+        if (spare) spare.ready = true;
+        // Already put to use, before it had loaded.
+        else if (p.frame?.contentWindow === e.source) e.source.postMessage({ type: 'open', src: p.src }, location.origin);
+      }
+      return;
+    }
+    const keeper = state.panes.find((p) => p.kept.some((k) => k.frame.contentWindow === e.source));
+    if (keeper) {
+      const entry = keeper.kept.find((k) => k.frame.contentWindow === e.source);
+      if (msg.type !== 'term-state') return;
+      // Over: opening it again starts afresh.
+      if (msg.status === 'ended' || msg.status === 'error') dropKept(keeper, entry);
+      else Object.assign(entry, { sub: msg.text || '', trouble: msg.status === 'reconnecting' });
       return;
     }
     const pane = visiblePanes().find((p) => p.frame && p.frame.contentWindow === e.source);
@@ -2242,6 +2305,8 @@
 
     if (msg.type === 'term-state') {
       pane.sub = msg.text || '';
+      if (msg.status === 'attached') pane.joined = true;
+      else if (msg.status === 'ended' || msg.status === 'error') pane.joined = false;
       // A session that was already running is whatever agent it is, not the one asked for.
       if (pane.kind === 'terminal' && AGENTS[msg.agent] && msg.agent !== pane.agent) {
         pane.agent = msg.agent;

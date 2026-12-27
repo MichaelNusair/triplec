@@ -1166,12 +1166,16 @@ pane is one more tmux client. What follows from that:
   `/api/tasks/open` starts `claude --resume <id>` in a session of its own, with
   `--fork-session` while the original lives: two writers of one transcript diverge.
 - **A pane opens on the session's last screen**, not on an empty one. The mux keeps every
-  session's screen from `/api/term/screens` (one `capture-pane` call for all, every ten
+  session's screen from `/api/term/screens` (one `capture-pane` call for all, every three
   seconds, and only what changed is sent), and `term.js` draws it with a loading bar over
   the last row until the first live byte. Nothing typed is sent before that: the picture
   may be old, and a digit meant for its menu could answer another one. Memory only.
-  The page itself is there already: `keepSpares` in `mux.js` keeps a loaded one, with no
+  The page itself is there already: `keepSpares` in `mux.js` keeps loaded ones, with no
   session, hidden in the focused pane and the first empty one.
+- **A terminal switched away from stays connected**, hidden in its pane (`leaveFrame` in
+  `mux.js`, ten at most, two on a phone), so going back to it shows it as it is. While
+  hidden it never resizes its session, and one that had not connected yet is dropped: it
+  would take the keyboard when it did.
 - **The x on a sidebar row ends any session**, hand-made ones included: `any` on
   `/api/admin/kill`, which must match a listed name exactly. The bulk stops never send it.
 - **Typing is drawn before its echo** (`public/predict.js`), on a layer over the
