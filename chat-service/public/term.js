@@ -292,8 +292,13 @@
   }
 
   // --- the socket -----------------------------------------------------------
+  // What is typed is drawn at once, ahead of the echo: see predict.js.
+  const predictor = term.onWriteParsed && window.createPredictor
+    ? window.createPredictor({ term, colors: term.options.theme }) : null;
   function send(msg) {
-    if (state.ws?.readyState === WebSocket.OPEN) state.ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg));
+    if (state.ws?.readyState !== WebSocket.OPEN) return;
+    state.ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg));
+    if (msg.type === 'input') predictor?.sent(msg.data);
   }
 
   function connect() {
@@ -307,6 +312,7 @@
     const ws = new WebSocket(`${proto}//${location.host}/ws/term?${q}`);
     ws.binaryType = 'arraybuffer';
     state.ws = ws;
+    predictor?.reset();
     const stale = () => state.ws !== ws;
 
     ws.addEventListener('message', (e) => {
@@ -1183,5 +1189,5 @@
   }
 
   // For term-test.js and mux-test.js, which drive this in jsdom.
-  window.__termForTest = { state, term, connect, send, choiceAt, linksIn, selectionText, screenText, pasteFiles, font: () => font };
+  window.__termForTest = { state, term, connect, send, choiceAt, linksIn, selectionText, screenText, pasteFiles, predictor, font: () => font };
 })();

@@ -156,6 +156,10 @@ html.composing .term-compose, html.embed.composing .term-compose { display: flex
 }
 .term-compose textarea:focus { outline: none; border-color: var(--accent); }
 
+/* Typed and not yet echoed: over the terminal's own cells, one span to a cell. */
+.term-predict { position: absolute; z-index: 5; pointer-events: none; overflow: hidden; white-space: pre; }
+.term-predict span { position: absolute; top: 0; height: 100%; }
+
 .term-tap {
   position: fixed; left: 0; right: 0; pointer-events: none;
   background: rgba(217, 119, 87, .3);

@@ -738,6 +738,86 @@ console.log('terminal page');
   w.close();
 }
 
+console.log('typing shown ahead of the echo');
+{
+  const dom = new JSDOM('<div id="t"><div class="xterm-screen"></div></div>', { runScripts: 'outside-only' });
+  const w = dom.window;
+  w.eval(readFileSync(join(here, 'public', 'predict.js'), 'utf8'));
+  let clock = 1000;
+  /** A screen holding one line, `dim` from a column on, and what the page draws over it. */
+  const at = (first, { cols = 40, dim = Infinity } = {}) => {
+    const s = { text: first, x: first.length, dim, hidden: false };
+    const on = {};
+    const line = {
+      translateToString: (trim, from = 0, to = cols) => (trim ? s.text.trimEnd() : s.text.padEnd(cols)).slice(from, to),
+      getCell: (x) => ({ isDim: () => x >= s.dim && x < s.text.length }),
+    };
+    const term = {
+      cols, rows: 10, element: w.document.querySelector('#t'), options: { fontFamily: 'm', fontSize: 12 },
+      buffer: { active: { baseY: 0, cursorY: 3, get cursorX() { return s.x; }, getLine: () => line } },
+      _core: { coreService: { get isCursorHidden() { return s.hidden; } } },
+      onWriteParsed(f) { on.write = f; }, onResize() {},
+    };
+    const p = w.createPredictor({ term, now: () => clock, colors: { background: '#000', foreground: '#fff', cursor: '#f00' } });
+    const screen = (text, x = text.length) => { clock += 100; Object.assign(s, { text, x, dim: Infinity }); on.write(); };
+    on.write();
+    return { p, screen, s, on, type: (keys) => { for (const k of keys) p.sent(k); return p.shown(); } };
+  };
+
+  let t = at('❯ Try "x"', { dim: 2 });
+  t.s.x = 2;
+  t.on.write();
+  check('at an empty Claude prompt the first key shows at once, over the placeholder', t.type('/') === '/ ', JSON.stringify(t.p.shown()));
+  check('…and so do the next ones', t.type('mod') === '/mod ', JSON.stringify(t.p.shown()));
+  t.screen('❯ /m');
+  check('what has come back is the terminal\'s to draw; the rest stays', t.p.shown() === 'od ', JSON.stringify(t.p.shown()));
+  t.type(['\x7f']);
+  check('Backspace shows at once', t.p.shown() === 'o ', JSON.stringify(t.p.shown()));
+  t.screen('❯ /mo');
+  check('all of it back, nothing is drawn', t.p.shown() === null);
+  t = at('❯ ab');
+  check('Backspace never eats the prompt', t.type(['\x7f', '\x7f', '\x7f']) === null || !t.p.shown().includes('❯'));
+  t = at('❯ helo');
+  t.s.x = 5;
+  t.on.write();
+  check('a letter typed inside a line pushes the rest along', t.type('l') === 'lo', JSON.stringify(t.p.shown()));
+  t = at('❯ ');
+  t.s.hidden = true;
+  t.s.text = 'spinner';
+  t.on.write();
+  check('a screen caught mid-redraw is not taken for the line', t.type('a') === 'a ');
+
+  t = at('$ ');
+  check('a prompt not known to echo shows nothing until it has', t.type('s') === null);
+  t.screen('$ s');
+  check('…and then does', t.type('udo') === 'udo ');
+  t.screen('$ sudo');
+  t.type('\r');
+  t.screen('Password: ');
+  await sleep(500);
+  check('a password is never drawn', t.type('hunter2') === null && t.type('x') === null);
+  t = at('❯ 1. Yes');
+  check('nor a number pressed in a menu', t.type('2') === null);
+  t = at('❯ ');
+  check('nor Hebrew, which is laid out by other rules', t.type('ש') === null);
+  t = at('❯ ');
+  t.type('q');
+  clock += 5000;
+  await sleep(1100);
+  check('a guess that never comes true is taken back, and the next is not shown until one does',
+    t.p.shown() === null && t.type('w') === null);
+  t = at('❯ the quick bro', { cols: 17 });
+  t.type('wn');
+  t.screen('  brow');
+  check('after a wrap the guesses carry on from the new row', t.p.shown() === 'n ', JSON.stringify(t.p.shown()));
+  t = at('❯ ');
+  t.type('a');
+  t.p.sent('\x1b[<35;10;10M');
+  t.p.sent('\x1b[I');
+  check('a mouse passing over is not a key', t.type('b') === 'ab ');
+  w.close();
+}
+
 console.log('terminal page, on a phone');
 {
   const html = readFileSync(join(here, 'public', 'term.html'), 'utf8');

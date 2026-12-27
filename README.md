@@ -180,6 +180,11 @@ running on the machine plus the last few conversations that ended. A `claude` ru
 outside the Mux, in an SSH shell or the editor, opens as a copy of its conversation and
 the original keeps running; one that has ended is carried on. Neither needs a project.
 
+Typing shows at once, however far away the machine is. Each key is still sent as you
+press it, so `/` commands, `@` files and Tab work as usual; the character is drawn in
+your browser until the terminal's own arrives. Passwords are never drawn. Hebrew, Arabic,
+CJK and emoji wait for the terminal.
+
 **Alt+I** (Option+I on a Mac) or **Cmd+Shift+A** opens a message box under the terminal, as on a phone.
 You type in the browser, with no lag from the connection, and the message goes to the
 terminal whole on Enter. Shift+Enter is a new line; Esc or the hotkey again closes the box

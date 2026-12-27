@@ -253,6 +253,7 @@ const guarded = [
   // allowlist is what this file keeps short, and the only caller is a signed-in page.
   ['GET', '/term'],
   ['GET', '/term.js'],
+  ['GET', '/predict.js'],
   ['GET', '/vendor/xterm.js'],
   ['POST', '/api/term/paste?project=x&slot=1'],
   ['GET', '/api/slots?project=x'],

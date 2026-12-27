@@ -1157,6 +1157,10 @@ pane is one more tmux client. What follows from that:
   it is listed, and never starts one. A `claude` outside tmux cannot be moved, so
   `/api/tasks/open` starts `claude --resume <id>` in a session of its own, with
   `--fork-session` while the original lives: two writers of one transcript diverge.
+- **Typing is drawn before its echo** (`public/predict.js`), on a layer over the
+  emulator, never in its buffer, which has to stay exactly what tmux drew. Keys are sent
+  as always. A guess shows only at a `❯`/`›` prompt or once a key has come back since the
+  last Enter, which is what keeps a password off the screen: do not loosen that.
 - **The message box (Alt+I or Cmd+Shift+A on a desktop, always there on a phone) is local text**,
   sent as input and then a separate `\r`: the CLI takes a burst ending in a return as
   a paste. Several lines go through `term.paste`, so their breaks are not Enters. The
