@@ -1918,7 +1918,7 @@
         <button type="button" class="mux-pane-btn" data-act="full" title="Full screen: this pane fills the window, nothing reloads; ‹ Back returns">⛶</button>
         <button type="button" class="mux-pane-btn" data-act="phone" title="Copy a link that opens this on the phone">⇱</button>
         <button type="button" class="mux-pane-btn" data-act="swap" title="Swap with another pane, one for one — here or in your other window (Alt+Shift+number)">⇄</button>
-        <button type="button" class="mux-pane-btn" data-act="close" title="Close the pane — what is in it keeps running">✕</button>
+        <button type="button" class="mux-pane-btn" data-act="close" aria-label="Minimize" title="Minimize — it keeps running, and is in the sidebar"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M1.5 10h9"/></svg></button>
       </header>
       <p class="mux-pane-note hidden"></p>
       <div class="mux-pane-body"></div>`;

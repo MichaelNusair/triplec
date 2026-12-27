@@ -182,7 +182,7 @@ body.side-drag iframe { pointer-events: none; }
 /* Full screen (enterFull in mux.js): the pane is restyled in place, never moved, so
    its frame does not reload. Below the drawer (40), sheets (50) and toasts (60). */
 /* A narrow pane's header: the buttons close up and the account shortens, so the title
-   and the ✕ both fit. */
+   and Minimize both fit. */
 @container (max-width: 560px) {
   .mux-pane-btn ~ .mux-pane-btn:not(.mux-pane-kind) { margin-left: -6px; }
   .mux-pane-head .mux-account { flex: 0 1 auto; min-width: 20px; overflow: hidden; text-overflow: ellipsis; }
