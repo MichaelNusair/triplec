@@ -16,21 +16,26 @@
   const params = new URLSearchParams(location.search);
   const EMBED = params.get('embed') === '1' && window.parent !== window;
   const project = params.get('project') || '';
+  // Or any tmux session by its own name, for one that is no project's: see tasks.js.
+  const SESSION = params.get('session') || '';
   const slot = Number(params.get('slot')) || 0;
   // A bare shell in the same place, in a tmux session of its own — see terminal.js.
-  const kind = params.get('kind') === 'shell' ? 'shell' : 'claude';
+  const kind = params.get('kind') === 'shell' || SESSION.startsWith('shell-') ? 'shell' : 'claude';
   const SHELL = kind === 'shell';
   // Which agent a fresh session starts: Claude Code or Codex. A session already
   // running is rejoined as whatever it is, and the server says which.
   const AGENT_NAMES = { claude: 'Claude', codex: 'Codex' };
   const wantedAgent = params.get('agent') === 'codex' ? 'codex' : 'claude';
-  const place = slot ? `${project} · slot ${slot}` : project;
+  const place = SESSION || (slot ? `${project} · slot ${slot}` : project);
+  // How each request names this terminal.
+  const where = () => (SESSION ? { session: SESSION } : { project, slot: String(slot) });
   // A finger rather than a mouse: the keys, the compose line and tap-to-choose are
   // for this, and nothing here changes for a desktop.
   const COARSE = window.matchMedia('(pointer: coarse)').matches;
   if (EMBED) document.documentElement.classList.add('embed');
   document.title = `${place} · ${SHELL ? 'Shell' : 'Terminal'}`;
   $('#term-title').textContent = place ? `${place}${SHELL ? ' · shell' : ''}` : 'Terminal';
+  if (SESSION) $('#term-restart').hidden = true; // only ever joined; nothing here to start
   if (SHELL) {
     $('#term-restart').textContent = 'Start a shell here again';
     $('#term-line').placeholder = 'Type a command…';
@@ -297,7 +302,7 @@
     $('#term-ended').classList.add('hidden');
     setStatus('connecting', 'connecting…');
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const q = new URLSearchParams({ project, slot: String(slot), kind, cols: String(term.cols), rows: String(term.rows) });
+    const q = new URLSearchParams({ ...where(), kind, cols: String(term.cols), rows: String(term.rows) });
     if (!SHELL) q.set('agent', wantedAgent);
     const ws = new WebSocket(`${proto}//${location.host}/ws/term?${q}`);
     ws.binaryType = 'arraybuffer';
@@ -627,7 +632,7 @@
       const image = /^image\//.test(file.type);
       toast(image ? 'Uploading image…' : `Uploading ${file.name || 'file'}…`, 0);
       try {
-        const q = new URLSearchParams({ project, slot: String(slot) });
+        const q = new URLSearchParams(where());
         if (file.name) q.set('name', file.name);
         const res = await fetch(`/api/term/paste?${q}`, {
           method: 'POST', credentials: 'same-origin',
@@ -1066,6 +1071,8 @@
     act('shell').hidden = SHELL;
     act('listen').hidden = SHELL;
     act('run').hidden = SHELL;
+    // No slot beside it to switch to, or to run another line in.
+    if (SESSION) for (const name of ['kind', 'shell', 'run']) act(name).hidden = true;
 
     const termHref = (shell, agent = state.agent) => {
       const q = new URLSearchParams({ project, slot: String(slot) });
@@ -1077,7 +1084,7 @@
     // Links, not buttons: the other kind is another page, and a phone's long press
     // on a link is how it opens one in a new tab.
     act('shell').href = termHref(true);
-    if (SHELL) {
+    if (SHELL && !SESSION) {
       kindBtn.href = termHref(false);
       const other = wantedAgent === 'codex' ? 'claude' : 'codex';
       const codexBtn = act('codex');
@@ -1165,7 +1172,7 @@
     if (dead && !state.ended && !state.fatal) connect();
   });
 
-  if (!project) {
+  if (!project && !SESSION) {
     state.fatal = true;
     term.write('\x1b[31mNo project was named in the address.\x1b[0m\r\n');
     setStatus('error', 'no project');

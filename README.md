@@ -174,6 +174,12 @@ there](#voice), **⇱** to copy a link that opens the pane full-screen on a phon
 **⇄** to swap it with any other pane (Alt+Shift+number). Closing a pane stops
 nothing.
 
+**Anything else running can go in a pane too.** **Open** in the task manager (**Tasks**)
+puts that terminal in a pane, and **Other**, at the end of the projects, lists everything
+running on the machine plus the last few conversations that ended. A `claude` running
+outside the Mux, in an SSH shell or the editor, opens as a copy of its conversation and
+the original keeps running; one that has ended is carried on. Neither needs a project.
+
 **Alt+I** (Option+I on a Mac) or **Cmd+Shift+A** opens a message box under the terminal, as on a phone.
 You type in the browser, with no lag from the connection, and the message goes to the
 terminal whole on Enter. Shift+Enter is a new line; Esc or the hotkey again closes the box

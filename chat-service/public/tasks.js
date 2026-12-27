@@ -1,6 +1,6 @@
 /*
  * The Mux's task manager: a drawer listing the terminal sessions on this box, with
- * a button to end one or all of them. The box page's Terminal section, reachable
+ * a button to put one in a pane and to end one or all of them. The box page's Terminal section, reachable
  * without leaving the panes.
  *
  * Closed until asked for, and while it is closed it asks the server nothing: an
@@ -74,6 +74,19 @@
     const main = div('row-main');
     main.append(div('row-title'), div('row-sub'));
     el.append(main, div('row-badges'));
+    if (window.muxOpenSession) {
+      const show = document.createElement('button');
+      show.type = 'button';
+      show.className = 'kill-btn open-btn';
+      show.textContent = 'Open';
+      show.title = 'Show it in a pane';
+      show.setAttribute('aria-label', `Open ${nameOf(s)}${s.isShell ? ' shell' : ''} in a pane`);
+      show.addEventListener('click', () => {
+        setOpen(false);
+        window.muxOpenSession(el.session.name);
+      });
+      el.append(show);
+    }
     if (endable(s)) {
       const btn = document.createElement('button');
       btn.type = 'button';

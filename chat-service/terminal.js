@@ -20,6 +20,9 @@
  * in the same tmux server, so it is claude-tmux.service's too and outlives a deploy.
  * Exiting it ends only it: a slot is reset when its Claude exits, never its shell.
  *
+ * And a pane can be any session already on the tmux server, by name (`session=`): one
+ * somebody made by hand, or that tasks.js started. Joined only, never started.
+ *
  * Socket protocol, at /ws/term?project=<name>&slot=<0-10>&kind=<claude|shell>&cols=&rows=:
  *   browser → here: JSON text — {type:'input', data}, {type:'resize', cols, rows},
  *                   {type:'scroll', lines} (negative is up)
@@ -86,6 +89,15 @@ export function agentOfCommand(command) {
 export const SLOTS_CLOSED = 'slots are for Claude\'s own worktrees here, not for opening a terminal in. '
   + 'Make a feature for a second conversation, or turn on mux.slotTerminals on the box page';
 
+/** A running session by its own name, for one that is no project's. Never starts it. */
+async function sessionTarget(name) {
+  // Listed, so it is a session and not tmux target syntax; and always used as `=name`.
+  if (!(await tmuxSessions()).has(name)) throw Object.assign(new Error('that session has ended'), { status: 404 });
+  const at = await tmux(['display-message', '-p', '-t', `=${name}:`, '#{pane_current_path}']);
+  const dir = at.ok && (await stat(at.out).catch(() => null))?.isDirectory() ? at.out : '/';
+  return { project: null, slot: 0, kind: name.startsWith('shell-') ? 'shell' : 'claude', projectPath: dir, dir, name, session: name, joinOnly: true };
+}
+
 /**
  * Whether a target is a slot nobody may start something in. One that is already
  * running, from before the setting changed or from `cc` by hand, can still be joined.
@@ -108,7 +120,7 @@ export function terminalTarget(project, slotValue, kindValue = 'claude') {
   };
 }
 
-async function tmux(args) {
+export async function tmux(args) {
   try {
     const { stdout } = await execFileAsync(TMUX, args, { timeout: 5000 });
     return { ok: true, out: (stdout || '').trim() };
@@ -272,7 +284,8 @@ export async function serveTerminal(ws, query) {
 
   let target;
   try {
-    target = terminalTarget(query.get('project'), query.get('slot'), query.get('kind'));
+    target = query.get('session') ? await sessionTarget(query.get('session'))
+      : terminalTarget(query.get('project'), query.get('slot'), query.get('kind'));
     target.agent = agentFor(query.get('agent'));
   } catch (err) {
     fail(err.message);
@@ -325,7 +338,9 @@ export async function serveTerminal(ws, query) {
   // handed the directory itself and told the name to give the session — the same
   // `claude-<name>` this side looks for, rather than one built from the path.
   let command;
-  if (target.kind === 'shell') {
+  if (target.joinOnly) {
+    command = [TMUX, 'attach-session', '-t', `=${target.session}`];
+  } else if (target.kind === 'shell') {
     // A shell is started here, as `cc` starts Claude: detached first, with `cc`'s
     // options, then attached by its exact name — never a prefix match onto another.
     if (!existed) {
@@ -472,8 +487,8 @@ export function pasteName(name) {
   return clean || 'file';
 }
 
-export async function savePaste(project, slotValue, type, body, name) {
-  const target = terminalTarget(project, slotValue);
+export async function savePaste(project, slotValue, type, body, name, session = null) {
+  const target = session ? await sessionTarget(session) : terminalTarget(project, slotValue);
   const ext = PASTE_TYPES[String(type || '').split(';')[0].trim().toLowerCase()];
   if (!ext && !name) throw Object.assign(new Error('a file other than an image needs its name'), { status: 415 });
   if (!body?.length) throw Object.assign(new Error('the file is empty'), { status: 400 });

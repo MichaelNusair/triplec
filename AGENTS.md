@@ -1152,6 +1152,11 @@ pane is one more tmux client. What follows from that:
   `send-keys -X scroll-up`), because tmux draws on the alternate screen and the
   emulator has no history of its own. Nothing turns on tmux's mouse mode, which would
   change the session for every other client attached to it.
+- **A pane can also hold a task that is no project's** (`chat-service/tasks.js`,
+  `/api/tasks`): `/ws/term?session=<name>` joins a tmux session by its own name, only if
+  it is listed, and never starts one. A `claude` outside tmux cannot be moved, so
+  `/api/tasks/open` starts `claude --resume <id>` in a session of its own, with
+  `--fork-session` while the original lives: two writers of one transcript diverge.
 - **The message box (Alt+I or Cmd+Shift+A on a desktop, always there on a phone) is local text**,
   sent as input and then a separate `\r`: the CLI takes a burst ending in a return as
   a paste. Several lines go through `term.paste`, so their breaks are not Enters. The

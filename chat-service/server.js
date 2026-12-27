@@ -53,6 +53,7 @@ import { vapidPublicKey, addSubscription, removeSubscription, listSubscriptions,
 import { startTurnWatcher } from './turn-watcher.js';
 import { createAdmin } from './admin.js';
 import { PASTE_LIMIT, RUN_LIMIT, runInTerminal, savePaste, serveTerminal, SLOTS_CLOSED, tmuxSessions, vendorFile, withTerminals } from './terminal.js';
+import { listTasks, openTask } from './tasks.js';
 import { ensureSlot, slotOf } from './slots.js';
 import { LIMITS, applyLimits } from './limits.js';
 import { startLoadSampler } from './load.js';
@@ -137,7 +138,8 @@ function routeFeature(pathname) {
     || pathname.startsWith('/api/browser/') || pathname.startsWith('/vendor/novnc/')) return 'browser';
   if (pathname === '/mux' || pathname === '/mux.html' || pathname === '/term' || pathname === '/term.html'
     || pathname.startsWith('/vendor/') || pathname === '/api/slots' || pathname.startsWith('/api/slots/')
-    || pathname === '/ws/term' || pathname === '/api/term/paste' || pathname === '/api/term/run') return 'mux';
+    || pathname === '/ws/term' || pathname === '/api/term/paste' || pathname === '/api/term/run'
+    || pathname === '/api/tasks' || pathname === '/api/tasks/open') return 'mux';
   if (pathname === '/admin' || pathname === '/admin.html' || pathname.startsWith('/api/admin/')) return 'admin';
   if (pathname === '/api/projects/remove') return 'retire';
   if (pathname.startsWith('/editor') || pathname.startsWith('/p/') || pathname === '/editor') return 'editor';
@@ -641,7 +643,8 @@ const server = http.createServer(async (req, res) => {
       let path;
       try {
         path = await savePaste(url.searchParams.get('project'), url.searchParams.get('slot'),
-          req.headers['content-type'], await readBody(req, PASTE_LIMIT), url.searchParams.get('name'));
+          req.headers['content-type'], await readBody(req, PASTE_LIMIT), url.searchParams.get('name'),
+          url.searchParams.get('session'));
       } catch (err) {
         json(res, err.status || 400, { error: err.message });
         return;
@@ -665,6 +668,22 @@ const server = http.createServer(async (req, res) => {
         json(res, 200, await runInTerminal(body.project, body.slot, body.command));
       } catch (err) {
         json(res, err.status || 400, { error: err.message });
+      }
+      return;
+    }
+
+    // What is running on the box that a pane could show, and putting a conversation
+    // that is not in a terminal here into one. See tasks.js.
+    if (pathname === '/api/tasks' && req.method === 'GET') {
+      json(res, 200, { tasks: await listTasks() });
+      return;
+    }
+    if (pathname === '/api/tasks/open' && req.method === 'POST') {
+      try {
+        const body = JSON.parse((await readBody(req, 8 * 1024)).toString() || '{}');
+        json(res, 200, await openTask({ sessionId: body?.sessionId, cwd: body?.cwd }));
+      } catch (err) {
+        json(res, err instanceof SyntaxError ? 400 : err.status || 500, { error: err.message });
       }
       return;
     }

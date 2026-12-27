@@ -72,6 +72,7 @@ case "$1" in
       *pane_start_command*) printf "claude-demo/slot-2\\tbash -lc claude\\tpersonal\\nclaude-demo/slot-4\\tbash -lc claude\\t\\nclaude-demo/slot-7\\tbash -lc 'codex --dangerously-bypass-approvals-and-sandbox'\\nshell\\tbash\\nshell-demo/slot-6\\tbash -l\\n" ;;
       *) printf 'claude-demo/slot-2\\nclaude-demo/slot-7\\nshell\\nshell-demo/slot-6\\n' ;;
     esac ;;
+  list-panes) cat "${root}/panes" 2>/dev/null ;;
   attach-session) echo "FAKE-ATTACH:$3 IN:$(pwd)" ;;
   *) exit 0 ;;
 esac
@@ -263,6 +264,8 @@ console.log('the socket, through the server');
       CC_SCRIPT: join(bin, 'cc'),
       TMUX_BIN: join(bin, 'tmux'),
       TERM_PASTE_DIR: join(root, 'pastes'),
+      CLAUDE_HOME: join(root, 'claude-home'),
+      CLAUDE_ACCOUNTS_SCRIPT: '/nonexistent',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -506,6 +509,67 @@ console.log('the socket, through the server');
   check('an empty file is refused', (await paste('project=demo&slot=3&name=a.pdf', 'application/pdf', '')).status === 400);
   check('not for a name that is a path', (await paste('project=..%2Fetc&slot=1', 'image/png', png)).status === 400);
   check('not without a session', (await paste('project=demo&slot=3', 'image/png', png, false)).status === 401);
+
+  // Tasks: what is running, and a pane for any of it. Two agents of our own stand in —
+  // one inside a tmux pane, one nowhere a pane can reach.
+  const elsewhere = join(root, 'elsewhere');
+  await mkdir(join(root, 'claude-home', 'sessions'), { recursive: true });
+  await mkdir(join(root, 'claude-home', 'projects', 'x'), { recursive: true });
+  await mkdir(elsewhere, { recursive: true });
+  const ids = { inside: '11111111-aaaa-4aaa-8aaa-000000000001', outside: '22222222-aaaa-4aaa-8aaa-000000000002', ended: '33333333-aaaa-4aaa-8aaa-000000000003', empty: '44444444-aaaa-4aaa-8aaa-000000000004' };
+  const agent = async (sessionId, name) => {
+    // Orphaned at once, or a suite run by a Claude would have it as that one's helper.
+    const { stdout } = await execFileAsync('bash', ['-c', '(exec -a claude sleep 60) >/dev/null 2>&1 & echo $!'], { cwd: elsewhere });
+    const pid = Number(stdout);
+    await writeFile(join(root, 'claude-home', 'sessions', `${pid}.json`),
+      JSON.stringify({ pid, sessionId, cwd: elsewhere, name, status: 'busy' }));
+    return { pid, kill: () => process.kill(pid) };
+  };
+  const inside = await agent(ids.inside, 'in a pane');
+  const outside = await agent(ids.outside, 'over ssh');
+  for (const id of [ids.outside, ids.ended]) await writeFile(join(root, 'claude-home', 'projects', 'x', `${id}.jsonl`), '{}\n');
+  await writeFile(join(root, 'panes'), [
+    `shell\t${inside.pid}\t${elsewhere}\tbash`, `shell-demo/slot-6\t999999\t${demo}\tbash -l`, '',
+  ].join('\n'));
+  const tasks = (await (await fetch(`${BASE}/api/tasks`, { headers: { Cookie: cookie } })).json()).tasks;
+  const own = tasks.find((t) => t.session === 'shell');
+  check('a session that is no project\'s is listed by name, with the conversation in it',
+    own?.sessionId === ids.inside && !own.project && own.title === 'in a pane' && own.state === 'working' && own.shell === false, JSON.stringify(own));
+  const stray = tasks.find((t) => t.sessionId === ids.outside);
+  check('a claude outside tmux is listed too', stray && stray.session === null && stray.cwd === elsewhere, JSON.stringify(tasks));
+  const openTask = async (body) => {
+    await writeFile(tmuxLog, '');
+    const res = await fetch(`${BASE}/api/tasks/open`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(body),
+    });
+    return { status: res.status, body: await res.json(), log: await readFile(tmuxLog, 'utf8') };
+  };
+  const joined = await openTask({ sessionId: ids.inside });
+  check('one a session already holds is joined, and nothing started',
+    joined.body.how === 'joined' && joined.body.task.session === 'shell' && !joined.log.includes('new-session'), JSON.stringify(joined));
+  const copied = await openTask({ sessionId: ids.outside });
+  check('one still running elsewhere is copied: two writers of one transcript would diverge',
+    copied.body.how === 'copied' && copied.log.includes(`new-session -d -s claude-elsewhere-22222222 -c ${elsewhere} bash -lc exec "$@" bash claude --resume ${ids.outside} --fork-session`),
+    JSON.stringify(copied));
+  const revived = await openTask({ sessionId: ids.ended, cwd: elsewhere });
+  check('one whose process is gone is carried on, as itself', revived.body.how === 'resumed'
+    && revived.log.includes(`claude --resume ${ids.ended}\n`), JSON.stringify(revived));
+  for (const [label, body] of [
+    ['an id that is a flag', { sessionId: '--help', cwd: elsewhere }], ['a relative directory', { sessionId: ids.ended, cwd: 'x' }],
+    ['a directory that is gone', { sessionId: ids.ended, cwd: join(root, 'gone') }], ['a conversation nothing was said in', { sessionId: ids.empty, cwd: elsewhere }],
+  ]) {
+    const refused = await openTask(body);
+    check(`${label} is refused, and nothing started`, refused.status >= 400 && refused.status < 500 && !refused.log.includes('new-session'), JSON.stringify(refused));
+  }
+  inside.kill();
+  outside.kill();
+  const byName = await open('session=shell&cols=90&rows=20', { ms: 3000 });
+  check('a pane can join a session by its own name, exactly', byName.text.includes('FAKE-ATTACH:=shell ')
+    && byName.json.some((m) => m.type === 'attached' && m.session === 'shell'), JSON.stringify([byName.json, byName.text]));
+  const noName = await open('session=nope');
+  check('…and one that is not running is refused, not started', noName.json.some((m) => m.type === 'error' && /ended/.test(m.message)) && !noName.text);
+  const namedPaste = await paste('session=shell', 'image/png', png);
+  check('a file can be attached there too', namedPaste.status === 200);
 
   const page = await fetch(`${BASE}/term?project=demo&slot=3`, { headers: { Cookie: cookie } });
   check('the terminal page is served', page.status === 200 && (await page.text()).includes('term.js'));

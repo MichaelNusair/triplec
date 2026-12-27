@@ -257,6 +257,9 @@ const guarded = [
   ['POST', '/api/term/paste?project=x&slot=1'],
   ['GET', '/api/slots?project=x'],
   ['POST', '/api/slots/prepare'],
+  // Lists every agent on the box by title and directory, and starts a `claude`.
+  ['GET', '/api/tasks'],
+  ['POST', '/api/tasks/open'],
   // The Browser pane: Chrome on this box, signed in to whatever its owner signed in
   // to. The page and noVNC hold nothing secret, but resizing the screen and opening a
   // URL act on that browser, and the status names its DevTools port — so all of it

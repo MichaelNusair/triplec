@@ -83,7 +83,11 @@
   // What a + may open: the same two.
   const NEW_KINDS = KINDS;
   // Both are the terminal page; a shell is the same page asking for `bash` instead.
-  const TERM_KINDS = ['terminal', 'shell'];
+  // A third is only ever joined: a tmux session by its own name, for a task that is no
+  // project's. Its "directory" is that name, so it matches no slot's row.
+  const TERM_KINDS = ['terminal', 'shell', 'session'];
+  const SESSION_CWD = 'session:';
+  const isSession = (pane) => pane?.kind === 'session';
   const isTerm = (kind) => TERM_KINDS.includes(kind);
   // What a terminal pane's agent session runs: Claude Code, or OpenAI's Codex CLI.
   // Asked only of a session being started; one already running says what it is.
@@ -98,6 +102,10 @@
   const LIVE_POLL_MS = 5000;
   const SLOTS_POLL_MS = 15000;
   const PROJECTS_POLL_MS = 60000;
+  const TASKS_POLL_MS = 5000;
+  // The Other group's name in `expanded`; no project's can have a slash.
+  const OTHER = '/other';
+  const ENDED_SHOWN = 5;
   // A phone: one pane on screen, the sidebar a drawer. The width mux.css switches at.
   const PHONE = window.matchMedia?.('(max-width: 760px)') || { matches: false };
   const phone = () => PHONE.matches;
@@ -106,6 +114,7 @@
     projects: [],              // /api/projects
     loaded: false,             // whether /api/projects has answered once
     slots: new Map(),          // project name -> /api/slots answer
+    tasks: null,               // /api/tasks, once asked: see pollTasks
     full: null,                // the pane filling the window, or null; see enterFull
     attention: new Set(),      // directories whose turn ended while nobody watched
     expanded: new Set(),
@@ -124,7 +133,9 @@
 
   function emptyPane() {
     return {
-      kind: 'terminal', // 'terminal' | 'shell' | 'browser'
+      kind: 'terminal', // 'terminal' | 'shell' | 'session' | 'browser'
+      session: null,   // a session pane's tmux session, and `dir`, where it runs
+      dir: null,
       agent: 'claude', // a terminal's: 'claude' | 'codex'
       project: null,   // project name, as /api/slots and /api/projects know it
       slot: null,      // 1-10, or 0 for the project's own checkout
@@ -154,6 +165,7 @@
   const paneRecord = (p) => ({
     kind: p.kind, project: p.project, slot: p.slot, cwd: p.cwd, title: p.title,
     ...(p.kind === 'terminal' ? { agent: p.agent } : {}),
+    ...(isSession(p) ? { session: p.session, dir: p.dir } : {}),
   });
   function save(touched = []) {
     const own = new Set([...visibleRange(), ...touched]);
@@ -183,6 +195,9 @@
   function paneFrom(s) {
     const pane = emptyPane();
     if (s?.kind === 'browser') Object.assign(pane, { kind: 'browser', cwd: BROWSER_CWD });
+    else if (s?.kind === 'session' && typeof s.session === 'string' && s.session) Object.assign(pane, {
+      kind: 'session', session: s.session, dir: s.dir || null, cwd: SESSION_CWD + s.session, title: s.title || '',
+    });
     else if (s?.cwd && s?.project) Object.assign(pane, {
       // A chat pane — the chat was removed on 2026-12-17 — or a layout from before
       // pane kinds existed, which held only chats: the slot's terminal, where Claude
@@ -506,6 +521,38 @@
     }));
   }
 
+  /*
+   * What is running on the box, for Other and for the panes holding one of those
+   * sessions. Asked only while one of them is on show: it reads every transcript.
+   */
+  async function loadTasks() {
+    const res = await api('/api/tasks');
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `server returned ${res.status}`);
+    state.tasks = body.tasks || [];
+    return state.tasks;
+  }
+  async function pollTasks() {
+    if (!state.expanded.has(OTHER) && !visiblePanes().some(isSession)) return;
+    try {
+      await loadTasks();
+    } catch {
+      return;
+    }
+    for (const pane of visiblePanes().filter(isSession)) {
+      const task = state.tasks.find((t) => t.session === pane.session);
+      if (!task) continue;
+      const wasBusy = pane.busy;
+      pane.busy = isWorking(task);
+      pane.conversation = task.sessionId;
+      if (task.title) pane.title = task.title;
+      if (wasBusy && !pane.busy && !watched(pane)) flag(pane.cwd, pane);
+      paintPane(pane);
+    }
+    if (state.expanded.has(OTHER)) renderSidebar();
+  }
+  const isWorking = (task) => task.state === 'working' || task.state === 'agents';
+
   // --- attention ------------------------------------------------------------
   /*
    * The ring. Something whose turn ends while nobody is looking at it is the one
@@ -558,6 +605,7 @@
   function labelFor(cwd) {
     const pane = state.panes.find((p) => p.cwd === cwd);
     if (pane?.project) return `${projectTitle(pane.project)} · ${slotLabel(pane.slot)}`;
+    if (isSession(pane)) return pane.session;
     const m = /\/([^/]+)\/\.claude\/worktrees\/([^/]+)$/.exec(cwd || '');
     return m ? `${m[1]} · ${m[2]}` : String(cwd || '').split('/').pop();
   }
@@ -655,7 +703,10 @@
     const body = $('#mux-projects');
     if (!state.projects.length) {
       // Only once a load has answered: before that, "Loading…" is still true.
-      if (state.loaded) body.innerHTML = '<div class="mux-empty">No projects yet. Add one with the + above.</div>';
+      if (state.loaded) {
+        body.innerHTML = '<div class="mux-empty">No projects yet. Add one with the + above.</div>';
+        body.append(otherGroup());
+      }
       return;
     }
     const filter = state.filter.toLowerCase();
@@ -727,6 +778,7 @@
       body.appendChild(group);
       lastOf.set(ws && projectByName(ws.parent) ? ws.parent : project.name, group);
     }
+    body.append(otherGroup());
     if (SLOT_TERMINALS) return;
     for (const [name, group] of lastOf) {
       const project = projectByName(name);
@@ -737,6 +789,146 @@
       group.after(newFeatureRow(project));
     }
   }
+
+  /**
+   * Other, the last group: everything running on the box, wherever it was started,
+   * and the conversations that ended most recently. A click puts one in a pane.
+   */
+  function otherGroup() {
+    const open = state.expanded.has(OTHER);
+    const group = document.createElement('section');
+    group.className = 'mux-other';
+    const head = document.createElement('div');
+    head.className = 'mux-project-head';
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'mux-project-name';
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.title = 'Everything running on this machine, to put in a pane';
+    toggle.innerHTML = `<span class="mux-caret">${open ? '▾' : '▸'}</span><span class="mux-pname">Other</span>`;
+    toggle.addEventListener('click', () => {
+      if (open) state.expanded.delete(OTHER);
+      else state.expanded.add(OTHER);
+      save();
+      renderSidebar();
+      pollTasks();
+    });
+    head.append(toggle);
+    group.append(head);
+    if (!open) return group;
+    const line = (text) => {
+      const el = document.createElement('div');
+      el.className = 'mux-empty small';
+      el.textContent = text;
+      group.append(el);
+    };
+    if (!state.tasks) {
+      line('Loading…');
+      return group;
+    }
+    const filter = state.filter.toLowerCase();
+    const matches = (t) => !filter || `${taskPlace(t)} ${t.title}`.toLowerCase().includes(filter);
+    // What no project above lists comes first.
+    const running = [...state.tasks].sort((a, b) => Boolean(a.project) - Boolean(b.project)).filter(matches);
+    if (!running.length) line(filter ? 'Nothing running matches.' : 'Nothing is running.');
+    for (const task of running) group.append(taskRow(task));
+    const live = new Set(state.tasks.map((t) => t.sessionId));
+    const seen = new Set();
+    const ended = state.projects.flatMap((p) => (p.sessions || []).map((s) => ({
+      ended: true, sessionId: s.sessionId, cwd: s.cwd || p.path, title: s.title || '', mtime: s.mtime || 0,
+    }))).filter((t) => t.sessionId && !live.has(t.sessionId) && !seen.has(t.sessionId) && seen.add(t.sessionId) && matches(t))
+      .sort((a, b) => b.mtime - a.mtime).slice(0, ENDED_SHOWN);
+    if (ended.length) line('Ended — opening one carries it on');
+    for (const task of ended) group.append(taskRow(task));
+    return group;
+  }
+
+  /** Where a task is, as its row and its pane say it. */
+  function taskPlace(task) {
+    if (task.project) return `${projectTitle(task.project)} · ${slotLabel(task.slot)}`;
+    return task.session || String(task.cwd || '').split('/').pop() || 'claude';
+  }
+  const holds = (task) => (pane) => (task.project
+    ? pane.cwd === task.dir && (pane.kind === 'shell') === Boolean(task.shell)
+    : Boolean(task.session) && pane.cwd === SESSION_CWD + task.session);
+
+  function taskRow(task) {
+    const row = document.createElement('div');
+    row.className = 'mux-slot mux-task';
+    const at = state.panes.findIndex(holds(task));
+    if (at >= 0 && onScreen(at)) row.classList.add('on-screen');
+    const main = document.createElement('button');
+    main.type = 'button';
+    main.className = 'mux-slot-main';
+    const outside = !task.session && !task.ended;
+    main.title = task.ended ? 'Carry this conversation on in a pane'
+      : outside ? 'Open a copy of this conversation in a pane; the original keeps running where it is'
+        : 'Show it in a pane';
+    main.innerHTML = `<span class="mux-dot ${task.ended ? 'idle' : isWorking(task) ? 'working' : outside ? 'elsewhere' : 'live'}"></span>
+      <span class="mux-slot-text"><span class="mux-slot-name"></span><span class="mux-slot-title"></span><span class="mux-slot-facts"></span></span>`;
+    $('.mux-slot-name', main).textContent = taskPlace(task) + (at >= 0 ? ` · pane ${at + 1}` : '');
+    $('.mux-slot-title', main).textContent = task.title || (task.shell ? 'Shell' : `${AGENTS[task.agent] || 'Claude'} in a terminal`);
+    $('.mux-slot-facts', main).textContent = [
+      task.state === 'question' ? 'needs you' : isWorking(task) ? 'working' : '',
+      outside ? 'outside the Mux — opens as a copy' : '',
+    ].filter(Boolean).join(' · ');
+    main.addEventListener('click', () => openTask(task));
+    row.append(main);
+    return row;
+  }
+
+  /**
+   * Put a task in a pane: focused if it is in one here, joined if a tmux session
+   * holds it, and otherwise its conversation is started in one. See tasks.js.
+   */
+  async function openTask(task, note = '') {
+    closeSide();
+    const shown = shownIndex(holds(task));
+    if (shown >= 0) {
+      focusPane(shown);
+      return;
+    }
+    if (task.project) {
+      openIn(freePane(), {
+        kind: task.shell ? 'shell' : 'terminal', project: task.project, slot: task.slot, cwd: task.dir, title: task.title, agent: task.agent, note,
+      });
+      return;
+    }
+    if (task.session) {
+      openIn(freePane(), {
+        kind: 'session', project: null, slot: null, cwd: SESSION_CWD + task.session, title: task.title,
+        session: task.session, dir: task.cwd, agent: task.agent, note,
+      });
+      pollTasks();
+      return;
+    }
+    say('Opening the conversation…', 20000);
+    try {
+      const res = await api('/api/tasks/open', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: task.sessionId, cwd: task.cwd }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `server returned ${res.status}`);
+      hideToast();
+      openTask({ ...body.task, title: body.task.title || task.title }, body.how === 'copied'
+        ? 'A copy of the conversation up to now. The original is still running where it was started.' : '');
+    } catch (err) {
+      toast(`Couldn't open it: ${err.message}`, 6000);
+    }
+  }
+
+  /** The task manager's Open, which knows only the session's name. */
+  async function openSession(name) {
+    try {
+      const task = (await loadTasks()).find((t) => t.session === name);
+      if (task) openTask(task);
+      else toast('That session has ended. If it held a conversation, it is under Other, at the end of the projects.', 6000);
+    } catch (err) {
+      toast(`Couldn't open it: ${err.message}`, 6000);
+    }
+  }
+  window.muxOpenSession = openSession;
 
   /** The last row of a project whose slots are not for opening: make a feature of it. */
   function newFeatureRow(project) {
@@ -996,11 +1188,11 @@
     openIn(index, { kind, project: name, slot: place.n, cwd, title: '', note: note || (kind === 'terminal' ? mainNote : ''), agent });
   }
 
-  function openIn(index, { kind = 'terminal', project, slot, cwd, title = '', note = '', agent = state.newAgent }) {
+  function openIn(index, { kind = 'terminal', project, slot, cwd, title = '', note = '', agent = state.newAgent, session = null, dir = null }) {
     const pane = state.panes[index];
     const sameKind = pane.kind === kind;
     Object.assign(pane, {
-      kind, project, slot, cwd, title: title || '',
+      kind, project, slot, cwd, session, dir, conversation: null, title: title || '',
       busy: false, sub: '', trouble: false, attention: false, note, agent: agentOf(agent),
     });
     unflag(cwd);
@@ -1023,6 +1215,7 @@
 
   function frameSrc(pane) {
     if (isBrowser(pane)) return '/chat/browser?embed=1';
+    if (isSession(pane)) return `/chat/term?${new URLSearchParams({ embed: '1', session: pane.session })}`;
     const q = new URLSearchParams({ embed: '1', project: pane.project, slot: String(pane.slot || 0) });
     if (pane.kind === 'shell') q.set('kind', 'shell');
     if (pane.agent === 'codex') q.set('agent', 'codex');
@@ -1105,7 +1298,7 @@
       pane.frame = null;
     }
     Object.assign(pane, {
-      kind: 'browser', project: null, slot: null, cwd: BROWSER_CWD, title: '',
+      kind: 'browser', project: null, slot: null, session: null, dir: null, cwd: BROWSER_CWD, title: '',
       busy: false, sub: '', trouble: false, attention: false, note: '',
     });
     pane.src = frameSrc(pane);
@@ -1355,6 +1548,7 @@
       tab.innerHTML = `<span class="mux-dot ${dot}"></span><span class="mux-tab-text"></span>`;
       const where = isBrowser(pane) ? 'Browser' : pane.project
         ? `${projectTitle(pane.project)} · ${pane.slot ? `slot ${pane.slot}` : 'main'}${kindMark(pane.kind)}`
+        : isSession(pane) ? pane.session
         : 'empty';
       $('.mux-tab-text', tab).textContent = `${index + 1} · ${where}`;
       tab.title = pane.title || where;
@@ -1387,8 +1581,8 @@
     dot.className = `mux-dot ${pane.attention ? 'attention' : pane.busy ? 'working' : pane.trouble ? 'trouble' : pane.cwd ? 'live' : 'idle'}`;
     $('.mux-pane-label', el).textContent = isBrowser(pane) ? `${index + 1} · Browser` : pane.project
       ? `${index + 1} · ${projectTitle(pane.project)} · ${slotLabel(pane.slot)} ·${kindMark(pane.kind)}`
-      : `${index + 1}`;
-    const untitled = { terminal: `${AGENTS[pane.agent] || 'Claude'} in a terminal`, shell: 'Shell', browser: 'Chrome on the box' }[pane.kind];
+      : isSession(pane) ? `${index + 1} · ${pane.session} ·${kindMark('terminal')}` : `${index + 1}`;
+    const untitled = { terminal: `${AGENTS[pane.agent] || 'Claude'} in a terminal`, shell: 'Shell', session: 'A terminal', browser: 'Chrome on the box' }[pane.kind];
     $('.mux-pane-title', el).textContent = pane.title || (pane.cwd ? untitled : '');
     // Which Claude account the terminal is on, when this box manages two.
     paintAccount($('.mux-account', el), pane.kind === 'terminal' && pane.cwd
@@ -1398,7 +1592,7 @@
     // A shell has no Claude to listen to or replace; its way back is the kind button.
     $('[data-act="shell"]', el).hidden = !pane.cwd || pane.kind !== 'terminal';
     $('[data-act="listen"]', el).hidden = !pane.cwd || pane.kind === 'shell';
-    $('[data-act="run"]', el).hidden = !pane.cwd || pane.kind === 'shell';
+    $('[data-act="run"]', el).hidden = !pane.cwd || pane.kind !== 'terminal';
     $('[data-act="attach"]', el).hidden = !pane.cwd || !isTerm(pane.kind);
     $('[data-act="font"]', el).hidden = !pane.cwd || !isTerm(pane.kind);
     // An empty pane swaps too: that is how something moves into it.
@@ -1441,7 +1635,7 @@
       toast('Read aloud is still loading — try again in a moment.');
       return;
     }
-    window.cmoHost.open({ cwd: pane.cwd, sessionId: null, agent: agentOf(pane.agent) });
+    window.cmoHost.open({ cwd: pane.dir || pane.cwd, sessionId: pane.conversation || null, agent: agentOf(pane.agent) });
   }
 
   /**
@@ -1452,6 +1646,8 @@
     let url;
     if (isBrowser(pane)) {
       url = `${location.origin}/chat/browser`;
+    } else if (isSession(pane)) {
+      url = `${location.origin}/chat/term?${new URLSearchParams({ session: pane.session })}`;
     } else {
       const q = new URLSearchParams({ project: pane.project, slot: String(pane.slot || 0) });
       if (pane.kind === 'shell') q.set('kind', 'shell');
@@ -1499,7 +1695,7 @@
         save();
       }
       // A terminal started or ended changes what its slot row says.
-      if (msg.status === 'attached' || msg.status === 'ended') loadSlots(pane.project);
+      if (pane.project && (msg.status === 'attached' || msg.status === 'ended')) loadSlots(pane.project);
     } else if (msg.type === 'term-bell' && !watched(pane)) {
       // The CLI rings when it wants a person; so do most things run in a terminal.
       flag(pane.cwd, pane);
@@ -2319,6 +2515,10 @@
   setInterval(() => {
     if (document.visibilityState === 'visible') pollTerminals();
   }, LIVE_POLL_MS);
+  pollTasks();
+  setInterval(() => {
+    if (document.visibilityState === 'visible') pollTasks();
+  }, TASKS_POLL_MS);
   pollLoad();
   setInterval(() => {
     if (document.visibilityState === 'visible') pollLoad();
@@ -2338,7 +2538,7 @@
   window.__muxForTest = {
     state, openIn, closePane, focusPane, showPanes, swapPanes, syncFromStorage, flag, renderGrid, renderSidebar, frameSrc, startIn, paneCount,
     newInFreeSlot, newInProject, switchKind, pollTerminals, pollSlots, polledProjects, openSide, closeSide, listen, arrive, arrivalFrom,
-    readOpens, writeOpens, openBrowser,
+    readOpens, writeOpens, openBrowser, openTask, openSession, pollTasks,
     api, pending, lateText, lateParts, paintLate, pollLoad, setLastLoad: (v) => { lastLoad = v; },
     openAddSheet, cloneRepo, createProject, openProjectSheet, removeProject, createWorkspace, projectTitle,
   };

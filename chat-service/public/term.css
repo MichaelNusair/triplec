@@ -97,7 +97,7 @@ html:not(.embed) .term-font { top: calc(max(8px, env(safe-area-inset-top)) + 44p
   background: var(--bg-raised); border: 1px solid var(--border); text-align: center;
 }
 .term-ended p { margin: 0 0 12px; }
-.term-ended.hidden { display: none; }
+.term-ended.hidden, .term-ended button[hidden] { display: none; }
 
 /* The keys a phone keyboard lacks — Esc to interrupt Claude, Shift-Tab to change
    mode, arrows for its menus. Only where there is no physical keyboard to have them. */

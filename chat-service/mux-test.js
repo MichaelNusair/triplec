@@ -1116,7 +1116,7 @@ console.log('mux: slots are not for opening');
   const links = () => [...w.document.querySelectorAll('.mux-new-feature')];
   mux.renderSidebar();
   check('the last row of a project, after its features, makes another', links().length === 1
-    && links()[0].previousElementSibling?.dataset.project === 'demo--fix-login' && !links()[0].nextElementSibling);
+    && links()[0].previousElementSibling?.dataset.project === 'demo--fix-login' && links()[0].nextElementSibling?.className === 'mux-other');
   const made = () => calls.filter((c) => c.url.startsWith('/api/projects/add-workspace'));
   const before = made().length;
   links()[0].click();
@@ -1138,6 +1138,71 @@ console.log('mux: slots are not for opening');
   mux.paintLate();
   check('with show.lag off the banner stays hidden, and the load is not polled for it', w.document.querySelector('#mux-wait').hidden
     && !calls.some((c) => c.url.startsWith('/api/load')));
+  w.close();
+}
+
+console.log('Other: anything running, in a pane');
+{
+  const dom = new JSDOM(readFileSync(join(here, 'public', 'mux.html'), 'utf8'), {
+    runScripts: 'outside-only', url: 'https://claude.example.com/chat/mux',
+  });
+  const w = dom.window;
+  const path = '/p/demo';
+  const task = (more) => ({ shell: false, agent: 'claude', state: 'idle', title: '', sessionId: null, cwd: '/x/y', ...more });
+  let tasks = [
+    task({ session: 'claude-demo', project: 'demo', slot: 0, dir: path, title: 'known', sessionId: 'live-1' }),
+    task({ session: 'mine', title: 'by hand', state: 'working' }),
+    task({ session: null, title: 'over ssh', sessionId: 'stray-1' }),
+  ];
+  const calls = [];
+  let refuse = false;
+  w.fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), body: options.body });
+    const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+    if (url === '/api/tasks') return reply({ tasks });
+    if (url === '/api/tasks/open') return refuse ? reply({ error: 'its directory is gone' }, 409)
+      : reply({ how: 'copied', task: task({ session: 'claude-y-stray', cwd: '/x/y' }) });
+    if (String(url).startsWith('/api/projects')) return reply({ projects: [{ name: 'demo', path, sessions: [
+      { sessionId: 'live-1', cwd: path, title: 'known', mtime: 9 }, { sessionId: 'done-1', cwd: path, title: 'finished', mtime: 5 }] }] });
+    if (String(url).startsWith('/api/slots')) return reply({ enabled: true, slots: [] });
+    return reply({});
+  };
+  w.localStorage.setItem('triplec-mux', JSON.stringify({ layout: 4 }));
+  w.eval(readFileSync(join(here, 'public', 'mux.js'), 'utf8'));
+  const settle = () => new Promise((r) => setTimeout(r, 60));
+  await settle();
+  const mux = w.__muxForTest;
+  const other = () => w.document.querySelector('.mux-other');
+  check('Other is the last group, folded, and asks nothing until opened',
+    other() === w.document.querySelector('#mux-projects').lastElementChild && !calls.some((c) => c.url === '/api/tasks'));
+  other().querySelector('button').click();
+  await settle();
+  const rows = () => [...w.document.querySelectorAll('.mux-task')];
+  const titles = () => rows().map((r) => r.querySelector('.mux-slot-title').textContent).join();
+  check('it lists what no project does first, then the rest, then what ended', titles() === 'by hand,over ssh,known,finished', titles());
+  const click = async (title) => {
+    rows().find((r) => r.textContent.includes(title)).querySelector('button').click();
+    await settle();
+  };
+  await click('by hand');
+  const pane = mux.state.panes[0];
+  check('a session of its own is joined by name', pane.kind === 'session' && /session=mine/.test(pane.frame.src), pane.src);
+  check('…with no slot controls, and its state on the pane', pane.busy && pane.el.querySelector('[data-act="run"]').hidden
+    && pane.el.querySelector('[data-act="shell"]').hidden && /mine/.test(pane.el.querySelector('.mux-pane-label').textContent));
+  await click('known');
+  check('a project\'s own terminal opens as that project\'s pane, beside it', mux.state.panes[1].project === 'demo' && mux.state.panes[1].kind === 'terminal');
+  await click('by hand');
+  check('one already in a pane is focused, not opened twice', mux.state.focus === 0 && !mux.state.panes[2].cwd);
+  await click('over ssh');
+  check('one outside tmux is opened as a copy, and the pane says so', mux.state.panes[2].session === 'claude-y-stray'
+    && /copy/i.test(mux.state.panes[2].note) && JSON.parse(calls.find((c) => c.url === '/api/tasks/open').body).sessionId === 'stray-1');
+  refuse = true;
+  await click('finished');
+  check('one that cannot be opened leaves the panes alone', !mux.state.panes[3].cwd);
+  check('a session pane survives a reload', JSON.parse(w.localStorage.getItem('triplec-mux')).panes[0].session === 'mine');
+  tasks = [];
+  await mux.openSession('mine');
+  check('a session that has just ended opens nothing', !mux.state.panes[3].cwd);
   w.close();
 }
 
@@ -1169,6 +1234,8 @@ console.log('the task manager drawer');
   const asked = [];
   let answer = false;
   w.confirm = (q) => { asked.push(q); return answer; };
+  const opened = [];
+  w.muxOpenSession = (name) => opened.push(name);
   w.eval(readFileSync(join(here, 'public', 'tasks.js'), 'utf8'));
   await settle();
   const isOpen = () => w.document.body.classList.contains('tasks-open');
@@ -1177,10 +1244,14 @@ console.log('the task manager drawer');
   await settle();
   const text = () => [...w.document.querySelectorAll('#mux-tasks-list .row')].map((r) => r.textContent);
   check('Tasks opens it on the terminals running', isOpen() && text().length === 3
-    && /demo425 MB · 14m oldworking1 attachedclaudeEnd/.test(text()[0]), text().join(' | '));
-  check('a session that is not ours has no End', w.document.querySelectorAll('#mux-tasks-list .kill-btn').length === 2);
+    && /demo425 MB · 14m oldworking1 attachedclaudeOpenEnd/.test(text()[0]), text().join(' | '));
+  check('a session that is not ours has no End', w.document.querySelectorAll('#mux-tasks-list .kill-btn:not(.open-btn)').length === 2);
   check('End all counts only what can be ended', $('#mux-tasks-end-all').textContent === 'End all 2');
-  const first = $('#mux-tasks-list .kill-btn');
+  w.document.querySelectorAll('#mux-tasks-list .open-btn')[2].click();
+  check('Open hands any of them to a pane, and gets out of the way', opened.join() === 'mine' && !isOpen());
+  $('#mux-tasks-open').click();
+  await settle();
+  const first = $('#mux-tasks-list .kill-btn:not(.open-btn)');
   first.click();
   await settle();
   check('End asks first, saying it is working', /working right now/.test(asked[0]) && /cannot be undone/.test(asked[0]), asked[0]);
