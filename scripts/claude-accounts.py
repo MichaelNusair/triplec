@@ -351,13 +351,14 @@ def read_paste(prompt):
     import select
     import termios
     fd = sys.stdin.fileno()
-    sys.stdout.write(prompt)
-    sys.stdout.flush()
     before = termios.tcgetattr(fd) if os.isatty(fd) else None
     if before:
         quiet = termios.tcgetattr(fd)
         quiet[3] &= ~termios.ECHO
         termios.tcsetattr(fd, termios.TCSADRAIN, quiet)
+    # Only now: a paste that lands between the prompt and this would be on the screen.
+    sys.stdout.write(prompt)
+    sys.stdout.flush()
     data = b''
     try:
         while b'\n' not in data or select.select([fd], [], [], 0.7)[0]:
