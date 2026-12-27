@@ -23,7 +23,7 @@ body.mux {
   border-right: 1px solid var(--border);
 }
 .mux-head { display: flex; align-items: center; gap: 2px; padding: 10px 8px 8px 14px; }
-.mux-brand { font-weight: 700; font-size: 16px; letter-spacing: -.01em; flex: 1; }
+.mux-brand { white-space: nowrap; font-weight: 700; font-size: 16px; letter-spacing: -.01em; flex: 1; }
 .mux-link {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 7px;
   border: 0; border-radius: 7px; background: none; color: var(--text-dim);
