@@ -2224,6 +2224,17 @@
       closeSide();
       return;
     }
+    // Alt+I or Cmd+Shift+A: the focused terminal's message box. Inside a frame the
+    // terminal's own page hears it — see term.js.
+    if (!e.ctrlKey && ((e.code === 'KeyI' && e.altKey && !e.metaKey && !e.shiftKey)
+      || (e.code === 'KeyA' && e.metaKey && e.shiftKey && !e.altKey))) {
+      const pane = state.panes[state.focus];
+      if (!pane?.frame || !isTerm(pane.kind)) return;
+      e.preventDefault();
+      pane.frame.contentWindow?.focus();
+      pane.frame.contentWindow?.postMessage({ type: 'compose' }, location.origin);
+      return;
+    }
     if (!e.altKey || e.ctrlKey || e.metaKey) return;
     const n = Number(e.key);
     // Alt+Shift+N swaps the focused pane with pane N; e.key is the digit's shifted

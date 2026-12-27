@@ -174,6 +174,11 @@ there](#voice), **⇱** to copy a link that opens the pane full-screen on a phon
 **⇄** to swap it with any other pane (Alt+Shift+number). Closing a pane stops
 nothing.
 
+**Alt+I** (Option+I on a Mac) or **Cmd+Shift+A** opens a message box under the terminal, as on a phone.
+You type in the browser, with no lag from the connection, and the message goes to the
+terminal whole on Enter. Shift+Enter is a new line; Esc or the hotkey again closes the box
+and keeps an unsent draft.
+
 The terminal behaves like one: the wheel and a finger scroll Claude Code, a
 drag-copy lands on your real clipboard (OSC 52), Ctrl-C copies when something is
 selected, URLs are links even when tmux wrapped them, a pasted or dropped image is

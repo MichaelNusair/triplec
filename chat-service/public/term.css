@@ -147,6 +147,15 @@ html.embed .term-keys, html.embed .term-compose { display: none; }
   html.embed .term-keys + .term-keys { padding-top: 0; }
 }
 
+/* A desktop's message box, open: Alt+I. See term.js. */
+html.composing .term-compose, html.embed.composing .term-compose { display: flex; padding-bottom: 6px; }
+.term-compose textarea {
+  flex: 1; min-width: 0; max-height: 40vh; padding: 7px 10px; border-radius: 8px; resize: none;
+  border: 1px solid var(--border); background: var(--bg-input); color: var(--text);
+  font: inherit; font-size: 14px; line-height: 1.4;
+}
+.term-compose textarea:focus { outline: none; border-color: var(--accent); }
+
 .term-tap {
   position: fixed; left: 0; right: 0; pointer-events: none;
   background: rgba(217, 119, 87, .3);

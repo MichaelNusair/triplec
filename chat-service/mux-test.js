@@ -385,6 +385,18 @@ console.log('mux page');
   mux.openIn(1, { kind: 'terminal', project: 'demo', slot: 2, cwd: slotCwd(2), title: 'slot two chat' });
   mux.focusPane(1, { input: false });
 
+  // Alt+I on the mux's own page: the focused terminal's message box.
+  const told = [];
+  const frameWindow = mux.state.panes[1].frame.contentWindow;
+  const realPost = frameWindow.postMessage;
+  frameWindow.postMessage = (m) => told.push(m.type);
+  const altI = new w.KeyboardEvent('keydown', { code: 'KeyI', key: 'ˆ', altKey: true, cancelable: true });
+  doc.dispatchEvent(altI);
+  check('Alt+I opens the message box of the focused terminal', told.join() === 'compose' && altI.defaultPrevented, told.join());
+  doc.dispatchEvent(new w.KeyboardEvent('keydown', { code: 'KeyA', key: 'a', metaKey: true, shiftKey: true, cancelable: true }));
+  check('…and so does Cmd+Shift+A', told.join() === 'compose,compose', told.join());
+  frameWindow.postMessage = realPost;
+
   // The voice button: the editor overlay's sheet, aimed at this pane's slot.
   check('the mux declares itself to the overlay before it loads', w.cmoHost?.name === 'mux');
   check('mux.html loads the overlay from /chat/, after mux.js',

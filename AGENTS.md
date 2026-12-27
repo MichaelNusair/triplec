@@ -1152,6 +1152,10 @@ pane is one more tmux client. What follows from that:
   `send-keys -X scroll-up`), because tmux draws on the alternate screen and the
   emulator has no history of its own. Nothing turns on tmux's mouse mode, which would
   change the session for every other client attached to it.
+- **The message box (Alt+I or Cmd+Shift+A on a desktop, always there on a phone) is local text**,
+  sent as input and then a separate `\r`: the CLI takes a burst ending in a return as
+  a paste. Several lines go through `term.paste`, so their breaks are not Enters. The
+  key is matched by `e.code`, because Option+I is a dead key on a Mac.
 - **The ring comes from the transcript.** The page only sees bytes, so the mux polls
   `/api/claude-status?cwd=<slot>` for terminal panes on screen, and also rings on the
   terminal bell. Hanging up the pane — closing it, a network drop, a chat-service

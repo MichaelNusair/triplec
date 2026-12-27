@@ -641,7 +641,8 @@
         toast(err.message || 'upload failed');
       }
     }
-    if (!COARSE) term.focus();
+    // Not away from the message box, if the file was pasted into that.
+    if (!COARSE && document.activeElement !== $('#term-line')) term.focus();
   }
   const pickFile = () => $('#term-file').click();
   $('#term').addEventListener('paste', (e) => {
@@ -925,15 +926,92 @@
   // The compose line: typed as text, with the phone's autocorrect and dictation,
   // then Enter. Sent apart, because the CLI takes a burst ending in a return as a
   // paste and puts a newline in its prompt instead of submitting it. Empty, it is
-  // just Enter.
+  // just Enter. Several lines (a desktop's box) go as a paste, or each line break
+  // would be an Enter of its own.
   $('#term-compose').addEventListener('submit', (e) => {
     e.preventDefault();
     const line = $('#term-line');
     const text = line.value;
+    // send() drops what it cannot deliver, and here that would be a whole message.
+    if (state.ws?.readyState !== WebSocket.OPEN) {
+      toast('Not connected — your text is still here.');
+      return;
+    }
     line.value = '';
-    if (text) send({ type: 'input', data: text });
-    setTimeout(() => send({ type: 'input', data: '\r' }), text ? 80 : 0);
+    growLine();
+    const lines = text.includes('\n');
+    if (lines) term.paste(text);
+    else if (text) send({ type: 'input', data: text });
+    setTimeout(() => send({ type: 'input', data: '\r' }), lines ? 200 : text ? 80 : 0);
   });
+
+  /*
+   * The same line on a desktop, behind Alt+I or Cmd+Shift+A: a message is typed here, in the browser,
+   * with no round trip per key, and reaches the terminal whole on Enter. Alt+I or Esc
+   * puts it away and gives the terminal the keyboard back; a draft stays in it.
+   *
+   * There it is a textarea, so Shift+Enter is a new line. A phone keeps the input,
+   * whose Send key submits the form without a keydown to go by.
+   */
+  if (!COARSE) {
+    const box = document.createElement('textarea');
+    box.id = 'term-line';
+    box.rows = 1;
+    box.dir = 'auto';
+    box.placeholder = `${SHELL ? 'Type a command' : 'Message'} — Enter sends, Shift+Enter for a new line, Esc closes`;
+    box.setAttribute('aria-label', 'Type to the terminal');
+    $('#term-line').replaceWith(box);
+    box.addEventListener('input', growLine);
+    box.addEventListener('keydown', (e) => {
+      if (e.isComposing) return; // an input method's own Enter and Esc
+      if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        $('#term-compose').requestSubmit();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        showCompose(false);
+      }
+    });
+    // An image or a file pasted here is attached in the terminal's prompt, ahead of
+    // the message, as 📎 does.
+    box.addEventListener('paste', (e) => {
+      const files = filesIn(e.clipboardData?.files);
+      if (!files.length) return;
+      e.preventDefault();
+      pasteFiles(files);
+    });
+  }
+  function growLine() {
+    const line = $('#term-line');
+    if (COARSE) return;
+    line.style.height = 'auto';
+    line.style.height = `${line.scrollHeight + 2}px`; // and its border
+  }
+  const composing = () => document.documentElement.classList.contains('composing');
+  function showCompose(on) {
+    if (!COARSE) document.documentElement.classList.toggle('composing', on);
+    if (on) {
+      growLine();
+      $('#term-line').focus();
+    } else {
+      $('#term-line').blur();
+      term.focus();
+    }
+  }
+  // Open but not focused, it takes the keyboard rather than closing.
+  const toggleCompose = () => showCompose(document.activeElement !== $('#term-line'));
+  // By the key and not its character: Option+I is a dead key on a Mac. Caught on the
+  // way down, before the terminal would send it on as Meta-i. Cmd+Shift+A is the same;
+  // Chrome's tab search has it too, and lets a page take it first.
+  const composeKey = (e) => !e.ctrlKey && (
+    (e.code === 'KeyI' && e.altKey && !e.metaKey && !e.shiftKey)
+    || (e.code === 'KeyA' && e.metaKey && e.shiftKey && !e.altKey));
+  document.addEventListener('keydown', (e) => {
+    if (!composeKey(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) toggleCompose();
+  }, true);
 
   // iOS keeps the layout viewport when its keyboard opens, so the keys and the
   // compose line would sit under it. The visible part is what the page fits to.
@@ -959,7 +1037,9 @@
     document.addEventListener('focusin', focused, true);
     window.addEventListener('message', (e) => {
       if (e.origin !== location.origin || e.source !== window.parent) return;
-      if (e.data?.type === 'focus') term.focus();
+      if (e.data?.type === 'focus') (composing() ? $('#term-line') : term).focus();
+      // Alt+I while the mux's own page has the keyboard.
+      if (e.data?.type === 'compose') showCompose(true);
       // The pane's Aa: this page's font menu.
       if (e.data?.type === 'font') toggleFontMenu();
       // The pane's 📎: the mux picks the files — a picker opened from a message has no

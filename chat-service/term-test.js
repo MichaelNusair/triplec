@@ -528,7 +528,7 @@ console.log('terminal page');
     Object.assign(this, {
       cols: fake.cols, rows: fake.rows,
       loadAddon() {}, open() {}, focus() { fake.focused++; }, reset() { fake.resets++; },
-      write(d) { fake.written.push(d); },
+      write(d) { fake.written.push(d); }, paste(text) { fake.pasted = text; },
       onData(f) { fake.handlers.data = f; }, onBinary(f) { fake.handlers.binary = f; },
       onBell(f) { fake.handlers.bell = f; }, onResize(f) { fake.handlers.resize = f; },
       onRender(f) { fake.handlers.render = f; },
@@ -608,6 +608,56 @@ console.log('terminal page');
   await sleep(10);
   check('a copy made inside the terminal (OSC 52) reaches the clipboard, and a read is refused',
     handled === true && clip.length === 1 && clip[0] === 'gh auth refresh — ✓', JSON.stringify(clip));
+
+  // Alt+I: the phone's compose line, on a desktop.
+  const root = w.document.documentElement;
+  const box = w.document.querySelector('#term-line');
+  const key = (el, init) => {
+    const e = new w.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+    el.dispatchEvent(e);
+    return e;
+  };
+  const altI = { code: 'KeyI', key: 'ˆ', altKey: true };
+  const inputs = () => ws.sent.filter((m) => typeof m === 'string').map((m) => JSON.parse(m)).filter((m) => m.type === 'input').map((m) => m.data);
+  check('the message box is closed until asked for', !root.classList.contains('composing'));
+  let reached = false;
+  w.document.querySelector('#term').addEventListener('keydown', () => { reached = true; });
+  const opened = key(w.document.querySelector('#term'), altI);
+  check('Alt+I in the terminal opens it with the keyboard in it, and the terminal never sees the key',
+    root.classList.contains('composing') && w.document.activeElement === box && opened.defaultPrevented && !reached);
+  const quiet = inputs().length;
+  box.value = 'run the tests';
+  key(box, { key: 'Enter', shiftKey: true });
+  key(box, { key: 'Enter', isComposing: true });
+  await sleep(120);
+  check('typing, Shift+Enter and an input method\'s Enter send nothing', inputs().length === quiet && box.value === 'run the tests');
+  key(box, { key: 'Enter' });
+  await sleep(150);
+  check('Enter sends the message, then Enter, apart', inputs().slice(quiet).join('|') === 'run the tests|\r', inputs().join('|'));
+  check('…and the box is emptied and stays open', box.value === '' && root.classList.contains('composing'));
+  box.value = 'one\ntwo';
+  key(box, { key: 'Enter' });
+  await sleep(300);
+  check('several lines go as one paste, then Enter', fake.pasted === 'one\ntwo' && inputs().at(-1) === '\r' && !inputs().includes('one\ntwo'));
+  box.value = 'a draft';
+  const focusedBefore = fake.focused;
+  key(box, { key: 'Escape' });
+  check('Esc closes it, gives the terminal the keyboard, and keeps the draft',
+    !root.classList.contains('composing') && fake.focused === focusedBefore + 1 && box.value === 'a draft');
+  key(w.document.body, altI);
+  key(box, altI);
+  check('Alt+I in the box closes it too', !root.classList.contains('composing'));
+  const cmdA = { code: 'KeyA', key: 'a', metaKey: true, shiftKey: true };
+  const viaCmd = key(w.document.body, cmdA);
+  const cmdOpened = root.classList.contains('composing') && viaCmd.defaultPrevented;
+  key(box, cmdA);
+  check('Cmd+Shift+A opens and closes it as well', cmdOpened && !root.classList.contains('composing'));
+  check('…and Cmd+A alone is left to select all', !key(box, { code: 'KeyA', key: 'a', metaKey: true }).defaultPrevented);
+  ws.readyState = 3;
+  key(w.document.body, altI);
+  key(box, { key: 'Enter' });
+  check('with the connection down the message is kept, not dropped', box.value === 'a draft');
+  ws.readyState = 1;
 
   ws.fire('message', { data: JSON.stringify({ type: 'exit', code: 0 }) });
   ws.fire('close');
