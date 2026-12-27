@@ -47,16 +47,16 @@
 <aside id="mux-side" class="mux-side">
   <header class="mux-head">
     <span class="mux-brand">Mux</span>
-    <a class="mux-link" href="/chat/admin" title="What is running on the box, and every setting">Settings</a>
+    <a class="mux-link" href="/chat/admin" title="What is running on the box, and every setting"><svg class="mux-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6"/><circle cx="10" cy="4.5" r="1.8"/><circle cx="6" cy="11.5" r="1.8"/></svg>Settings</a>
     <!-- The task manager: tasks.js. Hidden by mux.js on an install without the box page. -->
-    <button type="button" class="mux-link" id="mux-tasks-open" aria-controls="mux-tasks" aria-expanded="false" title="What is running in terminals, and ending it">Tasks</button>
+    <button type="button" class="mux-link" id="mux-tasks-open" aria-controls="mux-tasks" aria-expanded="false" title="What is running in terminals, and ending it"><svg class="mux-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8h3l2-5 3 10 2-5h3"/></svg>Tasks</button>
   </header>
   <!-- A line of its own for the two that open a tool. Takes no height with both hidden. -->
   <nav class="mux-apps" aria-label="Tools">
     <!-- The code editor, in a tab of its own. Shown by mux.js when this install has one. -->
-    <a class="mux-link" id="mux-editor" href="/editor/" target="_blank" rel="noopener" hidden title="The code editor, in a new tab">Editor</a>
+    <a class="mux-link" id="mux-editor" href="/editor/" target="_blank" rel="noopener" hidden title="The code editor, in a new tab"><svg class="mux-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 4 1.5 8 5 12M11 4l3.5 4L11 12"/></svg>Editor</a>
     <!-- The box's own Chrome, in a pane. Shown by mux.js when this install has one. -->
-    <a class="mux-link" id="mux-browser" href="/chat/browser" hidden title="Chrome on the box — the same browser a Claude here can drive">Browser</a>
+    <a class="mux-link" id="mux-browser" href="/chat/browser" hidden title="Chrome on the box — the same browser a Claude here can drive"><svg class="mux-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M1.8 8h12.4M8 1.8c4.4 3.8 4.4 8.6 0 12.4M8 1.8c-4.4 3.8-4.4 8.6 0 12.4"/></svg>Browser</a>
   </nav>
 
   <div class="mux-layouts" role="group" aria-label="Panes on screen">
