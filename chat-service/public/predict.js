@@ -35,6 +35,7 @@ window.createPredictor = ({ term, now = () => Date.now(), colors }) => {
   let rtt = 200;
   let timer = null;
   let layer = null;
+  let astray = false;    // the row the guesses are drawn over holds something else now
 
   const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
   const patience = () => clamp(rtt * 4, 1000, 4000);
@@ -48,7 +49,7 @@ window.createPredictor = ({ term, now = () => Date.now(), colors }) => {
     // Dim text after the cursor is a suggestion or a placeholder, which typing replaces.
     const ghost = line.getCell(x)?.isDim() || line.getCell(x + 1)?.isDim();
     const all = line.translateToString(true, x);
-    return { y: buffer.cursorY, x, left: line.translateToString(false, 0, x), right: ghost ? '' : all, end: x + all.length };
+    return { y: buffer.cursorY, x, left: line.translateToString(false, 0, x), right: ghost ? '' : all };
   }
 
   /** The line after each of `ops`, starting with none of them. */
@@ -96,7 +97,19 @@ window.createPredictor = ({ term, now = () => Date.now(), colors }) => {
     return steps.findIndex((s) => s.how === 'wrapped' && s.text.endsWith(row));
   }
 
+  /** The leftmost cell any step touched. */
+  const leftmost = (steps) => Math.min(...steps.filter((s) => s.how === 'exact').map((s) => s.x));
+
+  /** Whether output has moved the line since: what is before the guesses is not on that row. */
+  function gone(steps) {
+    const buffer = term.buffer.active;
+    const from = leftmost(steps);
+    const row = buffer.getLine(buffer.baseY + base.y)?.translateToString(false, 0, from);
+    return row !== base.left.slice(0, from);
+  }
+
   function start(line) {
+    astray = false;
     base = { ...line, show: trusted || (Boolean(promptOf(line.left)) && !doubted) };
   }
 
@@ -111,12 +124,17 @@ window.createPredictor = ({ term, now = () => Date.now(), colors }) => {
   /** The screen changed. */
   function update() {
     // Hidden, the cursor is somewhere in the middle of a redraw.
-    if (term._core?.coreService?.isCursorHidden) return;
-    seen = look();
+    const hidden = term._core?.coreService?.isCursorHidden;
+    if (!hidden) seen = look();
     if (!base || !seen) return;
     const steps = play();
-    const k = arrived(steps, seen);
-    if (k < 0) return;
+    const k = hidden ? -1 : arrived(steps, seen);
+    if (k < 0) {
+      // Not drawn over whatever is there now; back once the line is found again.
+      astray = gone(steps);
+      draw(steps);
+      return;
+    }
     if (k > 0) {
       const op = ops[k - 1];
       rtt = rtt * 0.8 + clamp(now() - op.at, 5, 3000) * 0.2;
@@ -182,7 +200,7 @@ window.createPredictor = ({ term, now = () => Date.now(), colors }) => {
   function draw(steps) {
     const last = steps?.filter((s) => s.how === 'exact').at(-1);
     const screen = term.element?.querySelector('.xterm-screen');
-    if (!last || !base.show || last === steps[0] || !screen) {
+    if (!last || !base.show || astray || last === steps[0] || !screen) {
       layer?.remove();
       return;
     }
@@ -193,12 +211,12 @@ window.createPredictor = ({ term, now = () => Date.now(), colors }) => {
     }
     const w = screen.clientWidth / term.cols;
     const h = screen.clientHeight / term.rows;
-    // From the leftmost cell any step touched, to the end of what was or will be there.
-    const from = Math.min(...steps.filter((s) => s.how === 'exact').map((s) => s.x));
+    // From the leftmost cell any step touched to the end of the row, so that nothing the
+    // terminal has drawn there, echo or suggestion, shows beside the guess.
+    const from = leftmost(steps);
     const text = (last.left.slice(last.left.length - (last.x - from)) + last.right).slice(0, term.cols - from);
-    const to = Math.min(term.cols, Math.max(from + text.length, last.x + 1, base.end));
     Object.assign(layer.style, {
-      left: `${from * w}px`, top: `${base.y * h}px`, width: `${(to - from) * w}px`, height: `${h}px`, lineHeight: `${h}px`,
+      left: `${from * w}px`, top: `${base.y * h}px`, width: `${(term.cols - from) * w}px`, height: `${h}px`, lineHeight: `${h}px`,
       fontFamily: term.options.fontFamily, fontSize: `${term.options.fontSize}px`, background: colors.background, color: colors.foreground,
     });
     const cell = (ch, at) => {

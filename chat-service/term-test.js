@@ -790,6 +790,8 @@ console.log('typing shown ahead of the echo');
   const w = dom.window;
   w.eval(readFileSync(join(here, 'public', 'predict.js'), 'utf8'));
   let clock = 1000;
+  // Ten pixels a cell, at 40 columns.
+  Object.defineProperty(w.document.querySelector('.xterm-screen'), 'clientWidth', { value: 400 });
   /** A screen holding one line, `dim` from a column on, and what the page draws over it. */
   const at = (first, { cols = 40, dim = Infinity } = {}) => {
     const s = { text: first, x: first.length, dim, hidden: false };
@@ -846,6 +848,14 @@ console.log('typing shown ahead of the echo');
   check('nor a number pressed in a menu', t.type('2') === null);
   t = at('❯ ');
   check('nor Hebrew, which is laid out by other rules', t.type('ש') === null);
+  t = at('❯ hello ');
+  t.type('wor');
+  const box = [...w.document.querySelectorAll('#t .term-predict')].at(-1);
+  check('what is typed covers its row to the end', box.style.left === '80px' && box.style.width === '320px', `${box.style.left} ${box.style.width}`);
+  t.screen('some output', 4);
+  check('when output takes the row the guesses are off it', t.p.shown() === null, JSON.stringify(t.p.shown()));
+  t.screen('❯ hello w');
+  check('…and back where the line is found', t.p.shown() === 'or ', JSON.stringify(t.p.shown()));
   t = at('❯ ');
   t.type('q');
   clock += 5000;
