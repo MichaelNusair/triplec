@@ -320,10 +320,16 @@
   // What is typed is drawn at once, ahead of the echo: see predict.js.
   const predictor = term.onWriteParsed && window.createPredictor
     ? window.createPredictor({ term, colors: term.options.theme }) : null;
+  // The wheel moves the text at once, ahead of the program that scrolls it: see glide.js.
+  const glide = term.onWriteParsed && window.createGlide
+    ? window.createGlide({ term, scroll: (lines, id) => send({ type: 'scroll', lines, id }) }) : null;
   function send(msg) {
     if (state.ws?.readyState !== WebSocket.OPEN) return;
     state.ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg));
-    if (msg.type === 'input') predictor?.sent(msg.data);
+    if (msg.type === 'input') {
+      glide?.stop();
+      predictor?.sent(msg.data);
+    }
   }
 
   /*
@@ -386,6 +392,7 @@
     ws.binaryType = 'arraybuffer';
     state.ws = ws;
     predictor?.reset();
+    glide?.stop();
     const stale = () => state.ws !== ws;
 
     ws.addEventListener('message', (e) => {
@@ -413,6 +420,8 @@
         setStatus('attached', msg.existed ? 'rejoined' : 'started');
         // The size the server was told at the start may be stale by now.
         send({ type: 'resize', cols: term.cols, rows: term.rows });
+      } else if (msg.type === 'scrolled') {
+        glide?.done(msg.id);
       } else if (msg.type === 'exit') {
         state.ended = true;
         state.absent = Boolean(msg.absent);
@@ -478,13 +487,18 @@
   });
   new ResizeObserver(() => refit()).observe($('#term'));
 
-  // The wheel scrolls tmux's history, in its copy mode, a few lines per notch.
+  // A click or a selection is on the terminal's own rows.
+  $('#term').addEventListener('pointerdown', () => glide?.stop(), true);
+
+  // The wheel scrolls tmux's history, in its copy mode, or the program's own view.
   let wheel = 0;
   $('#term').addEventListener('wheel', (e) => {
     if (state.status !== 'attached') return;
     e.preventDefault();
     e.stopPropagation();
-    wheel += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    const pixels = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    if (glide?.wheel(pixels)) return;
+    wheel += pixels;
     const lines = Math.trunc(wheel / 40);
     if (!lines) return;
     wheel -= lines * 40;
@@ -1277,5 +1291,5 @@
   }
 
   // For term-test.js and mux-test.js, which drive this in jsdom.
-  window.__termForTest = { state, term, connect, send, choiceAt, linksIn, selectionText, screenText, pasteFiles, predictor, font: () => font };
+  window.__termForTest = { state, term, connect, send, choiceAt, linksIn, selectionText, screenText, pasteFiles, predictor, glide, font: () => font };
 })();

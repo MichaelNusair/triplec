@@ -295,6 +295,8 @@ export async function tmuxServerPid() {
  * is left for programs that did not.
  */
 const MAX_WHEEL_EVENTS = 50;
+const REDRAW_MS = 40;
+const WHEEL_MS = 7;
 async function scroll(session, lines) {
   const n = Math.max(1, Math.min(Math.abs(Math.trunc(lines)) || 1, 200));
   const target = `=${session}:`;
@@ -499,6 +501,7 @@ export async function serveTerminal(ws, query) {
   relay.on('error', (err) => fail(`could not start the terminal: ${err.message}`));
 
   let size = [cols, rows];
+  let scrolls = Promise.resolve(); // one at a time, so they arrive in order
   const resize = (c, r) => {
     const payload = Buffer.alloc(4);
     payload.writeUInt16BE(c, 0);
@@ -540,7 +543,17 @@ export async function serveTerminal(ws, query) {
       size = [clampSize(msg.cols, cols), clampSize(msg.rows, rows)];
       shown().catch(() => {});
     } else if (msg.type === 'scroll' && Number.isFinite(msg.lines) && msg.lines !== 0) {
-      scroll(target.session, msg.lines).catch(() => {});
+      const { id, lines } = msg;
+      scrolls = scrolls.then(async () => {
+        await scroll(target.session, lines);
+        if (!Number.isInteger(id)) return;
+        // Said once the program has had time to redraw, so the page knows that what it has
+        // seen by now is all that came of this one: see glide.js. The next waits its turn,
+        // because Claude goes further the faster wheel events come, and the network
+        // delivers them in bunches.
+        setTimeout(() => sendJson({ type: 'scrolled', id }), REDRAW_MS);
+        await new Promise((next) => { setTimeout(next, Math.min(Math.abs(lines), 10) * WHEEL_MS); });
+      }).catch(() => {});
     }
   });
 

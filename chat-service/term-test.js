@@ -355,7 +355,7 @@ console.log('the socket, through the server');
         ws.send(JSON.stringify({ type: 'resize', cols: 120, rows: 33 }));
         setTimeout(() => {
           ws.send(JSON.stringify({ type: 'input', data: 'hi there\r' }));
-          ws.send(JSON.stringify({ type: 'scroll', lines: -3 }));
+          ws.send(JSON.stringify({ type: 'scroll', lines: -3, id: 7 }));
         }, 150);
         setTimeout(() => ws.close(), 1500);
       }, 30);
@@ -371,6 +371,7 @@ console.log('the socket, through the server');
   check('typing reaches it, after a resize the pty saw', /TYPED:hi there/.test(live.text) && /33 120/.test(live.text),
     JSON.stringify(live.text.slice(0, 400)));
   const log = await readFile(tmuxLog, 'utf8');
+  check('and the page is told when it is done', live.json.some((m) => m.type === 'scrolled' && m.id === 7), JSON.stringify(live.json));
   check('scrolling is tmux copy mode, on exactly that session',
     log.includes('copy-mode -e -t =claude-demo/slot-3:') && log.includes('send-keys -t =claude-demo/slot-3: -X -N 3 scroll-up'), log);
 
@@ -882,6 +883,92 @@ console.log('typing shown ahead of the echo');
   t.p.sent('\x1b[<35;10;10M');
   t.p.sent('\x1b[I');
   check('a mouse passing over is not a key', t.type('b') === 'ab ');
+  w.close();
+}
+
+console.log('the wheel, ahead of the program');
+{
+  const dom = new JSDOM('<div id="t"><div class="xterm-screen"><div class="xterm-rows"></div></div></div>', { runScripts: 'outside-only' });
+  const w = dom.window;
+  w.eval(readFileSync(join(here, 'public', 'glide.js'), 'utf8'));
+  const ROWS = 30;
+  Object.defineProperty(w.document.querySelector('.xterm-screen'), 'clientHeight', { value: ROWS * 10 });
+  /** A program a round trip away that scrolls `history`, further when asked for more at once. */
+  const far = ({ history = 200, scrolls = true } = {}) => {
+    let top = history - 26;
+    let lines = [];
+    const on = {};
+    const asked = [];
+    const el = w.document.querySelector('#t');
+    const draw = () => {
+      lines = ['❯ the prompt', ...Array.from({ length: 26 }, (_, i) => `line ${top + i}`), '─'.repeat(20), '❯ ', '  footer'];
+      if (!scrolls) lines = lines.map((_, i) => `other ${i} ${asked.length}`);
+      on.write?.();
+      el.querySelector('.xterm-rows').replaceChildren(...lines.map((l) => Object.assign(w.document.createElement('div'), { textContent: l })));
+      on.render?.();
+    };
+    draw();
+    const term = {
+      cols: 40, rows: ROWS, element: el, options: {},
+      buffer: { active: { baseY: 0, getLine: (y) => ({ translateToString: () => lines[y] }) } },
+      onWriteParsed(f) { on.write = f; }, onRender(f) { on.render = f; }, onResize() {},
+    };
+    const g = w.createGlide({
+      term, frame: (f) => setTimeout(f, 4), now: () => performance.now(),
+      scroll: (n, id) => {
+        asked.push(n);
+        setTimeout(() => {
+          top = Math.max(0, Math.min(history - 26, top + (Math.abs(n) > 3 ? Math.round(n * 1.6) : n)));
+          draw();
+          setTimeout(() => g.done(id), 15);
+        }, 60);
+      },
+    });
+    const shown = () => el.querySelector('.term-glide');
+    return { g, asked, shown, top: () => top, stream: () => { history += 1; top += 1; draw(); } };
+  };
+  const settled = async (f) => { for (let i = 0; i < 100 && f.g.state().on; i++) await sleep(30); };
+
+  let f = far();
+  const from = f.top();
+  f.g.wheel(-25);
+  await sleep(20);
+  check('the text moves before the program has answered', f.top() === from && f.shown() && f.g.state().view === -2.5
+    && /translateY/.test(f.shown().firstChild.style.transform), JSON.stringify(f.g.state()));
+  for (let i = 0; i < 40; i++) { f.g.wheel(-12); await sleep(8); }
+  const wanted = Math.round(f.g.state().view);
+  check('the program is driven ahead of it, for the rows to come', f.top() < from + f.g.state().view, `${f.top()} ${f.g.state().view}`);
+  await settled(f);
+  check('and is left on the row the wheel stopped at', !f.shown() && Math.abs(f.top() - from - wanted) <= 1, `${f.top() - from} ${wanted}`);
+  for (let i = 0; i < 110; i++) { f.g.wheel(-60); await sleep(8); }
+  await settled(f);
+  check('at the start of the history it stops', f.top() === 0 && !f.shown(), String(f.top()));
+
+  f = far();
+  const began = f.top();
+  for (let i = 0; i < 40; i++) {
+    f.g.wheel(-12);
+    if (i % 8 === 0) f.stream();
+    await sleep(8);
+  }
+  const row = Math.round(f.g.state().view);
+  await settled(f);
+  check('output coming in meanwhile does not lose the place', !f.shown() && Math.abs(f.top() - began - row) <= 1, `${f.top() - began} ${row}`);
+
+  f = far();
+  f.g.wheel(-60);
+  await sleep(30);
+  f.g.stop();
+  check('typing shows the real screen at once', !f.shown() && !f.g.state().on);
+
+  f = far({ scrolls: false });
+  for (let i = 0; i < 2; i++) {
+    f.g.wheel(-60);
+    await sleep(600);
+    f.g.stop();
+  }
+  check('a screen that does not scroll as rows gets the plain wheel', !f.shown() && f.g.wheel(-60) === false, JSON.stringify(f.g.state()));
+  await sleep(100);
   w.close();
 }
 

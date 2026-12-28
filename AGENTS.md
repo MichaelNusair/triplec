@@ -1202,6 +1202,12 @@ pane is one more tmux client. What follows from that:
   would take the keyboard when it did.
 - **The x on a sidebar row ends any session**, hand-made ones included: `any` on
   `/api/admin/kill`, which must match a listed name exactly. The bulk stops never send it.
+- **The wheel moves the text before the program does** (`public/glide.js`), on a layer over
+  the emulator: a strip of the rows seen so far, placed by comparing rows, never by
+  counting wheel events, because Claude goes further the faster they come. That is also why
+  `terminal.js` spaces them. A screen that cannot be placed drops the layer and shows itself;
+  so does a key or a click. Rows seen near an edge give way to the same rows seen further
+  in: Claude draws "Jump to bottom" over the last ones.
 - **Typing is drawn before its echo** (`public/predict.js`), on a layer over the
   emulator, never in its buffer, which has to stay exactly what tmux drew. Keys are sent
   as always. A guess shows only at a `❯`/`›` prompt or once a key has come back since the
