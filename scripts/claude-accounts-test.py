@@ -221,7 +221,7 @@ def login(pasted):
 half = 'sk-ant-oat01-' + 'a' * 60
 code, out, saved_token, path = login(half + '\n' + 'b' * 30 + '-whole\n')
 check('a token wrapped over two lines is read whole', code == 0 and saved_token == half + 'b' * 30 + '-whole', (code, saved_token))
-check('…kept where only its owner can read it, and never shown', os.stat(path).st_mode & 0o077 == 0 and 'bbbb' not in out, out)
+check('…kept where only its owner can read it, and never shown', os.stat(path).st_mode & 0o077 == 0 and half not in out and 'bbbb' not in out, out)
 code, out, saved_token, _ = login(half + '\n')
 check('half a token is refused by Claude and not saved', code == 1 and saved_token is None and 'Nothing saved' in out, (code, out))
 
