@@ -1582,6 +1582,22 @@ console.log('a sidebar that is rearranged, and the x that ends a session');
   w.prompt = () => 'urgent';
   await drag(rowOf('wd-1'), w.document.querySelector('.mux-new-group'));
   check('a session dropped on New group starts one', inGroup('urgent') === 'wd-1', JSON.stringify(groups.list));
+  const ask = w.document.querySelector('#mux-ask-sheet');
+  const removeUrgent = () => w.document.querySelector('[aria-label^="Remove the group urgent"]').click();
+  const kept = groups;
+  removeUrgent();
+  check('the x on a group asks in a dialog, saying its sessions stay', !ask.classList.contains('hidden')
+    && /urgent/.test(ask.textContent) && /keep running/.test(ask.textContent) && groups === kept);
+  ask.querySelector('button[data-close-ask]').click();
+  removeUrgent();
+  w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await settle();
+  check('Cancel and Escape remove nothing', ask.classList.contains('hidden') && groups === kept);
+  removeUrgent();
+  w.document.querySelector('#mux-ask-yes').click();
+  await settle();
+  check('a yes removes that group and no other', ask.classList.contains('hidden')
+    && groups.list.map((g) => g.name).join() === kept.list.map((g) => g.name).filter((n) => n !== 'urgent').join(), JSON.stringify(groups.list));
   fire(rowOf('Builder'), 'dragstart');
   const held = rowOf('Builder');
   mux.renderSidebar();

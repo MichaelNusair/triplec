@@ -1205,6 +1205,8 @@ pane is one more tmux client. What follows from that:
   request (`state.tasks`, `state.groups`) is null at that point, and an exception there
   stops the whole page, Settings and its Update button included. `mux-test.js` boots every
   kind of saved pane against a server that never answers; a new kind goes in that list.
+- **In the Mux × removes or ends and always asks first; _ minimizes.** Ask with `askFirst`
+  in `mux.js`, the page's own dialog, rather than a new `window.confirm`.
 - **A session's tmux windows are tabs under the pane's header**, when it has more than one.
   `/api/tasks` lists them and `/api/tasks/window` selects one by its id (`@3`), checked to
   be that session's own. It is tmux's `select-window`, so every client attached to the

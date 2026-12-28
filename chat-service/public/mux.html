@@ -188,6 +188,17 @@
   </div>
 </div>
 
+<!-- A yes-or-no question: `askFirst` in mux.js fills it in. -->
+<div id="mux-ask-sheet" class="sheet hidden">
+  <div class="sheet-backdrop" data-close-ask></div>
+  <div class="sheet-body mux-dialog" role="alertdialog" aria-modal="true" aria-labelledby="mux-ask-title" aria-describedby="mux-ask-text">
+    <h2 id="mux-ask-title"></h2>
+    <p id="mux-ask-text" class="hint"></p>
+    <button type="button" id="mux-ask-yes" class="wide danger"></button>
+    <button type="button" data-close-ask class="wide subtle">Cancel</button>
+  </div>
+</div>
+
 <div id="toast" class="toast hidden"></div>
 <script src="/chat/mux.js"></script>
 <script src="/chat/terminals.js"></script>

@@ -1372,6 +1372,20 @@
     body.append(add);
   }
 
+  /** Ask in a dialog of the page's own, and do `act` only on a yes. Escape, Cancel and the backdrop are a no. */
+  const askSheet = $('#mux-ask-sheet');
+  const closeAsk = () => askSheet.classList.add('hidden');
+  function askFirst(title, text, yes, act) {
+    $('#mux-ask-title').textContent = title;
+    $('#mux-ask-text').textContent = text;
+    const button = $('#mux-ask-yes');
+    button.textContent = yes;
+    button.onclick = () => { closeAsk(); act(); };
+    askSheet.classList.remove('hidden');
+    button.focus();
+  }
+  for (const el of askSheet.querySelectorAll('[data-close-ask]')) el.addEventListener('click', closeAsk);
+
   function customGroup(g) {
     const key = foldedKey(g.name);
     const open = !state.expanded.has(key);
@@ -1411,9 +1425,9 @@
       if (!name) return;
       if (!open) state.expanded.add(foldedKey(name));
       saveGroups(groupList().map((x) => (x.name === g.name ? { ...x, name } : x)));
-    }), button('−', `Remove the group ${g.name}; its sessions keep running, under Other`, () => {
-      if (tasks.length && !window.confirm(`Remove the group ${g.name}?\n\nIts sessions keep running, under Other.`)) return;
-      saveGroups(groupList().filter((x) => x.name !== g.name));
+    }), button('×', `Remove the group ${g.name}; its sessions keep running, under Other`, () => {
+      askFirst(`Remove the group ${g.name}?`, tasks.length ? 'Its sessions keep running, under Other.' : 'It has no sessions in it.', 'Remove group',
+        () => saveGroups(groupList().filter((x) => x.name !== g.name)));
     }));
     group.append(head);
     if (!open) return group;
@@ -3512,6 +3526,10 @@
   // Alt+1…9 focuses a pane, from anywhere on this page. Inside a frame the
   // terminal has the keyboard, which is where it should be while typing.
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !askSheet.classList.contains('hidden')) {
+      closeAsk();
+      return;
+    }
     if (e.key === 'Escape' && !projectSheet.classList.contains('hidden')) {
       closeProjectSheet();
       return;
