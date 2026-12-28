@@ -109,37 +109,73 @@
 
   /**
    * Turns the running totals in an overview into shares of the whole box: each
-   * terminal's, all of theirs together, and the box's own. All of them come from the
-   * same pair of overviews, so they can be set against each other: the box's share is
-   * the terminals' plus everything that is not in one. The load average is neither. It
-   * counts tasks, running or waiting, averaged over minutes.
+   * terminal's, each part of the system's, and the box's own. All of them come from the
+   * same pair of overviews, so they can be set against each other. The load average is
+   * something else: it counts tasks, running or waiting, averaged over minutes.
    */
   function cpuMeter() {
-    const BOX = Symbol('box');
-    const last = new Map(); // session name, or BOX -> { ms, at, share }
-    function take(key, ms, at, cores) {
-      if (ms == null) return;
-      const was = last.get(key);
-      const took = was ? at - was.at : 0;
-      // Too close together to divide by; the older reading stays the one to measure from.
-      if (was && took >= 0 && took < FIRST_CPU_MS / 2) return;
-      const share = took > 0 && took < STALE_MS ? Math.min(1, Math.max(0, (ms - was.ms) / took / cores)) : null;
-      last.set(key, { ms, at, share });
-    }
-    return ({ host, surfaces }) => {
+    const last = new Map(); // key -> { ms, at, share }
+    return ({ host, surfaces, system = [] }) => {
       const cores = host?.cpus || 1;
-      const names = new Set(surfaces.tmux.map((s) => s.name));
-      for (const key of last.keys()) if (key !== BOX && !names.has(key)) last.delete(key);
-      take(BOX, host?.cpuMs, host?.cpuAt, cores);
-      for (const s of surfaces.tmux) take(s.name, s.cpuMs, s.cpuAt, cores);
-      const shareOf = (key) => last.get(key)?.share ?? null;
-      const known = [...names].map(shareOf).filter((n) => n !== null);
+      const seen = new Set();
+      const take = (key, ms, at) => {
+        seen.add(key);
+        if (ms == null) {
+          last.delete(key);
+          return null;
+        }
+        const was = last.get(key);
+        const took = was ? at - was.at : 0;
+        // Too close together to divide by; the older reading stays the one to measure from.
+        if (was && took >= 0 && took < FIRST_CPU_MS / 2) return was.share;
+        const share = took > 0 && took < STALE_MS ? Math.min(1, Math.max(0, (ms - was.ms) / took / cores)) : null;
+        last.set(key, { ms, at, share });
+        return share;
+      };
+      const all = (shares) => {
+        const known = shares.filter((n) => n !== null);
+        return known.length ? Math.min(1, known.reduce((sum, n) => sum + n, 0)) : shares.length ? null : 0;
+      };
+      const box = take('box', host?.cpuMs, host?.cpuAt);
+      const sessions = new Map(surfaces.tmux.map((s) => [s.name, take(`terminal ${s.name}`, s.cpuMs, s.cpuAt)]));
+      const browsers = new Map(surfaces.tmux.map((s) => [s.name, take(`chrome ${s.name}`, s.chromeMs, s.cpuAt)]));
+      const parts = system.map((p) => ({ ...p, share: take(`system ${p.label}`, p.cpuMs, p.cpuAt) }));
+      for (const key of last.keys()) if (!seen.has(key)) last.delete(key);
       return {
         cores,
-        shareOf,
-        box: shareOf(BOX),
-        terminals: known.length ? Math.min(1, known.reduce((sum, n) => sum + n, 0)) : names.size ? null : 0,
+        box,
+        sessions,
+        browsers,
+        parts,
+        terminals: all([...sessions.values()]),
+        chrome: all(parts.filter((p) => p.chrome).map((p) => p.share)),
       };
+    };
+  }
+
+  const usage = (share, kb) => `CPU ${percent(share)} · ${size(kb)}`;
+  const inCores = (share, cores) => (share == null ? '' : `Using ${(share * cores).toFixed(1)} of ${cores} CPU cores`);
+
+  /**
+   * Keeps `el` holding one element per item, in order, and reuses them: a poll must
+   * never replace a button under a click.
+   */
+  function keyedRows(el, { keyOf, build, paint }) {
+    const rows = new Map();
+    return (items) => {
+      const keys = new Set(items.map(keyOf));
+      for (const [key, row] of rows) {
+        if (keys.has(key)) continue;
+        row.remove();
+        rows.delete(key);
+      }
+      items.forEach((item, i) => {
+        const key = keyOf(item);
+        if (!rows.has(key)) rows.set(key, build(item));
+        const row = rows.get(key);
+        paint(row, item);
+        if (el.children[i] !== row) el.insertBefore(row, el.children[i] || null);
+      });
     };
   }
 
@@ -165,7 +201,6 @@
 
   /** The terminals, drawn into `el`. `onOpen` is optional: without it, no Open button. */
   function terminalList(el, { onEnd, onOpen = null }) {
-    const rows = new Map(); // name -> element, kept so a poll never replaces a button under a click
     const none = div('empty small');
     none.textContent = 'No terminals running.';
     const measure = cpuMeter();
@@ -181,32 +216,71 @@
       return row;
     }
 
+    function paint(row, s, cpu) {
+      row.session = s;
+      const share = cpu.sessions.get(s.name);
+      const chrome = cpu.browsers.get(s.name);
+      paintRow(row, {
+        title: nameOf(s),
+        sub: `${usage(share, s.rssKb)} · ${duration(s.createdAt ? Math.max(0, Date.now() - s.createdAt) / 1000 : null)} old`
+          + (chrome >= 0.01 ? ` · Chrome ${percent(chrome)} of it` : ''),
+        hint: inCores(share, cpu.cores),
+        badges: terminalBadges(s),
+      });
+    }
+
+    let cpu = null;
+    const draw = keyedRows(el, { keyOf: (s) => s.name, build, paint: (row, s) => paint(row, s, cpu) });
+
     /** Draws an overview, and returns its CPU shares (see cpuMeter). */
     return (data) => {
       const sessions = data.surfaces.tmux;
-      const cpu = measure(data);
-      const names = new Set(sessions.map((s) => s.name));
-      for (const [name, row] of rows) {
-        if (names.has(name)) continue;
-        row.remove();
-        rows.delete(name);
-      }
+      cpu = measure(data);
       if (sessions.length) none.remove();
       else el.append(none);
-      sessions.forEach((s, i) => {
-        if (!rows.has(s.name)) rows.set(s.name, build(s));
-        const row = rows.get(s.name);
-        row.session = s;
-        const share = cpu.shareOf(s.name);
-        paintRow(row, {
-          title: nameOf(s),
-          sub: `CPU ${percent(share)} · ${size(s.rssKb)} · ${duration(s.createdAt ? Math.max(0, Date.now() - s.createdAt) / 1000 : null)} old`,
-          hint: share == null ? '' : `Using ${(share * cpu.cores).toFixed(1)} of ${cpu.cores} CPU cores`,
-          badges: terminalBadges(s),
-        });
-        if (el.children[i] !== row) el.insertBefore(row, el.children[i] || null);
-      });
+      draw(sessions);
       return cpu;
+    };
+  }
+
+  // --- the rest of the system ---
+
+  const SHOWN_PARTS = 8;
+
+  /**
+   * What is running outside the terminals, busiest first, into `el`. A box has thirty
+   * services and most do nothing, so the last row is all of those together with what no
+   * process owns (the kernel): the rows and the terminals add up to the box.
+   */
+  function systemList(el) {
+    let cores = 1;
+    const draw = keyedRows(el, {
+      keyOf: (p) => p.label,
+      build: buildRow,
+      paint: (row, p) => paintRow(row, {
+        title: p.label,
+        sub: `${usage(p.share, p.rssKb)} · ${p.processes} process${p.processes === 1 ? '' : 'es'}`,
+        hint: [p.hint, inCores(p.share, cores)].filter(Boolean).join('. '),
+      }),
+    });
+    return ({ parts, box, terminals, cores: n }) => {
+      cores = n;
+      // By whole percent and then memory, so idle ones do not trade places every poll.
+      const whole = (p) => Math.round((p.share || 0) * 100);
+      const sorted = [...parts].sort((a, b) => whole(b) - whole(a) || b.rssKb - a.rssKb);
+      const shown = sorted.slice(0, SHOWN_PARTS);
+      const rest = sorted.slice(SHOWN_PARTS);
+      const sum = (list, key) => list.reduce((total, p) => total + (p[key] || 0), 0);
+      if (parts.length) {
+        shown.push({
+          label: 'Everything else',
+          hint: `The kernel${rest.length ? `, and ${rest.map((p) => p.label).join(', ')}` : ''}`,
+          share: box == null || terminals == null ? null : Math.max(0, box - terminals - sum(shown, 'share')),
+          rssKb: sum(rest, 'rssKb'),
+          processes: sum(rest, 'processes'),
+        });
+      }
+      draw(shown);
     };
   }
 
@@ -288,6 +362,6 @@
 
   window.Terminals = {
     FIRST_CPU_MS, SURFACES, api, signedOut, overview, size, percent, duration, nameOf, sessionLabel, doing,
-    buildRow, paintRow, addButton, terminalList, endOne, endAll,
+    buildRow, paintRow, addButton, terminalList, systemList, endOne, endAll,
   };
 })();

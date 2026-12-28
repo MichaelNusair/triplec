@@ -15,7 +15,7 @@ const $ = (sel) => document.querySelector(sel);
 
 const {
   SURFACES, api, signedOut, overview, size, percent, duration, nameOf, sessionLabel, doing,
-  buildRow, paintRow, addButton, terminalList, endOne, endAll,
+  buildRow, paintRow, addButton, terminalList, systemList, endOne, endAll,
 } = window.Terminals;
 
 function toast(message, ms = 3600) {
@@ -174,19 +174,19 @@ function renderHost(host, cpu) {
 
 /**
  * How much of the box's CPU is in use right now, and how much of that is the terminals
- * listed below: this, and not the load, is what their CPU figures add up to. The rest
- * is the browser, the editor and the system. An older server sends no total, and then
+ * listed below, and of Chrome outside them: this, and not the load, is what the CPU
+ * figures on the page add up to. An older server sends no total, and then
  * there is no card.
  */
-function cpuCard({ box, terminals, cores }) {
+function cpuCard({ box, terminals, chrome, cores }) {
   if (box == null) return '';
-  const rest = terminals == null ? null : Math.max(0, box - terminals);
+  const rest = terminals == null ? null : Math.max(0, box - terminals - (chrome || 0));
   return `
     <div class="card cpu">
       <div class="card-label">CPU</div>
       <div class="card-value">${percent(box)}<span class="card-of"> · ${(box * cores).toFixed(1)} of ${cores} cores</span></div>
       <div class="meter"><span style="width:${Math.round(box * 100)}%" class="${box >= 0.85 ? 'hot' : ''}"></span></div>
-      <div class="card-note">terminals ${percent(terminals)} · everything else ${percent(rest)}</div>
+      <div class="card-note">terminals ${percent(terminals)} · Chrome ${percent(chrome)} · other ${percent(rest)}</div>
     </div>`;
 }
 
@@ -889,6 +889,8 @@ const drawTerminals = terminalList($('#surface-tmux'), {
   onEnd: (s) => kill('tmux', s.name, sessionLabel(s), doing(s)),
 });
 
+const drawSystem = systemList($('#surface-system'));
+
 /**
  * The whole-surface button, in that surface's label.
  *
@@ -913,7 +915,10 @@ async function refresh() {
     failures = 0;
 
     renderFindings(data.findings);
-    renderHost(data.host, drawTerminals(data));
+    const cpu = drawTerminals(data);
+    drawSystem(cpu);
+    $('#system-label').classList.toggle('hidden', !cpu.parts.length);
+    renderHost(data.host, cpu);
     renderUpdates(data.updates);
     renderSettings(data.config, data.updates?.applied || null);
     renderUnits(data.units);

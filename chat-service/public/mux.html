@@ -116,7 +116,11 @@
     <span id="mux-tasks-note" role="status">Loading…</span>
     <button type="button" id="mux-tasks-end-all" class="label-btn hidden">End all</button>
   </div>
-  <div id="mux-tasks-list" class="mux-tasks-list"></div>
+  <label class="mux-tasks-system">Show Chrome and system services <input type="checkbox" class="switch" role="switch" id="mux-tasks-system"></label>
+  <div class="mux-tasks-list">
+    <div id="mux-tasks-list"></div>
+    <div id="mux-tasks-system-list" class="hidden"></div>
+  </div>
 </aside>
 
 <!-- Adding a project: clone a repository, or start an empty one. The checks that

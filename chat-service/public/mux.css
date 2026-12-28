@@ -369,6 +369,11 @@ body.mux.tasks-open .mux-tasks-scrim { display: block; }
   display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 16px 8px;
   border-bottom: 1px solid var(--border); color: var(--text-dim); font-size: 12.5px;
 }
+.mux-tasks-system {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px;
+  border-bottom: 1px solid var(--border); color: var(--text-dim); font-size: 12.5px; cursor: pointer;
+}
+#mux-tasks-system-list { border-top: 6px solid var(--border); }
 .mux-tasks-list { flex: 1; min-height: 0; overflow-y: auto; }
 /* Badges under the name, and the name in full: "mono-…" beside an End button is how
    the wrong session gets ended. */

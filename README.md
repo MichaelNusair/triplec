@@ -463,7 +463,9 @@ state for the device. It touches nothing on the server.
 `/chat/admin` (**Settings** at the top of the Mux) is a task manager for the instance.
 Its terminal list is also a drawer in the Mux itself, under **Tasks**. Both say how much
 of the machine's CPU each terminal is using right now, builds and tests it started
-included (100% is every core), and how much the whole machine is using. The load average
+included (100% is every core), and how much the whole machine is using.
+What runs outside the terminals is listed too, Chrome and each service (in the drawer,
+behind a switch), so the figures add up to the machine's. The load average
 is a different number: it counts tasks running or waiting, over the last minute.
 It exists because every hard-won fact in this README was found the same way: an SSM
 shell, `ps` and `journalctl`. None of it was visible from the app itself.

@@ -190,7 +190,7 @@ function makeDeps(state) {
         return {
           ok: true,
           out: state.processes
-            .map((p) => `${p.pid} ${p.ppid} ${p.rssKb} ${p.ageSeconds} ${p.args}`)
+            .map((p) => `${p.pid} ${p.ppid} ${p.rssKb} ${p.ageSeconds} ${p.cgroup || '0::/init.scope'} ${p.args}`)
             .join('\n'),
         };
       }
@@ -662,16 +662,28 @@ console.log('\nReaps only what has never been spoken to:');
     { pid: 962, ppid: 961, rssKb: 1_000, ageSeconds: 5, args: 'bash -c npm test' },
     { pid: 963, ppid: 962, rssKb: 50_000, ageSeconds: 5, args: 'node build.js' },
     { pid: 964, ppid: 962, rssKb: 1_000, ageSeconds: 5, args: 'gone by the time it is read' },
+    // Chrome in three places: under a terminal, detached from one, and the Browser pane's.
+    { pid: 965, ppid: 962, rssKb: 0, ageSeconds: 5, cgroup: '0::/system.slice/claude-tmux.service', args: '/opt/google/chrome/chrome --headless' },
+    { pid: 966, ppid: 1, rssKb: 7_000, ageSeconds: 5, cgroup: '0::/system.slice/claude-tmux.service', args: '/usr/bin/google-chrome --headless' },
+    { pid: 967, ppid: 1, rssKb: 8_000, ageSeconds: 5, cgroup: '0::/system.slice/triplec-browser.service', args: '/usr/bin/google-chrome --user-data-dir=x' },
+    { pid: 968, ppid: 1, rssKb: 9_000, ageSeconds: 5, cgroup: '0::/system.slice/docker-1d1f.scope', args: 'postgres' },
+    { pid: 969, ppid: 2, rssKb: 0, ageSeconds: 5, cgroup: '-', args: '[kswapd0]' },
   );
   const stat = (name, ...ticks) => `1 (${name}) S 1 1 1 0 -1 0 0 0 0 0 ${ticks.join(' ')} 20 0 1 0`;
-  const stats = { 960: stat('bash', 1, 2, 0, 0), 961: stat('a) b (c', 100, 20, 30, 7), 962: stat('bash', 0, 0, 0, 0), 963: stat('node', 500, 40, 0, 0) };
+  const stats = { 960: stat('bash', 1, 2, 0, 0), 961: stat('a) b (c', 100, 20, 30, 7), 962: stat('bash', 0, 0, 0, 0), 963: stat('node', 450, 40, 0, 0), 965: stat('chrome', 50, 0, 0, 0), 966: stat('chrome', 30, 0, 0, 0), 967: stat('chrome', 20, 0, 0, 0) };
   const deps = makeDeps(s);
   const read = deps.readProcFile;
   deps.readProcFile = async (path) => (path === '/proc/stat' ? 'cpu  600 100 200 5000 70 0 0 0 0 0\n' : null) || stats[/^\/proc\/(\d+)\/stat$/.exec(path)?.[1]] || read(path);
-  const { host, surfaces: { tmux } } = await createAdmin({ deps }).overview();
+  const { host, system, surfaces: { tmux } } = await createAdmin({ deps }).overview();
   const demo = tmux.find((t) => t.claudePid === 961);
   check('the whole box is counted the same way, idle and disk waits left out', host.cpuMs === 9000 && host.cpuAt > 0, JSON.stringify(host));
   check('CPU time is the whole tree under the pane, finished commands included', demo?.cpuMs === 7000 && demo.cpuAt > 0, JSON.stringify(demo));
+  check('a browser it is driving is named, as part of that', demo?.chromeMs === 500, JSON.stringify(demo));
+  const part = (label) => system.find((p) => p.label === label);
+  check('Chrome outside the terminals is found wherever it runs', part('Chrome (background)')?.cpuMs === 300
+    && part('Chrome (background)').processes === 1 && part('Chrome (Browser pane)')?.cpuMs === 200, JSON.stringify(system));
+  check('a container is Docker, and a kernel thread is nobody\'s', part('Docker')?.rssKb === 9_000
+    && !JSON.stringify(system).includes('kswapd') && !part('Other processes'), JSON.stringify(system));
   check('and so is memory', demo?.rssKb === 262_000, String(demo?.rssKb));
   check('one that cannot be read claims nothing', tmux.some((t) => t !== demo && t.cpuMs === null));
 }
@@ -1081,6 +1093,10 @@ console.log('\nThe page asks before forcing anything:');
   const reading = (ms) => {
     Object.assign(payload.host, { cpuMs: 1.5 * ms, cpuAt: at + ms });
     payload.surfaces.tmux.forEach((s, i) => Object.assign(s, { cpuMs: (i ? 0.2 : 0.8) * ms, cpuAt: at + ms }));
+    payload.system = [
+      { label: 'Chrome (background)', chrome: true, processes: 3, rssKb: 2048, cpuMs: 0.3 * ms, cpuAt: at + ms },
+      ...Array.from({ length: 9 }, (_, i) => ({ label: `svc-${i}`, processes: 1, rssKb: 1024 * (9 - i), cpuMs: 0, cpuAt: at + ms })),
+    ];
     return w.__adminForTest.refresh();
   };
   await reading(0);
@@ -1090,7 +1106,11 @@ console.log('\nThe page asks before forcing anything:');
   check('each terminal says how much of the box it is using', /^CPU 40% · /.test(subs[0]) && /^CPU 10% · /.test(subs[1]), subs.join(' | '));
   const cpuText = $('#host .card.cpu')?.textContent.replace(/\s+/g, ' ');
   check('and the CPU card is their sum plus everything else', /75% · 1\.5 of 2 cores/.test(cpuText)
-    && /terminals 50% · everything else 25%/.test(cpuText), cpuText);
+    && /terminals 50% · Chrome 15% · other 10%/.test(cpuText), cpuText);
+
+  const parts = [...$('#surface-system').querySelectorAll('.row')].map((r) => r.textContent.trim().replace(/\s+/g, ' '));
+  check('the system is listed busiest first, and the idle tail is one row', parts.length === 9
+    && /^Chrome \(background\) ?CPU 15% · 2 MB · 3 processes/.test(parts[0]) && /^Everything else ?CPU 10% · 3 MB · 2 processes/.test(parts[8]), parts.join(' | '));
 
   posts.length = 0;
   await w.__adminForTest.reap();

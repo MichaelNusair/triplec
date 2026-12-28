@@ -1,6 +1,7 @@
 /*
  * The Mux's task manager: a drawer listing the terminal sessions on this box, with
- * a button to put one in a pane and to end one or all of them. The box page's Terminal
+ * a button to put one in a pane and to end one or all of them, and behind a switch what
+ * Chrome and the system's services are using. The box page's Terminal
  * section, reachable without leaving the panes: the list itself, its numbers and the
  * rules for ending things are terminals.js, which both pages share.
  *
@@ -33,8 +34,22 @@
     }),
   });
 
+  const SYSTEM_KEY = 'triplec-tasks-system';
+  const systemSwitch = $('#mux-tasks-system');
+  const systemBox = $('#mux-tasks-system-list');
+  const drawSystem = T.systemList(systemBox);
+  // Storage can be refused (private windows); then the switch just is not remembered.
+  try { systemSwitch.checked = localStorage.getItem(SYSTEM_KEY) === '1'; } catch {}
+  const showSystem = () => systemBox.classList.toggle('hidden', !systemSwitch.checked);
+  showSystem();
+  systemSwitch.addEventListener('change', () => {
+    showSystem();
+    try { localStorage.setItem(SYSTEM_KEY, systemSwitch.checked ? '1' : '0'); } catch {}
+  });
+
   function render(data) {
     const cpu = draw(data);
+    drawSystem(cpu); // hidden or not, so the switch has something to show at once
     const sessions = data.surfaces.tmux;
     const total = sessions.reduce((sum, s) => sum + (s.rssKb || 0), 0);
     const box = cpu.box == null ? '' : ` of ${T.percent(cpu.box)} in use`;

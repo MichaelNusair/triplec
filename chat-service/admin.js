@@ -198,21 +198,22 @@ const defaultDeps = {
  * start date only to subtract it from now again.
  */
 async function processTable(deps) {
-  const res = await deps.run('ps', ['-eo', 'pid=,ppid=,rss=,etimes=,args=']);
+  const res = await deps.run('ps', ['-eo', 'pid=,ppid=,rss=,etimes=,cgroup:300=,args=']);
   if (!res.ok) return [];
   const rows = [];
   for (const line of res.out.split('\n')) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     const parts = trimmed.split(/\s+/);
-    if (parts.length < 5) continue;
-    const [pid, ppid, rss, etimes] = parts;
+    if (parts.length < 6) continue;
+    const [pid, ppid, rss, etimes, cgroup] = parts;
     rows.push({
       pid: Number(pid),
       ppid: Number(ppid),
       rssKb: Number(rss),
       ageSeconds: Number(etimes),
-      args: parts.slice(4).join(' '),
+      cgroup, // `-` for a kernel thread; its own column width, or `ps` cuts it short
+      args: parts.slice(5).join(' '),
     });
   }
   return rows.filter((r) => Number.isFinite(r.pid));
@@ -277,27 +278,75 @@ function treeOf(table, pid) {
 }
 
 /**
- * CPU time a process tree has used so far, in ms. A total and not a percentage: `ps`
- * only knows the average since each process started, and what is busy *now* is the
+ * CPU time every process has used so far, in ms by pid. A total and not a percentage:
+ * `ps` only knows the average since each process started, and what is busy *now* is the
  * difference between two of these, which the page asking takes.
  *
  * Each process counts the children it has reaped (cutime, cstime) as well as itself,
  * so a command that starts and ends between two readings is still in the second one.
+ * Kernel threads are left out: a hundred reads for what the box's own total covers.
  */
-async function cpuMsOf(deps, tree) {
-  const ticks = await Promise.all(tree.map(async ({ pid }) => {
+async function cpuTimes(deps, table) {
+  const ms = new Map();
+  await Promise.all(table.filter((p) => p.cgroup !== '-').map(async ({ pid }) => {
     try {
       const text = await deps.readProcFile(`/proc/${pid}/stat`);
       // The command sits in parentheses and may hold anything, so count from the last one.
       const fields = text.slice(text.lastIndexOf(')') + 2).split(' ');
       const sum = fields.slice(11, 15).reduce((n, f) => n + Number(f), 0);
-      return Number.isFinite(sum) ? sum : null;
+      // USER_HZ, which is 100 on every Linux this runs on.
+      if (Number.isFinite(sum)) ms.set(pid, sum * 10);
     } catch {
-      return null; // gone since the `ps`: its parent's total has it now
+      // gone since the `ps`: its parent's total has it now
     }
   }));
-  // USER_HZ, which is 100 on every Linux this runs on.
-  return ticks.some((t) => t !== null) ? ticks.reduce((n, t) => n + (t || 0), 0) * 10 : null;
+  return { ms, at: deps.now() };
+}
+
+/** The total for some of those processes, or null when none of them could be read. */
+function cpuMsOf(times, procs) {
+  const known = procs.filter((p) => times.ms.has(p.pid));
+  return known.length ? known.reduce((n, p) => n + times.ms.get(p.pid), 0) : null;
+}
+
+const isChrome = (p) => /(^|\/)(google-chrome(-stable)?|chrome|chromium(-browser)?|chrome-headless-shell|headless_shell|chrome_crashpad_handler)$/
+  .test(p.args.split(' ')[0]);
+
+const BROWSER_UNIT = 'triplec-browser';
+
+/**
+ * Which part of the system a process outside every terminal belongs to. By systemd unit,
+ * except that Chrome is picked out wherever it runs: a headless one a test started and
+ * detached is in the tmux server's unit, and would otherwise hide there.
+ */
+function partOf(proc) {
+  const unit = /([^/]+)\.(?:service|scope)(?:\/[^/]*)?$/.exec(proc.cgroup)?.[1] || null;
+  if (unit === BROWSER_UNIT) return { label: 'Chrome (Browser pane)', hint: 'The Chrome in the Mux, and the screen it draws on', chrome: true };
+  if (isChrome(proc)) return { label: 'Chrome (background)', hint: 'Started by a terminal or a tool, and no longer under it', chrome: true };
+  if (unit === UNIT.tmux) return { label: 'Detached from terminals', hint: 'Started in a terminal and no longer under it, and the tmux server itself' };
+  if (unit === UNIT.chat) return { label: 'TripleC', hint: 'The service behind these pages' };
+  if (unit === UNIT.editor) return { label: 'Editor', hint: 'VS Code' };
+  if (unit === UNIT.broker) return { label: 'Editor panel', hint: 'The Claude conversations in the editor' };
+  if (/^(docker|containerd)\b/.test(unit || '') || /\/docker\//.test(proc.cgroup)) return { label: 'Docker', hint: 'The daemon and every container' };
+  return { label: unit || 'Other processes', hint: unit ? `The ${unit} service` : 'In no service' };
+}
+
+/** Everything that is not under a terminal, by the part of the system it belongs to. */
+function systemParts(table, times, inTerminals) {
+  const parts = new Map();
+  for (const proc of table) {
+    if (proc.cgroup === '-' || inTerminals.has(proc.pid)) continue;
+    const part = partOf(proc);
+    if (!parts.has(part.label)) parts.set(part.label, { chrome: false, ...part, procs: [] });
+    parts.get(part.label).procs.push(proc);
+  }
+  return [...parts.values()].map(({ procs, ...part }) => ({
+    ...part,
+    processes: procs.length,
+    rssKb: procs.reduce((sum, p) => sum + p.rssKb, 0),
+    cpuMs: cpuMsOf(times, procs),
+    cpuAt: times.at,
+  }));
 }
 
 /**
@@ -419,7 +468,7 @@ async function brokerSessions(deps, table, brokerPid) {
  * shown, because a stray session holding memory is exactly the sort of thing this
  * page is for, but never offered for ending.
  */
-async function tmuxSessions(deps, table, tmuxServerPid) {
+async function tmuxSessions(deps, table, times, tmuxServerPid, inTerminals) {
   const res = await deps.run('tmux', [
     'list-sessions', '-F', '#{session_name}\t#{session_created}\t#{session_attached}\t#{pane_pid}',
   ]);
@@ -428,7 +477,6 @@ async function tmuxSessions(deps, table, tmuxServerPid) {
   if (!res.ok) return [];
 
   const sessions = [];
-  const trees = new Map();
   for (const line of res.out.split('\n')) {
     if (!line.trim()) continue;
     const [name, created, attached, panePid] = line.split('\t');
@@ -438,7 +486,7 @@ async function tmuxSessions(deps, table, tmuxServerPid) {
     const tree = treeOf(table, pid);
     // Only the pane's own, though: a claude deeper down is one a command started.
     const claude = tree.find((p) => (p.pid === pid || p.ppid === pid) && parseClaudeArgs(p.args).isClaude) || null;
-    trees.set(name, tree);
+    for (const p of tree) inTerminals.add(p.pid);
     sessions.push({
       kind: 'tmux',
       name,
@@ -452,13 +500,11 @@ async function tmuxSessions(deps, table, tmuxServerPid) {
       rssKb: tree.reduce((sum, p) => sum + p.rssKb, 0),
       hasClaude: Boolean(claude),
       claudePid: claude?.pid ?? null,
+      cpuMs: cpuMsOf(times, tree),
+      chromeMs: cpuMsOf(times, tree.filter(isChrome)), // of that, a browser it is driving
+      cpuAt: times.at,
     });
   }
-
-  await Promise.all(sessions.map(async (session) => {
-    session.cpuMs = await cpuMsOf(deps, trees.get(session.name));
-    session.cpuAt = deps.now();
-  }));
 
   /*
    * Whether the Claude in each pane is mid-turn: the one thing the chat and editor
@@ -666,10 +712,11 @@ export function createAdmin({ deps: overrides = {} } = {}) {
     const brokerUnit = units.find((u) => u.name === UNIT.broker) || { name: UNIT.broker, active: false, state: 'not installed' };
     const tmuxUnit = units.find((u) => u.name === UNIT.tmux) || { name: UNIT.tmux, active: false, state: 'not installed' };
 
-    const [broker, tmux, cpu, disk, build, updates, config] = await Promise.all([
+    const inTerminals = new Set();
+    const [times, cpu] = await Promise.all([cpuTimes(deps, table), boxCpu(deps)]);
+    const [broker, tmux, disk, build, updates, config] = await Promise.all([
       brokerSessions(deps, table, brokerUnit?.mainPid || null),
-      tmuxSessions(deps, table, tmuxUnit?.mainPid || null),
-      boxCpu(deps),
+      tmuxSessions(deps, table, times, tmuxUnit?.mainPid || null, inTerminals),
       diskUsage(deps, DATA_MOUNT),
       deps.build(),
       updateStatus(deps),
@@ -700,6 +747,7 @@ export function createAdmin({ deps: overrides = {} } = {}) {
       updates,
       config,
       surfaces: { broker, tmux },
+      system: systemParts(table, times, inTerminals),
       findings: findings({ units, broker, others: resumingElsewhere(table, brokerUnit?.mainPid || null), tmux, memory, disk, updates }),
     };
   }
