@@ -130,6 +130,10 @@ console.log('what bootstrap.sh is handed');
     leaves(resolved).filter((p) => p.startsWith('mux.')).every((p) => scopeOf('aws', p) === 'box')
     && shellAssignments(resolved, withChanges(resolved, emptyStore(), { 'mux.slotTerminals': true, 'mux.show.lag': false }, { platform: 'aws' }))
       === "MUX_SLOT_TERMINALS='true'\nMUX_SHOW_LAG='false'");
+  check('B8: the optional parts of the Mux are on, and the page turns one off',
+    Object.values(resolved.mux.features).every((on) => on === true)
+    && shellAssignments(resolved, withChanges(resolved, emptyStore(), { 'mux.features.screens': false }, { platform: 'aws' }))
+      === "MUX_FEATURE_SCREENS='false'");
   check('B8: and the box page changes them as box keys, no stack deploy',
     ['mux.slots', 'mux.panes', 'mux.workspaces'].every((p) => scopeOf('aws', p) === 'box')
     && shellAssignments(resolved, withChanges(resolved, emptyStore(), { 'mux.slots': 16, 'mux.panes': 12 }, { platform: 'aws' }))

@@ -24,6 +24,15 @@
  *     notes          the line in a pane about what it was started on
  *     details        the small print under a sidebar row: branch, changed, unpushed
  *     account        which Claude account a terminal is on
+ *   features.*     parts of the Mux that can be turned off, each on by default
+ *     keep           a terminal switched away from stays connected, out of sight, so
+ *                    going back to it is live at once (ten at most, two on a phone)
+ *     screens        a pane opens on its session's last screen while it connects;
+ *                    the box reads every session's screen every few seconds for it
+ *     groups         custom groups in the sidebar, kept in groups.json beside the
+ *                    project registry (an install without one has none either way)
+ *     minimize       a pane's close button is drawn as a minimize, since it only
+ *                    takes the session off screen; off, it is an ✕
  *
  * Each number is a ceiling, not a quota to fill: slots are made on first use and a
  * workspace only when asked for. Lowering one hides what is above it and deletes
@@ -41,6 +50,7 @@ export const MUX_DEFAULTS = {
   lagSeconds: 4,
   slotTerminals: false,
   show: { lag: true, progress: true, notes: true, details: true, account: true },
+  features: { keep: true, screens: true, groups: true, minimize: true },
 };
 
 /** The range each may be set to. Above these a box runs out of memory, not features. */
@@ -75,12 +85,13 @@ export function muxErrors(mux, at = 'mux') {
     if (value !== undefined && typeof value !== 'boolean') errors.push([key, `must be true or false. Got ${JSON.stringify(value)}`]);
   };
   bool(mux.slotTerminals, `${at}.slotTerminals`);
-  if (mux.show !== undefined) {
-    if (!mux.show || typeof mux.show !== 'object' || Array.isArray(mux.show)) errors.push([`${at}.show`, 'must be an object']);
+  for (const group of ['show', 'features']) {
+    if (mux[group] === undefined) continue;
+    if (!mux[group] || typeof mux[group] !== 'object' || Array.isArray(mux[group])) errors.push([`${at}.${group}`, 'must be an object']);
     else {
-      for (const [key, value] of Object.entries(mux.show)) {
-        if (key in MUX_DEFAULTS.show) bool(value, `${at}.show.${key}`);
-        else errors.push([`${at}.show.${key}`, `unknown key (known: ${Object.keys(MUX_DEFAULTS.show).join(', ')})`]);
+      for (const [key, value] of Object.entries(mux[group])) {
+        if (key in MUX_DEFAULTS[group]) bool(value, `${at}.${group}.${key}`);
+        else errors.push([`${at}.${group}.${key}`, `unknown key (known: ${Object.keys(MUX_DEFAULTS[group]).join(', ')})`]);
       }
     }
   }
@@ -90,5 +101,9 @@ export function muxErrors(mux, at = 'mux') {
 /** The config's value over the defaults. */
 export function resolveMux(mux) {
   const own = mux && typeof mux === 'object' ? mux : {};
-  return { ...MUX_DEFAULTS, ...own, show: { ...MUX_DEFAULTS.show, ...(own.show || {}) } };
+  return {
+    ...MUX_DEFAULTS, ...own,
+    show: { ...MUX_DEFAULTS.show, ...(own.show || {}) },
+    features: { ...MUX_DEFAULTS.features, ...(own.features || {}) },
+  };
 }

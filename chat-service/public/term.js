@@ -340,14 +340,16 @@
   }
   function drawPicture(tries = 0) {
     let text = null;
+    let asked = false; // a mux with mux.features.screens off has no muxScreen at all
     try {
-      text = EMBED ? window.parent.muxScreen?.(SESSION || `${kind}-${project}${slot ? `/slot-${slot}` : ''}`) : null;
+      asked = EMBED && typeof window.parent.muxScreen === 'function';
+      text = asked ? window.parent.muxScreen(SESSION || `${kind}-${project}${slot ? `/slot-${slot}` : ''}`) : null;
     } catch {
       /* no mux to ask */
     }
     if (!text) {
       // A mux that was itself just opened may not have the screens yet.
-      if (EMBED && waiting && tries < 50) setTimeout(() => { if (waiting) drawPicture(tries + 1); }, 100);
+      if (asked && waiting && tries < 50) setTimeout(() => { if (waiting) drawPicture(tries + 1); }, 100);
       return;
     }
     picture = true;

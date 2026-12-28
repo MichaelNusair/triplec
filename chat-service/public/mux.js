@@ -51,20 +51,23 @@
   // How much of the Mux this deployment offers — its `mux` setting, which server.js
   // writes into <meta name="limits"> as "slots=10 panes=8 workspaces=5". A page
   // served without it (an old server, a test) gets those defaults, and one that says
-  // nothing of slotTerminals or show.* gets what every server did before they existed.
+  // nothing of slotTerminals, show.* or features.* gets what every server did before
+  // they existed, and every feature, which is each one's default.
   const LIMITS = (() => {
     const out = {
       slots: 10, panes: 8, workspaces: 5, lagSeconds: 4,
       slotTerminals: true,
       show: { lag: true, progress: true, notes: true, details: true, account: true },
+      features: { keep: true, screens: true, groups: true, minimize: true },
     };
     const raw = document.querySelector('meta[name="limits"]')?.content || '';
     for (const [, key, n] of raw.matchAll(/(slots|panes|workspaces|lagSeconds)=(\d+)/g)) {
       if (Number(n) >= 1) out[key] = Number(n);
     }
-    for (const [, key, on] of raw.matchAll(/(slotTerminals|show\.\w+)=([01])/g)) {
+    for (const [, key, on] of raw.matchAll(/(slotTerminals|show\.\w+|features\.\w+)=([01])/g)) {
       if (key === 'slotTerminals') out.slotTerminals = on === '1';
-      else out.show[key.slice('show.'.length)] = on === '1';
+      else if (key.startsWith('show.')) out.show[key.slice('show.'.length)] = on === '1';
+      else out.features[key.slice('features.'.length)] = on === '1';
     }
     return out;
   })();
@@ -73,6 +76,8 @@
   // project has its checkout's terminal, and a second one is a feature's.
   const SLOT_TERMINALS = LIMITS.slotTerminals;
   const SHOW = LIMITS.show;
+  // The parts of the Mux a deployment can turn off (mux.features.* in its config).
+  const FEATURES = LIMITS.features;
   // A window cannot show more panes than the deployment has, so a layout bigger
   // than that is not offered.
   const LAYOUTS = Object.fromEntries(
@@ -432,7 +437,7 @@
       if (!res.ok) throw new Error(`server returned ${res.status}`);
       const body = await res.json();
       state.projects = body.projects || [];
-      if (epoch === groupsEpoch) state.groups = body.groups || null;
+      if (epoch === groupsEpoch) state.groups = (FEATURES.groups && body.groups) || null;
       state.loaded = true;
     } catch (err) {
       if (!state.projects.length) {
@@ -489,7 +494,7 @@
   let screensNext = '';
   let screensInFlight = false;
   async function pollScreens() {
-    if (screensInFlight) return;
+    if (!FEATURES.screens || screensInFlight) return;
     screensInFlight = true;
     try {
       const res = await fetch(`/api/term/screens?since=${encodeURIComponent(screensNext)}`, { credentials: 'same-origin' });
@@ -505,7 +510,8 @@
       screensInFlight = false;
     }
   }
-  window.muxScreen = (session) => screens.get(session) || null;
+  // Not there at all with mux.features.screens off, so a pane does not wait for one.
+  if (FEATURES.screens) window.muxScreen = (session) => screens.get(session) || null;
 
   /*
    * The projects whose slots are re-read on a timer: the ones a pane on screen is
@@ -1644,7 +1650,8 @@
    * as it is now, scrolled where it was, with nothing to load. Each belongs to its pane,
    * because a frame cannot be moved without reloading. The ones left longest ago go first.
    */
-  const KEPT = phone() ? 2 : 10;
+  // None with mux.features.keep off: a terminal switched away from is closed.
+  const KEPT = !FEATURES.keep ? 0 : phone() ? 2 : 10;
   let keptAt = 0;
   const pageKey = (src) => new URL(src, location.href).search;
   function hideFrame(frame, hidden) {
@@ -1664,7 +1671,7 @@
     pane.frame = null;
     if (!frame) return;
     // One still loading is not kept: it takes the keyboard when it starts.
-    if (!isTerm(kind) || !pane.joined || (next && pageKey(src) === pageKey(next))) {
+    if (!KEPT || !isTerm(kind) || !pane.joined || (next && pageKey(src) === pageKey(next))) {
       frame.remove();
       return;
     }
@@ -1918,7 +1925,9 @@
         <button type="button" class="mux-pane-btn" data-act="full" title="Full screen: this pane fills the window, nothing reloads; ‹ Back returns">⛶</button>
         <button type="button" class="mux-pane-btn" data-act="phone" title="Copy a link that opens this on the phone">⇱</button>
         <button type="button" class="mux-pane-btn" data-act="swap" title="Swap with another pane, one for one — here or in your other window (Alt+Shift+number)">⇄</button>
-        <button type="button" class="mux-pane-btn" data-act="close" aria-label="Minimize" title="Minimize — it keeps running, and is in the sidebar"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M1.5 10h9"/></svg></button>
+        ${FEATURES.minimize
+    ? '<button type="button" class="mux-pane-btn" data-act="close" aria-label="Minimize" title="Minimize — it keeps running, and is in the sidebar"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M1.5 10h9"/></svg></button>'
+    : '<button type="button" class="mux-pane-btn" data-act="close" title="Close the pane — what is in it keeps running">✕</button>'}
       </header>
       <p class="mux-pane-note hidden"></p>
       <div class="mux-pane-body"></div>`;
@@ -3143,10 +3152,12 @@
   setInterval(() => {
     if (document.visibilityState === 'visible') pollVersion();
   }, VERSION_POLL_MS);
-  pollScreens();
-  setInterval(() => {
-    if (document.visibilityState === 'visible') pollScreens();
-  }, SCREENS_POLL_MS);
+  if (FEATURES.screens) {
+    pollScreens();
+    setInterval(() => {
+      if (document.visibilityState === 'visible') pollScreens();
+    }, SCREENS_POLL_MS);
+  }
   if (arrival) arrive(arrival);
   setInterval(() => {
     if (document.visibilityState === 'visible') pollTerminals();

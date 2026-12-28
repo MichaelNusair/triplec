@@ -1018,7 +1018,12 @@ repository is a feature, a clone of its own. No standing slots are made, the pro
 refuses to start anything in a slot (`SLOTS_CLOSED`). One already running can still be
 joined, so changing the setting strands nothing. On: everything below about slots.
 `mux.show.*` and `mux.lagSeconds` say which messages the Mux shows; an error is never
-one of them, so call `toast` for a failure and `say` for progress.
+one of them, so call `toast` for a failure and `say` for progress. `mux.features.*`
+turns parts of the Mux off, each on by default: `keep` (terminals switched away from
+stay connected), `screens` (a pane opens on its session's last screen), `groups`
+(custom sidebar groups) and `minimize` (the pane's close button). Off means off on
+the server too: `/api/term/screens` and `POST /api/groups` answer 404, so a switched-off
+feature costs the box nothing.
 
 `/chat/mux` is the app's main view: the bare domain redirects there, so does a
 bare `/chat/` (the chat that used to live there is gone), and it is the installed

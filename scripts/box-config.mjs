@@ -128,6 +128,10 @@ export const AWS_BOX_KEYS = {
   'mux.show.notes': 'MUX_SHOW_NOTES',
   'mux.show.details': 'MUX_SHOW_DETAILS',
   'mux.show.account': 'MUX_SHOW_ACCOUNT',
+  'mux.features.keep': 'MUX_FEATURE_KEEP',
+  'mux.features.screens': 'MUX_FEATURE_SCREENS',
+  'mux.features.groups': 'MUX_FEATURE_GROUPS',
+  'mux.features.minimize': 'MUX_FEATURE_MINIMIZE',
 };
 
 export function scopeOf(platform, p) {

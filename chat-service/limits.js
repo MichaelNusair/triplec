@@ -1,7 +1,7 @@
 /**
  * How much of the Mux this deployment offers — slots per project, panes,
- * workspaces per repository — whether slots are opened by people, and which messages
- * it shows. The `mux` key of the deployment's config, whose
+ * workspaces per repository — whether slots are opened by people, which messages
+ * it shows, and which of its optional parts it has. The `mux` key of the deployment's config, whose
  * defaults and bounds are scripts/mux-config.mjs; it reaches this service as
  * the TRIPLEC_MUX_* variables below (bootstrap.sh on
  * AWS, deploy/host/config.mjs on a host install).
@@ -20,6 +20,7 @@ export const DEFAULTS = {
   lagSeconds: 4,
   slotTerminals: false,
   show: { lag: true, progress: true, notes: true, details: true, account: true },
+  features: { keep: true, screens: true, groups: true, minimize: true },
 };
 export const BOUNDS = { slots: [1, 32], panes: [1, 16], workspaces: [1, 20], lagSeconds: [1, 600] };
 
@@ -60,6 +61,9 @@ export function readLimits(env = process.env, log = console.warn) {
   out.show = Object.fromEntries(Object.entries(DEFAULTS.show).map(([key, fallback]) => [
     key, readFlag(env, `TRIPLEC_MUX_SHOW_${key.toUpperCase()}`, fallback, log),
   ]));
+  out.features = Object.fromEntries(Object.entries(DEFAULTS.features).map(([key, fallback]) => [
+    key, readFlag(env, `TRIPLEC_MUX_FEATURE_${key.toUpperCase()}`, fallback, log),
+  ]));
   return out;
 }
 
@@ -71,6 +75,7 @@ export function applyLimits(html, limits = LIMITS) {
     ...['slots', 'panes', 'workspaces', 'lagSeconds'].filter((k) => limits[k] !== undefined).map((k) => `${k}=${limits[k]}`),
     ...(limits.slotTerminals === undefined ? [] : [`slotTerminals=${Number(limits.slotTerminals)}`]),
     ...Object.entries(limits.show || {}).map(([k, on]) => `show.${k}=${Number(on)}`),
+    ...Object.entries(limits.features || {}).map(([k, on]) => `features.${k}=${Number(on)}`),
   ].join(' ');
   return html.replace(/(<meta name="limits" content=")([^"]*)(")/i, (_, before, _c, after) => `${before}${value}${after}`);
 }

@@ -1063,6 +1063,13 @@ console.log('the deployment decides how much of the Mux there is');
     DEFAULTS.slotTerminals === false && Object.values(DEFAULTS.show).every((on) => on === true));
   const chosen = read({ TRIPLEC_MUX_SLOT_TERMINALS: 'true', TRIPLEC_MUX_SHOW_LAG: '0', TRIPLEC_MUX_SHOW_NOTES: 'false', TRIPLEC_MUX_LAG_SECONDS: '9' });
   check('…and each can be chosen', chosen.slotTerminals && !chosen.show.lag && !chosen.show.notes && chosen.lagSeconds === 9, JSON.stringify(chosen));
+  check('every optional part of the Mux is on unless turned off', Object.values(DEFAULTS.features).every((on) => on === true)
+    && JSON.stringify(Object.keys(DEFAULTS.features)) === JSON.stringify(['keep', 'screens', 'groups', 'minimize']));
+  const off = read({ TRIPLEC_MUX_FEATURE_KEEP: '0', TRIPLEC_MUX_FEATURE_GROUPS: 'false' });
+  check('…and each is turned off by its own variable', !off.features.keep && !off.features.groups && off.features.screens && off.features.minimize,
+    JSON.stringify(off.features));
+  check('…which the page is told', /features\.keep=0 features\.screens=1 features\.groups=0 features\.minimize=1/
+    .test(applyLimits('<meta name="limits" content="">', off)));
   const logged = [];
   const bad = readLimits({ TRIPLEC_MUX_SLOTS: '99', TRIPLEC_MUX_PANES: 'lots', TRIPLEC_MUX_WORKSPACES: '0' }, (m) => logged.push(m));
   check('a value out of range falls back to the default rather than stopping the service',
@@ -1076,8 +1083,14 @@ console.log('the deployment decides how much of the Mux there is');
   const boot = readFileSync(join(here, '..', 'infra', 'userdata', 'bootstrap.sh'), 'utf8');
   check('bootstrap.sh hands all three to the chat service',
     ['SLOTS', 'PANES', 'WORKSPACES'].every((k) => boot.includes(`Environment=TRIPLEC_MUX_${k}=$MUX_${k}`)));
-  check('…and every switch', ['LAG_SECONDS', 'SLOT_TERMINALS', ...Object.keys(DEFAULTS.show).map((k) => `SHOW_${k.toUpperCase()}`)]
+  check('…and every switch', ['LAG_SECONDS', 'SLOT_TERMINALS', ...Object.keys(DEFAULTS.show).map((k) => `SHOW_${k.toUpperCase()}`),
+    ...Object.keys(DEFAULTS.features).map((k) => `FEATURE_${k.toUpperCase()}`)]
     .every((k) => boot.includes(`Environment=TRIPLEC_MUX_${k}=$MUX_${k}`)));
+  check('…each read from the payload, false included', Object.keys(DEFAULTS.features)
+    .every((k) => boot.includes(`MUX_FEATURE_${k.toUpperCase()}="$(jq -r '.mux.features.${k} | values'`)));
+  const { AWS_BOX_KEYS } = await import('../scripts/box-config.mjs');
+  check('…and the box page can change each', Object.keys(DEFAULTS.features)
+    .every((k) => AWS_BOX_KEYS[`mux.features.${k}`] === `MUX_FEATURE_${k.toUpperCase()}`));
   check("…from the payload's config", ['slots', 'panes', 'workspaces'].every((k) => boot.includes(`.mux.${k} // empty`)));
 
   const html = applyLimits(page, { slots: 4, panes: 4, workspaces: 2 });
@@ -1242,6 +1255,47 @@ console.log('Other: anything running, in a pane');
   w.close();
 }
 
+console.log('mux.features.*: each optional part can be turned off');
+{
+  const { applyLimits, DEFAULTS } = await import('./limits.js');
+  const none = Object.fromEntries(Object.keys(DEFAULTS.features).map((k) => [k, false]));
+  const html = applyLimits(readFileSync(join(here, 'public', 'mux.html'), 'utf8'), { ...DEFAULTS, features: none });
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://claude.example.com/chat/mux' });
+  const w = dom.window;
+  const calls = [];
+  w.fetch = async (url) => {
+    calls.push(String(url));
+    const reply = (body) => ({ ok: true, status: 200, json: async () => body });
+    if (url === '/api/tasks') return reply({ tasks: [] });
+    if (url === '/api/projects/version') return reply({ version: '1', error: null });
+    // A server that offers them anyway: the page's own setting still wins.
+    if (url === '/api/projects') return reply({ projects: [], groups: { version: 'g1', list: [{ name: 'mine', sessions: ['*'] }] } });
+    if (String(url).startsWith('/api/term/screens')) return reply({ next: 'b:1', sessions: ['one'], changed: [{ session: 'one', text: 'last seen' }] });
+    return reply({});
+  };
+  w.Notification = undefined;
+  w.localStorage.setItem('triplec-mux', JSON.stringify({ layout: 2 }));
+  w.eval(readFileSync(join(here, 'public', 'mux.js'), 'utf8'));
+  await new Promise((r) => setTimeout(r, 60));
+  const mux = w.__muxForTest;
+  check('screens off: no screen is asked for, and a pane has none to wait on',
+    !calls.some((u) => u.startsWith('/api/term/screens')) && w.muxScreen === undefined, calls.join(' '));
+  check('groups off: the sidebar has none, whatever the server says, nor a way to make one', mux.state.groups === null
+    && !w.document.querySelector('.mux-new-group'));
+  const close = w.document.querySelector('.mux-pane-btn[data-act="close"]');
+  check('minimize off: a pane closes with an ✕', close?.textContent === '✕' && !close.hasAttribute('aria-label'), close?.outerHTML);
+  const index = mux.state.focus;
+  const pane = mux.state.panes[index];
+  const show = (session) => { mux.openIn(index, { kind: 'session', session, dir: '/', cwd: `tmux:${session}` }); return pane.frame; };
+  const first = show('one');
+  w.dispatchEvent(new w.MessageEvent('message', {
+    data: { source: 'triplec-term', type: 'term-state', status: 'attached', text: 'rejoined' }, origin: 'https://claude.example.com', source: first.contentWindow,
+  }));
+  show('two');
+  check('keep off: a terminal switched away from is closed', !first.isConnected && pane.kept.length === 0);
+  w.close();
+}
+
 console.log('a sidebar that is rearranged, and the x that ends a session');
 {
   const dom = new JSDOM(readFileSync(join(here, 'public', 'mux.html'), 'utf8'), {
@@ -1358,6 +1412,8 @@ console.log('a sidebar that is rearranged, and the x that ends a session');
   await mux.pollVersion();
   check('a mistake in it is said, and the list stays', /not valid JSON/.test(w.document.body.textContent) && mux.state.projects.length === 2);
   check('the last screen of a session is there for its pane', w.muxScreen('Builder') === 'last seen' && w.muxScreen('gone') === null);
+  check('custom groups are on by default, with a way to make one', Boolean(w.document.querySelector('.mux-new-group')));
+  check("a pane's close button is a minimize", w.document.querySelector('.mux-pane-btn[data-act="close"]')?.getAttribute('aria-label') === 'Minimize');
 
   // Switching sessions in one pane.
   const index = mux.state.focus;

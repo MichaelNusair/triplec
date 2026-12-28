@@ -479,14 +479,19 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/projects' && req.method === 'GET') {
       const projects = await manager.listProjects();
-      // null where this install has nowhere to keep them, so the page offers none.
-      const { version } = groupsState();
+      // null where this install has nowhere to keep them, or has mux.features.groups
+      // off, so the page offers none.
+      const { version } = LIMITS.features.groups ? groupsState() : {};
       json(res, 200, { projects, groups: version ? { version, list: listGroups() } : null });
       return;
     }
 
     // The sidebar's custom groups, rearranged by drag and drop. See groups.js.
     if (pathname === '/api/groups' && req.method === 'POST') {
+      if (!LIMITS.features.groups) {
+        json(res, 404, { error: 'custom groups are turned off on this install (mux.features.groups)' });
+        return;
+      }
       try {
         const body = JSON.parse((await readBody(req, 512 * 1024)).toString() || '{}');
         json(res, 200, await saveGroups(body?.version, body?.groups));
@@ -499,7 +504,7 @@ const server = http.createServer(async (req, res) => {
     // Whether the project list or the sidebar's groups changed, asked every few seconds
     // by an open Mux: the list itself reads every transcript, and this is two stats.
     if (pathname === '/api/projects/version' && req.method === 'GET') {
-      const [projects, groups] = [registryState(), groupsState()];
+      const [projects, groups] = [registryState(), LIMITS.features.groups ? groupsState() : { version: null, error: null }];
       json(res, 200, {
         version: projects.version || groups.version ? `${projects.version} ${groups.version}` : null,
         error: projects.error || groups.error,
@@ -700,7 +705,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     // Every session's screen as it was a moment ago, to draw while a pane connects.
+    // Off (mux.features.screens), no screen is read: the page does not ask either.
     if (pathname === '/api/term/screens' && req.method === 'GET') {
+      if (!LIMITS.features.screens) {
+        json(res, 404, { error: 'last screens are turned off on this install (mux.features.screens)' });
+        return;
+      }
       json(res, 200, await terminalScreens(url.searchParams.get('since')));
       return;
     }

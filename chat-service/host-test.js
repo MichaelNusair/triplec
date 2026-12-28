@@ -569,6 +569,29 @@ try {
     await stopServer(plain);
   }
 
+  // --- C3: the Mux's optional parts, turned off -----------------------------------
+  console.log('C3: mux.features.* off means off on the server too');
+  {
+    const off = await startServer({ TRIPLEC_MUX_FEATURE_GROUPS: '0', TRIPLEC_MUX_FEATURE_SCREENS: '0' });
+    const { cookie: offCookie } = await login(off.base);
+    const as = { Cookie: offCookie };
+    const groupsFile = join(configDir, 'groups.json');
+    await writeFile(groupsFile, '[{"name":"merges","sessions":["wd-*"]}]');
+    const listed = await (await fetch(`${off.base}/api/projects`, { headers: as })).json();
+    check('C3: groups off: a groups.json beside the registry is not offered', listed.groups === null && Array.isArray(listed.projects), JSON.stringify(listed.groups));
+    await writeFile(groupsFile, '[');
+    const version = await (await fetch(`${off.base}/api/projects/version`, { headers: as })).json();
+    check('C3: …nor is a mistake in it reported', !version.error, JSON.stringify(version));
+    const save = await fetch(`${off.base}/api/groups`, { method: 'POST', headers: { ...as, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: 'x', groups: [] }) });
+    check('C3: …and none can be saved, the file left as it was', save.status === 404 && (await readFile(groupsFile, 'utf8')) === '[', String(save.status));
+    await rm(groupsFile);
+    const screens = await fetch(`${off.base}/api/term/screens`, { headers: as });
+    check('C3: screens off: no session\'s screen is read', screens.status === 404, String(screens.status));
+    const page = await (await fetch(`${off.base}/chat/mux`, { headers: as })).text();
+    check('C3: and the Mux page is told which are off', /features\.screens=0 features\.groups=0/.test(page) && /features\.keep=1/.test(page));
+    await stopServer(off);
+  }
+
   // --- C4: the identity header ---------------------------------------------------
   console.log('C4: trusted-header');
   {
