@@ -103,7 +103,14 @@ body.side-drag iframe { pointer-events: none; }
 .mux-add.mux-shell { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 
 .mux-slot { display: flex; align-items: center; padding-right: 8px; }
-.mux-slot.on-screen { background: rgba(255, 255, 255, .04); }
+/* In a pane on screen: a bar and a tint, both stronger for the pane with the keyboard. */
+.mux-slot.on-screen {
+  background: linear-gradient(var(--accent-dim), var(--accent-dim)) left / 3px 100% no-repeat, rgba(217, 119, 87, .13);
+}
+.mux-slot.on-screen.in-focus {
+  background: linear-gradient(var(--accent), var(--accent)) left / 4px 100% no-repeat, rgba(217, 119, 87, .3);
+}
+.mux-slot.on-screen .mux-slot-name { color: var(--text); }
 .mux-slot.view-only .mux-slot-main { opacity: .6; }
 .mux-slot-main {
   flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px;

@@ -1221,7 +1221,7 @@
     const row = document.createElement('div');
     row.className = 'mux-slot mux-task';
     const at = state.panes.findIndex(holds(task));
-    if (at >= 0 && onScreen(at)) row.classList.add('on-screen');
+    if (at >= 0 && onScreen(at)) row.classList.add('on-screen', ...(at === state.focus ? ['in-focus'] : []));
     const main = document.createElement('button');
     main.type = 'button';
     main.className = 'mux-slot-main';
@@ -1385,7 +1385,7 @@
     const dot = dotFor(place);
     row.classList.add(`is-${dot}`);
     const shown = shownIndex((p) => p.cwd === place.cwd);
-    if (shown >= 0) row.classList.add('on-screen');
+    if (shown >= 0) row.classList.add('on-screen', ...(shown === state.focus ? ['in-focus'] : []));
 
     // The project's own checkout is for looking at, as in the editor: work happens in
     // the slots. What is already running there can be opened, and a terminal can be

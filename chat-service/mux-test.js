@@ -1381,6 +1381,15 @@ console.log('a sidebar that is rearranged, and the x that ends a session');
 
   const x = (label) => w.document.querySelector(`.mux-end[aria-label="End ${label}"]`);
   mux.openTask(tasks[0]);
+  await settle();
+  const lit = () => [...w.document.querySelectorAll('.mux-task.in-focus')].map((r) => r.querySelector('.mux-slot-name').textContent).join();
+  const litFirst = lit();
+  const other = mux.state.focus === 0 ? 1 : 0;
+  const mine = mux.state.focus;
+  mux.focusPane(other);
+  check('the row of the pane with the keyboard is marked, and only while it has it', /^Builder/.test(litFirst) && !/Builder/.test(lit())
+    && rowOf('Builder').classList.contains('on-screen'), `${litFirst} | ${lit()}`);
+  mux.focusPane(mine);
   let said = '';
   w.confirm = (text) => { said = text; return false; };
   x('Builder').click();
