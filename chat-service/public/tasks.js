@@ -21,6 +21,9 @@
   const endAllBtn = $('#mux-tasks-end-all');
   const POLL_MS = 2000;
 
+  const FIRST_CPU_MS = 700; // a rate takes two readings, so the second comes early
+  const cpu = new Map(); // session name -> { ms, at, share }, share being of the whole box
+  let cores = 1;
   const rows = new Map(); // session name -> its element, kept so a poll never replaces a button under a click
   let open = false;
   let timer = null;
@@ -38,6 +41,24 @@
 
   const size = (kb) => (kb == null ? '—'
     : kb >= 1024 * 1024 ? `${(kb / (1024 * 1024)).toFixed(1)} GB` : `${Math.round(kb / 1024)} MB`);
+  const percent = (share) => (share == null ? '—'
+    : `${share > 0 && share < 0.0995 ? (share * 100).toFixed(1) : Math.round(share * 100)}%`);
+
+  /** How much of the box each session used since the last reading of it. */
+  function measure(sessions) {
+    const names = new Set(sessions.map((s) => s.name));
+    for (const name of cpu.keys()) if (!names.has(name)) cpu.delete(name);
+    for (const s of sessions) {
+      if (s.cpuMs == null) continue;
+      const last = cpu.get(s.name);
+      const took = last ? s.cpuAt - last.at : 0;
+      // Too close together to divide by; the older reading stays the one to measure from.
+      if (last && took >= 0 && took < FIRST_CPU_MS / 2) continue;
+      const share = took > 0 ? Math.min(1, Math.max(0, (s.cpuMs - last.ms) / took / cores)) : null;
+      cpu.set(s.name, { ms: s.cpuMs, at: s.cpuAt, share });
+    }
+  }
+
   function age(createdAt) {
     if (!createdAt) return '—';
     const s = Math.max(0, (Date.now() - createdAt) / 1000);
@@ -104,7 +125,10 @@
     const title = el.querySelector('.row-title');
     title.textContent = nameOf(s);
     title.title = nameOf(s);
-    el.querySelector('.row-sub').textContent = `${size(s.rssKb)} · ${age(s.createdAt)} old`;
+    const share = cpu.get(s.name)?.share;
+    const sub = el.querySelector('.row-sub');
+    sub.textContent = `CPU ${percent(share)} · ${size(s.rssKb)} · ${age(s.createdAt)} old`;
+    sub.title = share == null ? '' : `Using ${(share * cores).toFixed(1)} of ${cores} CPU cores`;
     el.querySelector('.row-badges').replaceChildren(...badgesOf(s).map(([text, kind]) => {
       const pill = document.createElement('span');
       pill.className = `pill ${kind}`.trim();
@@ -114,6 +138,7 @@
   }
 
   function render(sessions) {
+    measure(sessions);
     const names = new Set(sessions.map((s) => s.name));
     for (const [name, el] of rows) {
       if (names.has(name)) continue;
@@ -127,8 +152,10 @@
       if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null);
     });
     const total = sessions.reduce((sum, s) => sum + (s.rssKb || 0), 0);
+    const shares = sessions.map((s) => cpu.get(s.name)?.share).filter((n) => n != null);
+    const busy = shares.length ? Math.min(1, shares.reduce((sum, n) => sum + n, 0)) : null;
     note.textContent = sessions.length
-      ? `${sessions.length} terminal${sessions.length === 1 ? '' : 's'} · ${size(total)}`
+      ? `${sessions.length} terminal${sessions.length === 1 ? '' : 's'} · CPU ${percent(busy)} · ${size(total)}`
       : 'No terminals running.';
     const n = sessions.filter(endable).length;
     endAllBtn.textContent = `End all ${n}`;
@@ -139,7 +166,9 @@
   async function read() {
     const res = await api('/api/admin/overview');
     if (!res.ok) throw new Error(`server returned ${res.status}`);
-    return (await res.json()).surfaces.tmux;
+    const { host, surfaces } = await res.json();
+    cores = host?.cpus || 1;
+    return surfaces.tmux;
   }
 
   /** One read at a time: on a loaded box one can outlast the interval. */
@@ -221,7 +250,8 @@
     drawer.inert = !open;
     clearInterval(timer);
     if (open) {
-      refresh();
+      cpu.clear(); // what was read before it closed would average over all that time
+      refresh().then(() => setTimeout(() => { if (open && !ending) refresh(); }, FIRST_CPU_MS));
       timer = setInterval(() => { if (document.visibilityState === 'visible' && !ending) refresh(); }, POLL_MS);
       $('#mux-tasks-close').focus();
     } else {

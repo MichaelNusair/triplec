@@ -655,6 +655,27 @@ console.log('\nReaps only what has never been spoken to:');
 }
 
 {
+  // A build two levels below the claude is what is using the CPU, and a command it has
+  // already finished is in its own total.
+  const s = makeState();
+  s.processes.push(
+    { pid: 962, ppid: 961, rssKb: 1_000, ageSeconds: 5, args: 'bash -c npm test' },
+    { pid: 963, ppid: 962, rssKb: 50_000, ageSeconds: 5, args: 'node build.js' },
+    { pid: 964, ppid: 962, rssKb: 1_000, ageSeconds: 5, args: 'gone by the time it is read' },
+  );
+  const stat = (name, ...ticks) => `1 (${name}) S 1 1 1 0 -1 0 0 0 0 0 ${ticks.join(' ')} 20 0 1 0`;
+  const stats = { 960: stat('bash', 1, 2, 0, 0), 961: stat('a) b (c', 100, 20, 30, 7), 962: stat('bash', 0, 0, 0, 0), 963: stat('node', 500, 40, 0, 0) };
+  const deps = makeDeps(s);
+  const read = deps.readProcFile;
+  deps.readProcFile = async (path) => stats[/^\/proc\/(\d+)\/stat$/.exec(path)?.[1]] || read(path);
+  const { tmux } = (await createAdmin({ deps }).overview()).surfaces;
+  const demo = tmux.find((t) => t.claudePid === 961);
+  check('CPU time is the whole tree under the pane, finished commands included', demo?.cpuMs === 7000 && demo.cpuAt > 0, JSON.stringify(demo));
+  check('and so is memory', demo?.rssKb === 262_000, String(demo?.rssKb));
+  check('one that cannot be read claims nothing', tmux.some((t) => t !== demo && t.cpuMs === null));
+}
+
+{
   // The host installer's unit names are what admin.js must ask systemd about, or
   // the page reports a running editor and broker as dead.
   const install = readFileSync(join(here, '..', 'deploy', 'host', 'install.sh'), 'utf8');

@@ -268,6 +268,37 @@ export function parseClaudeArgs(args) {
   };
 }
 
+/** A process and everything below it, nearest first. */
+function treeOf(table, pid) {
+  const out = table.filter((p) => p.pid === pid);
+  for (let i = 0; i < out.length; i++) out.push(...table.filter((p) => p.ppid === out[i].pid));
+  return out;
+}
+
+/**
+ * CPU time a process tree has used so far, in ms. A total and not a percentage: `ps`
+ * only knows the average since each process started, and what is busy *now* is the
+ * difference between two of these, which the page asking takes.
+ *
+ * Each process counts the children it has reaped (cutime, cstime) as well as itself,
+ * so a command that starts and ends between two readings is still in the second one.
+ */
+async function cpuMsOf(deps, tree) {
+  const ticks = await Promise.all(tree.map(async ({ pid }) => {
+    try {
+      const text = await deps.readProcFile(`/proc/${pid}/stat`);
+      // The command sits in parentheses and may hold anything, so count from the last one.
+      const fields = text.slice(text.lastIndexOf(')') + 2).split(' ');
+      const sum = fields.slice(11, 15).reduce((n, f) => n + Number(f), 0);
+      return Number.isFinite(sum) ? sum : null;
+    } catch {
+      return null; // gone since the `ps`: its parent's total has it now
+    }
+  }));
+  // USER_HZ, which is 100 on every Linux this runs on.
+  return ticks.some((t) => t !== null) ? ticks.reduce((n, t) => n + (t || 0), 0) * 10 : null;
+}
+
 /** `systemctl show` for one unit. Read-only, and needs no privilege. */
 async function unitState(deps, name) {
   const res = await deps.run('systemctl', [
@@ -386,16 +417,18 @@ async function tmuxSessions(deps, table, tmuxServerPid) {
   // answer, not a failure.
   if (!res.ok) return [];
 
-  const byPid = new Map(table.map((p) => [p.pid, p]));
   const sessions = [];
+  const trees = new Map();
   for (const line of res.out.split('\n')) {
     if (!line.trim()) continue;
     const [name, created, attached, panePid] = line.split('\t');
     const pid = Number(panePid);
-    // Everything the pane forked, so the reported memory is the shell *and* the
-    // Claude inside it rather than the shell alone.
-    const tree = [byPid.get(pid), ...table.filter((p) => p.ppid === pid)].filter(Boolean);
-    const claude = tree.find((p) => parseClaudeArgs(p.args).isClaude) || null;
+    // Everything under the pane: the shell, the Claude inside it, and the builds and
+    // tests that Claude started, which is where most of the CPU goes.
+    const tree = treeOf(table, pid);
+    // Only the pane's own, though: a claude deeper down is one a command started.
+    const claude = tree.find((p) => (p.pid === pid || p.ppid === pid) && parseClaudeArgs(p.args).isClaude) || null;
+    trees.set(name, tree);
     sessions.push({
       kind: 'tmux',
       name,
@@ -411,6 +444,11 @@ async function tmuxSessions(deps, table, tmuxServerPid) {
       claudePid: claude?.pid ?? null,
     });
   }
+
+  await Promise.all(sessions.map(async (session) => {
+    session.cpuMs = await cpuMsOf(deps, trees.get(session.name));
+    session.cpuAt = deps.now();
+  }));
 
   /*
    * Whether the Claude in each pane is mid-turn: the one thing the chat and editor
