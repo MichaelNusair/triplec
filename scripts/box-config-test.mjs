@@ -253,6 +253,27 @@ console.log('the payload carries what the box needs');
   check('B14: and the tarball lists every directory it stages', missing.length === 0 && shipped.size > 3, `missing: ${missing.join(', ')}; tar: ${tarLine}`);
 }
 
+console.log('the model comes from the payload\'s config, not only UserData');
+{
+  // A value the box page calls superseded is one the file now says, so the file's
+  // value must be what bootstrap.sh installs. On 2026-12-28 it took UserData's instead.
+  const boot = fs.readFileSync(path.join(HERE, '..', 'infra', 'userdata', 'bootstrap.sh'), 'utf8');
+  const block = /\nif [^\n]*\n  FILE_MODEL=[\s\S]*?\nfi\n/.exec(boot)?.[0] || '';
+  check('B15: bootstrap.sh reads defaultModel from the payload\'s config', block.includes('.defaultModel'), block);
+  const boxIdx = boot.indexOf('box-config.mjs shell --aws');
+  check('B15: before the box page\'s settings, so a saved value still wins', boot.indexOf('FILE_MODEL=') > 0 && boot.indexOf('FILE_MODEL=') < boxIdx);
+  const conf = path.join(tmp, 'model-config.json');
+  const run = (cfg) => {
+    if (cfg === null) fs.rmSync(conf, { force: true });
+    else fs.writeFileSync(conf, JSON.stringify(cfg));
+    const script = `DEFAULT_MODEL=from-userdata\n${block.replaceAll('/opt/claude-web/deployment/config.json', conf)}\nprintf %s "$DEFAULT_MODEL"`;
+    return execFileSync('bash', ['-c', script], { encoding: 'utf8' });
+  };
+  check('B15: the file\'s model replaces UserData\'s', run({ defaultModel: 'us.anthropic.claude-opus-5-6' }) === 'us.anthropic.claude-opus-5-6');
+  check('B15: no file, or no key, keeps UserData\'s', run(null) === 'from-userdata' && run({}) === 'from-userdata');
+  check('B15: a value with shell or unit-file characters is ignored', run({ defaultModel: 'x"; reboot #' }) === 'from-userdata' && run({ defaultModel: 'a b' }) === 'from-userdata');
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${passed}/${passed + failed} checks passed`);
 process.exitCode = failed ? 1 : 0;

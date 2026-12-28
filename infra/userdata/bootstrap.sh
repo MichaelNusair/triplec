@@ -81,6 +81,22 @@ if [ -f /opt/claude-web/deployment/config.json ] && command -v jq >/dev/null; th
   MUX_FEATURE_TWICE="$(jq -r '.mux.features.twice | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
 fi
 
+# The model (defaultModel in the config), from the payload's copy like the switches
+# above, over the UserData placeholder, which only a full deploy rewrites. The box
+# page (scripts/box-config.mjs) treats a saved value as superseded once the config
+# file says the same thing, on the assumption that the file's value is what is
+# installed; with the model taken from UserData alone it was not. On 2026-12-28 a
+# box whose file and saved value both said Opus 5.6 reprovisioned onto the 5.5 its
+# last full deploy had baked in. Only a model id's characters are let through,
+# because it lands in unit files and a profile script.
+if [ -f /opt/claude-web/deployment/config.json ] && command -v jq >/dev/null; then
+  FILE_MODEL="$(jq -r '.defaultModel // empty' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
+  case "$FILE_MODEL" in
+    "" | *[!A-Za-z0-9._:/-]*) ;;
+    *) DEFAULT_MODEL="$FILE_MODEL" ;;
+  esac
+fi
+
 # The box page's settings (/chat/admin), over the values above for the keys the box
 # applies to itself: the model, permission mode, effort, git identity, the app's
 # name, who may sign in, whether the Browser pane is on and how much of the Mux there
