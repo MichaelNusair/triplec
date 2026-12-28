@@ -1031,6 +1031,30 @@ console.log('mux: two windows, 1-3 on one screen and 4-6 on the other');
     && doc.querySelector('#mux-pages').hidden);
   mux.showPanes(3, 3);
   check('back to three, the window can show 4 to 6 again', labels().join() === '4,5,6');
+
+  // A pane put back on screen shows what is running; it never starts a session.
+  const back = mux.state.panes[4];
+  const tell = (frame, msg) => w.dispatchEvent(new w.MessageEvent('message', {
+    data: { source: 'triplec-term', ...msg }, origin: w.location.origin, source: frame.contentWindow,
+  }));
+  check('a pane put back on screen only joins its session', back.cwd === cwd(1)
+    && new URL(back.frame.src).searchParams.get('join') === '1', back.frame?.src);
+  tell(back.frame, { type: 'term-absent' });
+  tell(back.frame, { type: 'term-state', status: 'ended', text: 'session ended' });
+  check('with no session left to join, the pane is empty', mux.state.panes[4].cwd === null
+    && Boolean(mux.state.panes[4].el?.querySelector('.mux-placeholder')) && !mux.state.panes[4].el.querySelector('iframe.mux-frame:not(.spare)'));
+  check('and is saved as empty, so it stays so', JSON.parse(w.localStorage.getItem('triplec-mux')).panes[4].cwd === null);
+  mux.openIn(4, { kind: 'terminal', project: 'demo', slot: 1, cwd: cwd(1) });
+  check('one opened by hand starts its session', mux.state.panes[4].frame
+    && !new URL(mux.state.panes[4].frame.src).searchParams.has('join'), mux.state.panes[4].frame?.src);
+  // Another device's pane may be that device's session, still starting.
+  mux.state.panes[4].frame.remove();
+  Object.assign(mux.state.panes[4], { frame: null, arrived: Date.now() });
+  mux.renderGrid();
+  const theirs = mux.state.panes[4].frame;
+  tell(theirs, { type: 'term-absent' });
+  check('a pane another device just put here is not emptied at the first miss', mux.state.panes[4].cwd === cwd(1)
+    && new URL(theirs.src).searchParams.get('join') === '1');
   w.close();
 
   const one = boot(null);

@@ -42,6 +42,10 @@
   // running is rejoined as whatever it is, and the server says which.
   const AGENT_NAMES = { claude: 'Claude', codex: 'Codex' };
   const wantedAgent = params.get('agent') === 'codex' ? 'codex' : 'claude';
+  // `?join=1`: show the session if it is running and start nothing if it is not. The
+  // mux asks this for a pane it put back on screen itself; see renderGrid in mux.js.
+  // Starting again from here is somebody's choice, so it is asked only once.
+  let joinOnly = params.get('join') === '1';
   const place = SESSION || (slot ? `${project} · slot ${slot}` : project);
   // How each request names this terminal.
   const where = () => (SESSION ? { session: SESSION } : { project, slot: String(slot) });
@@ -370,12 +374,14 @@
   function connect() {
     loading('Loading…');
     state.ended = false;
+    state.absent = false;
     state.fatal = false;
     $('#term-ended').classList.add('hidden');
     setStatus('connecting', 'connecting…');
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const q = new URLSearchParams({ ...where(), kind, cols: String(term.cols), rows: String(term.rows) });
     if (!SHELL) q.set('agent', wantedAgent);
+    if (joinOnly) q.set('join', '1');
     const ws = new WebSocket(`${proto}//${location.host}/ws/term?${q}`);
     ws.binaryType = 'arraybuffer';
     state.ws = ws;
@@ -409,6 +415,7 @@
         send({ type: 'resize', cols: term.cols, rows: term.rows });
       } else if (msg.type === 'exit') {
         state.ended = true;
+        state.absent = Boolean(msg.absent);
       } else if (msg.type === 'error') {
         state.fatal = true;
         live();
@@ -424,6 +431,8 @@
         // `cc` exits when Claude does, and the session goes with it — on purpose, so
         // an empty shell never passes for a live Claude. Starting again is a choice.
         live();
+        // Nothing was running to join: the mux empties the pane when told.
+        if (state.absent) report('term-absent');
         setStatus('ended', 'session ended');
         $('#term-ended').classList.remove('hidden');
         return;
@@ -1101,6 +1110,7 @@
   }
 
   $('#term-restart').addEventListener('click', () => {
+    joinOnly = false;
     term.reset();
     connect();
     if (!COARSE) term.focus();

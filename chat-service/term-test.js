@@ -334,6 +334,17 @@ console.log('the socket, through the server');
     orphan.json.some((m) => m.type === 'error' && /tmux server/.test(m.message)) && !orphan.text, JSON.stringify(orphan.json));
   await rm(join(root, 'no-server'));
 
+  // `join=1`: a pane put back on screen. Nothing running, nothing started.
+  await writeFile(tmuxLog, '');
+  const absent = await open('project=demo&slot=3&join=1');
+  check('asked only to join, a slot with no session starts none',
+    absent.closed && absent.json.length === 1 && absent.json[0].type === 'exit' && absent.json[0].absent === true && !absent.text,
+    JSON.stringify([absent.json, absent.text]));
+  check('and the slot is not made for it', !(await stat(join(demo, '.claude', 'worktrees', 'slot-3')).catch(() => null)));
+  const rejoined = await open('project=demo&slot=2&join=1', { ms: 1500 });
+  check('asked only to join, a running session is joined',
+    rejoined.json.some((m) => m.type === 'attached' && m.session === 'claude-demo/slot-2' && m.existed === true), JSON.stringify(rejoined.json));
+
   await writeFile(tmuxLog, '');
   const live = await open('project=demo&slot=3&cols=90&rows=20', {
     ms: 5000,

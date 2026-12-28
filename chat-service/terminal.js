@@ -23,7 +23,9 @@
  * And a pane can be any session already on the tmux server, by name (`session=`): one
  * somebody made by hand, or that tasks.js started. Joined only, never started.
  *
- * Socket protocol, at /ws/term?project=<name>&slot=<0-10>&kind=<claude|shell>&cols=&rows=:
+ * Socket protocol, at /ws/term?project=<name>&slot=<0-10>&kind=<claude|shell>&cols=&rows=
+ * (and `join=1` to be shown a session only if it is running: {type:'exit', absent:true}
+ * when it is not):
  *   browser → here: JSON text — {type:'input', data}, {type:'resize', cols, rows},
  *                   {type:'scroll', lines} (negative is up)
  *   here → browser: binary frames, the terminal's bytes; JSON text for state —
@@ -322,6 +324,24 @@ const clampSize = (value, fallback) => {
   return Number.isInteger(n) && n >= 2 && n <= 1000 ? n : fallback;
 };
 
+/*
+ * The sessions a socket here is starting or showing, by name and how many. Between a
+ * socket asking for a session and tmux having it there is a slot to make and `cc` to
+ * run, and a `join=1` that looked only at tmux in that time would call it gone.
+ */
+const starting = new Map();
+function holdStarting(session) {
+  starting.set(session, (starting.get(session) || 0) + 1);
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    const left = starting.get(session) - 1;
+    if (left > 0) starting.set(session, left);
+    else starting.delete(session);
+  };
+}
+
 /**
  * Serve one terminal socket. `query` is the upgrade request's URLSearchParams.
  */
@@ -348,6 +368,18 @@ export async function serveTerminal(ws, query) {
     fail(`no project named "${target.project}"`);
     return;
   }
+  // A pane that was not just opened by somebody: one a reload, a larger layout or
+  // another page of panes put back on screen. It is there to show what is running,
+  // so with nothing running it is told so and starts nothing — no session, no slot.
+  // One being started for another socket this moment counts as running.
+  if (query.get('join') === '1' && !target.joinOnly
+    && !starting.has(target.session) && !(await tmuxSessions()).has(target.session)) {
+    sendJson({ type: 'exit', absent: true });
+    ws.close();
+    return;
+  }
+  const release = holdStarting(target.session);
+  ws.once('close', release);
   if (await slotClosed(target)) {
     fail(SLOTS_CLOSED);
     return;

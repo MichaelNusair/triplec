@@ -161,6 +161,8 @@
       frame: null,
       src: '',
       joined: false,   // whether the terminal in it has connected
+      fresh: false,    // opened here just now, so its terminal may start a session: see renderGrid
+      arrived: 0,      // when another device or window put this here, if one did
       kept: [],        // terminals switched away from: see leaveFrame
       spares: [],      // { frame, ready }: see keepSpares
     };
@@ -295,6 +297,7 @@
         continue;
       }
       pane.el?.remove();
+      if (next.cwd) next.arrived = Date.now();
       state.panes[i] = next;
       changed = true;
     }
@@ -1950,12 +1953,14 @@
     });
     unflag(cwd);
     pane.src = frameSrc(pane);
+    pane.fresh = true;
+    pane.arrived = 0;
     // Off screen, its frames went with its element.
     for (const list of ['kept', 'spares']) pane[list] = pane[list].filter((k) => k.frame.isConnected);
     leaveFrame(pane, was.kind, was.src, pane.src);
     pane.joined = false;
     // With neither, renderGrid makes a frame.
-    if (isTerm(kind) && !useKept(pane)) useSpare(pane);
+    if (isTerm(kind) && (useKept(pane) || useSpare(pane))) pane.fresh = false;
     save();
     renderGrid();
     // On a phone, handing the frame the keyboard opens it over half of what was
@@ -2432,8 +2437,13 @@
           pane.frame.title = `Pane ${index + 1}: ${kindLabel(pane.kind)}`;
           // A terminal and the browser paste. A frame gets nothing unless asked.
           pane.frame.allow = 'clipboard-read; clipboard-write';
-          pane.frame.src = pane.src || frameSrc(pane);
-          pane.src = pane.frame.src;
+          pane.src = pane.src || frameSrc(pane);
+          // Only a pane somebody just opened starts a session. One put back on screen
+          // — a reload, a bigger layout, another page, another device's change — is
+          // there to show what is still running, so it only joins (`join=1`); with
+          // nothing to join it says so, and the pane is emptied: see term-absent.
+          pane.frame.src = KINDS.includes(pane.kind) && !pane.fresh ? `${pane.src}&join=1` : pane.src;
+          pane.fresh = false;
           pane.joined = false;
           body.prepend(pane.frame);
         }
@@ -2599,6 +2609,8 @@
   }
 
   // --- what the frames say --------------------------------------------------
+  // How long a pane from another device is given for its session to start there.
+  const ARRIVAL_MS = 15000;
   window.addEventListener('message', (e) => {
     if (e.origin !== location.origin) return;
     const msg = e.data;
@@ -2627,6 +2639,24 @@
       const index = state.panes.indexOf(pane);
       // Not handing the keyboard over: this click may be selecting text.
       if (index !== state.focus || pane.attention) focusPane(index, { input: false });
+      return;
+    }
+
+    if (msg.type === 'term-absent') {
+      // A pane put back on screen whose session is over: empty, rather than a new
+      // session nobody asked for. One another device put here a moment ago may be
+      // that device's, still starting, so it is asked again before it is given up.
+      if (Date.now() - pane.arrived < ARRIVAL_MS) {
+        const { frame } = pane;
+        setTimeout(() => {
+          if (pane.frame !== frame) return;
+          frame.remove();
+          pane.frame = null;
+          if (onScreen(state.panes.indexOf(pane))) renderGrid();
+        }, 2000);
+        return;
+      }
+      closePane(state.panes.indexOf(pane));
       return;
     }
 
