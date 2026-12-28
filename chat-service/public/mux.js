@@ -2532,7 +2532,7 @@
     if (!el) return;
     // The tasks are read for a session's pane, or for the sidebar; else they are old.
     const task = isTerm(pane.kind) && pane.cwd && (isSession(pane) || listsTasks())
-      ? state.tasks.find((t) => t.session && t.session === sessionOf(pane)) : null;
+      ? state.tasks?.find((t) => t.session && t.session === sessionOf(pane)) : null;
     const windows = task?.windows || [];
     el.hidden = windows.length < 2;
     // Redrawn only when it changed: a poll must not take a tab from under a press.
@@ -2555,7 +2555,7 @@
   async function showWindow(pane, session, id) {
     const mark = () => {
       tasksEpoch += 1; // an answer already on its way has the window before this one
-      for (const w of state.tasks.find((t) => t.session === session)?.windows || []) w.active = w.id === id;
+      for (const w of state.tasks?.find((t) => t.session === session)?.windows || []) w.active = w.id === id;
       paintWindows(pane);
     };
     mark();
