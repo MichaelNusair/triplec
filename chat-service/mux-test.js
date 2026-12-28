@@ -791,12 +791,13 @@ console.log('mux, arriving from a notification');
   const path = '/workspace/projects/demo';
   const cwd = (n) => `${path}/.claude/worktrees/slot-${n}`;
   const calls = [];
+  let rootTerminal = false;
   w.fetch = (url, options = {}) => {
     calls.push({ url: String(url), method: options.method || 'GET' });
     const reply = (body) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
     if (String(url).startsWith('/api/projects')) return reply({ projects: [{ name: 'demo', path, sessions: [] }] });
     if (String(url).startsWith('/api/slots')) {
-      return reply({ name: 'demo', path, enabled: true, rootTerminal: false, slots: Array.from({ length: 8 }, (_, i) => ({
+      return reply({ name: 'demo', path, enabled: true, rootTerminal, slots: Array.from({ length: 8 }, (_, i) => ({
         n: i + 1, cwd: cwd(i + 1), created: true, branch: `slot-${i + 1}`, dirty: 0, unpushed: 0, sessions: [],
         busy: false, held: false, elsewhere: 0, terminal: i + 1 === 3,
       })) });
@@ -852,18 +853,43 @@ console.log('mux, arriving from a notification');
     mux.arrivalFrom('?project=demo&slot=0').slot === 0 && mux.arrivalFrom('?project=demo').slot === null
       && mux.arrivalFrom('?slot=2') === null);
 
+  // The pane is on the other page of panes: that page is shown, and the pane focused.
+  mux.swapPanes(0, 5);
+  mux.showPanes(2, 0);
+  tapped('/chat/mux?project=demo&slot=3&session=S3');
+  await new Promise((r) => setTimeout(r, 30));
+  check('a pane this window is not showing is brought on screen, not opened a second time',
+    mux.state.focus === 5 && mux.state.first === 4 && mux.state.panes.filter((p) => p.cwd === cwd(3)).length === 1
+      && Boolean(mux.state.panes[5].el?.isConnected), JSON.stringify({ focus: mux.state.focus, first: mux.state.first }));
+
+  // A worktree Claude made for itself is no slot: its pane is the checkout's terminal.
+  mux.showPanes(2, 0);
+  tapped('/chat/mux?project=demo&session=S9');
+  await new Promise((r) => setTimeout(r, 30));
+  check('a conversation in a worktree that is no slot, with no terminal in the checkout, opens nothing',
+    mux.state.panes.every((p) => p.cwd !== path) && /demo: no terminal to join/.test(doc.querySelector('#toast').textContent));
+  rootTerminal = true;
+  tapped('/chat/mux?project=demo&session=S9');
+  await new Promise((r) => setTimeout(r, 30));
+  const main = mux.state.panes.findIndex((p) => p.cwd === path);
+  check("…and with one, lands on the checkout's terminal", main >= 0 && mux.state.focus === main && mux.state.panes[main].slot === 0);
+  mux.focusPane(main === 0 ? 1 : 0);
+  tapped('/chat/mux?project=demo&session=S9');
+  await new Promise((r) => setTimeout(r, 30));
+  check('…whose pane a second tap goes back to', mux.state.focus === main && mux.state.panes.filter((p) => p.cwd === path).length === 1);
+
   // The choice itself, in the footer.
   const button = doc.querySelector('#mux-opens');
-  check('the footer says where notifications open, the editor by default',
-    !button.hidden && /the editor/.test(button.textContent), button.textContent);
+  check('the footer says where notifications open, the Mux unless told otherwise',
+    !button.hidden && /the Mux/.test(button.textContent), button.textContent);
   button.click();
   await new Promise((r) => setTimeout(r, 30));
-  check('one click sends them to the mux, stored where the worker reads it',
-    store.get('triplec-prefs|/chat/prefs/notification-opens') === 'mux' && /the Mux/.test(button.textContent),
+  check('one click sends them to the editor, stored where the worker reads it',
+    store.get('triplec-prefs|/chat/prefs/notification-opens') === 'editor' && /the editor/.test(button.textContent),
     `${JSON.stringify([...store])} ${button.textContent}`);
   button.click();
   await new Promise((r) => setTimeout(r, 30));
-  check('and another puts them back', store.get('triplec-prefs|/chat/prefs/notification-opens') === 'editor');
+  check('and another puts them back', store.get('triplec-prefs|/chat/prefs/notification-opens') === 'mux');
   w.close();
 }
 

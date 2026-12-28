@@ -1422,15 +1422,18 @@ wrong; a tap that does nothing is indistinguishable from a broken app. So:
   directory name, and `?folder=` needs the real path. A transcript whose directory is
   not a project gets no URL and falls back to `/chat/mux`, which is also where the test
   notification goes.
-- **The tap opens that project's editor window, or the Mux, as each device chooses.** Every notification carries both addresses: the project's
+- **The tap opens the Mux, on the pane the conversation is in, or the project's editor window if that device chose it.** Every notification carries both addresses: the project's
   window, and `muxUrl`, `/chat/mux?project=&slot=` for the slot the conversation is
   in. The service worker picks one at the moment of the tap from this device's
   choice (`opens()` in `pwa/sw.js`, kept in a `triplec-prefs` cache entry the worker
   can read offline), set from the Mux sidebar's footer ("Notifications open: …") or
-  the overlay's notification sheet; the default is the editor. A Mux arriving from a
-  tap joins what is running — it focuses a pane already on that slot, or opens the
-  slot's live terminal in a free pane, and otherwise shows the slot in the sidebar
-  without starting a second Claude — a second `claude --resume` against the same
+  the overlay's notification sheet; the default is the Mux (the editor until
+  2026-12-28). A Mux arriving from a tap joins what is running — it goes to the pane
+  already on that place (a phone's tab, a desktop's focus, bringing its page of panes
+  on screen if this window was showing another), or opens the place's live terminal in
+  a free pane, and otherwise shows it in the sidebar without starting a second Claude.
+  A conversation in a worktree that is not a slot is one Claude made for itself, so
+  its pane is the terminal in the project's own checkout — a second `claude --resume` against the same
   transcript is the thing `claude-broker` exists to prevent. `/p/<project>/` is an installed app with one
   window, so an existing window for that project is focused rather than navigated: the
   session id then travels by `postMessage` (`cw-notification-click`), because the URL

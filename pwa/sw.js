@@ -21,7 +21,9 @@
 const ICON = '/chat/pwa-icons/icon-192.png';
 
 /*
- * Where this device wants a tapped notification to land: 'editor' or 'mux'.
+ * Where this device wants a tapped notification to land: 'mux' or 'editor'. The Mux
+ * unless the device said the editor: it is the app's main view, and it goes to the
+ * pane the conversation is in (`arrive` in chat-service/public/mux.js).
  *
  * A device's choice, not the box's, so it lives on the device — and in the one store
  * both this worker and a page can read without a round trip: a tap has to be answered
@@ -37,10 +39,10 @@ async function opens() {
   try {
     const cache = await caches.open(PREFS_CACHE);
     const value = (await (await cache.match(OPENS_KEY))?.text())?.trim();
-    return value === 'mux' ? 'mux' : 'editor';
+    return value === 'editor' ? 'editor' : 'mux';
   } catch {
-    // No storage (private mode, an old browser): the editor, as it always was.
-    return 'editor';
+    // No storage (private mode, an old browser): no choice was made, so the Mux.
+    return 'mux';
   }
 }
 
@@ -226,7 +228,8 @@ self.addEventListener('push', (event) => {
  * The session id therefore travels by postMessage as well as in the URL, because the
  * URL of a window that already exists cannot be changed without reloading it.
  *
- * Or the mux, when this device has said so (`opens`, above). That cannot fork a
+ * That is the editor's half, for a device that chose it. Unless it did, the tap goes
+ * to the mux (`opens`, above), and to the conversation's pane there. That cannot fork a
  * conversation either: the mux joins the slot's tmux session if one is running and
  * starts nothing otherwise. The same
  * focus-or-open rule applies, and an open mux gets the same message.
@@ -248,10 +251,10 @@ self.addEventListener('notificationclick', (event) => {
  * this value arrives over the network, and `//elsewhere/` is a URL to somebody else's
  * site that reads like a path.
  */
-function destination(data, prefer = 'editor') {
+function destination(data, prefer = 'mux') {
   const onOrigin = (value) => typeof value === 'string' && value.startsWith('/') && !value.startsWith('//');
-  // The mux when this device asked for it and the box offered one; the editor
-  // otherwise, which is also what every notification sent before the choice carried.
+  // The mux unless this device asked for the editor, when the box offered one; the
+  // editor otherwise, which is also all a box without a Mux can name.
   if (prefer === 'mux' && onOrigin(data.muxUrl)) return data.muxUrl;
   if (prefer === 'mux' && !onOrigin(data.url)) return '/chat/mux';
   return onOrigin(data.url) ? data.url : '/chat/mux';

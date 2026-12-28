@@ -437,8 +437,23 @@
     }
     // Also when another window of this browser merged it first: this one has not shown it.
     applyShared(merged);
+    for (const tell of layoutWaiting.splice(0)) tell();
     pushLayout();
     return true;
+  }
+
+  /**
+   * Once this page shows the layout the box has, for something that is about to pick
+   * a pane. At once for a device with its own layout, and not for long otherwise: an
+   * answer that does not come must not hold up a tap.
+   */
+  const layoutWaiting = [];
+  function layoutKnown() {
+    if (!syncing() || layoutHeard) return Promise.resolve();
+    return new Promise((resolve) => {
+      layoutWaiting.push(resolve);
+      setTimeout(resolve, 3000);
+    });
   }
 
   /** Send what this device changed. One at a time; a change made meanwhile goes next. */
@@ -3111,9 +3126,9 @@
   async function readOpens() {
     try {
       const value = (await (await (await caches.open(PREFS_CACHE)).match(OPENS_KEY))?.text())?.trim();
-      return value === 'mux' ? 'mux' : 'editor';
+      return value === 'editor' ? 'editor' : 'mux';
     } catch {
-      return 'editor';
+      return 'mux';
     }
   }
 
@@ -3151,24 +3166,34 @@
    * Arriving from one: `/chat/mux?project=&slot=` from a window the worker opened, or
    * the same address in a message to a mux that was already open.
    *
-   * Joins, never starts. A pane already on that place is focused; a slot whose
-   * terminal is running is opened in a free pane (or the focused one); anything else
-   * — the conversation is in the editor's panel, or the slot has since been reset —
-   * is shown in the sidebar and said in a toast, because a tap starting a second
-   * Claude in a checkout is the collision slots exist to prevent.
+   * Joins, never starts. The pane already on that place is the one shown: on a phone
+   * its tab, on a desktop the focus, and from another page of panes if that is where
+   * it is. A place whose terminal is running but is in no pane is opened in a free
+   * one (or the focused one); anything else — the conversation is in the editor's
+   * panel, or the slot has since been reset — is shown in the sidebar and said in a
+   * toast, because a tap starting a second Claude in a checkout is the collision
+   * slots exist to prevent.
+   *
+   * A conversation in a worktree that is no slot is one Claude made for itself, from
+   * the terminal in the project's own checkout, so that terminal's pane is its pane.
    */
   async function arrive({ project, slot }) {
     await ready;
+    // The panes may be another device's by now: find the pane in the layout as it is.
+    await layoutKnown();
     if (!project || !projectByName(project)) return;
     state.expanded.add(project);
     await loadSlots(project);
-    const place = slot === null ? null : placesOf(project).find((p) => p.n === slot) || null;
-    const where = place ? `${project} · ${slotLabel(place.n)}` : project;
+    const place = placesOf(project).find((p) => p.n === (slot ?? 0)) || null;
+    const where = place && slot !== null ? `${project} · ${slotLabel(place.n)}` : project;
     if (place) {
+      // On screen if it is; otherwise wherever it is, and that page is shown.
       const shown = shownIndex((p) => p.cwd === place.cwd);
-      if (shown >= 0) {
+      const held = shown >= 0 ? shown : state.panes.findIndex((p) => p.cwd === place.cwd);
+      if (held >= 0) {
         closeSide();
-        focusPane(shown, { input: !phone() });
+        if (!onScreen(held)) showPanes(state.layout, held);
+        focusPane(held, { input: !phone() });
         return;
       }
       if (place.terminal) {

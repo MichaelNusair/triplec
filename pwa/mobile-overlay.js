@@ -5065,9 +5065,9 @@
   async function readOpens() {
     try {
       const value = (await (await (await caches.open(PREFS_CACHE)).match(OPENS_KEY))?.text())?.trim();
-      return value === 'mux' ? 'mux' : 'editor';
+      return value === 'editor' ? 'editor' : 'mux';
     } catch {
-      return 'editor';
+      return 'mux';
     }
   }
 

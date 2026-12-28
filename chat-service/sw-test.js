@@ -488,7 +488,7 @@ for (const hostile of ['//elsewhere.example/', 'https://elsewhere.example/', 'ja
 // ------------------------------------------------- a device that chose the mux
 /*
  * Where a tap lands is the device's choice, read at the moment of the tap. Unset is
- * the editor, as it always was; 'mux' takes the notification's mux address; and a
+ * the Mux, which goes to the conversation's pane; 'editor' takes the project's window; and a
  * notification with no mux address — the test one, a transcript outside any project,
  * one sent before the choice existed — still goes somewhere useful.
  */
@@ -500,15 +500,15 @@ for (const hostile of ['//elsewhere.example/', 'https://elsewhere.example/', 'ja
     muxUrl: '/chat/mux?project=demo&slot=2&session=S1',
   };
   let log = await tap(data);
-  ok(`a device that never chose landed on ${JSON.stringify(log.opened)}, not the editor`,
-    log.opened[0] === data.url);
+  ok(`a device that never chose landed on ${JSON.stringify(log.opened)}, not the mux`,
+    log.opened[0] === data.muxUrl);
   log = await tap(data, { opens: 'editor' });
   ok(`a device that chose the editor landed on ${JSON.stringify(log.opened)}`, log.opened[0] === data.url);
   log = await tap(data, { opens: 'mux' });
   ok(`a device that chose the mux landed on ${JSON.stringify(log.opened)}`, log.opened[0] === data.muxUrl);
   log = await tap(data, { opens: 'nonsense' });
-  ok(`an unreadable choice landed on ${JSON.stringify(log.opened)} rather than the editor`,
-    log.opened[0] === data.url);
+  ok(`an unreadable choice landed on ${JSON.stringify(log.opened)} rather than the mux`,
+    log.opened[0] === data.muxUrl);
 
   log = await tap({ ...data, muxUrl: null }, { opens: 'mux' });
   ok(`a notification with no mux address, on a mux device, opened ${JSON.stringify(log.opened)} — ` +
