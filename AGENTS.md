@@ -1201,6 +1201,10 @@ pane is one more tmux client. What follows from that:
   it is listed, and never starts one. A `claude` outside tmux cannot be moved, so
   `/api/tasks/open` starts `claude --resume <id>` in a session of its own, with
   `--fork-session` while the original lives: two writers of one transcript diverge.
+- **`mux.js` draws saved panes before the box has answered anything**, so what comes from a
+  request (`state.tasks`, `state.groups`) is null at that point, and an exception there
+  stops the whole page, Settings and its Update button included. `mux-test.js` boots every
+  kind of saved pane against a server that never answers; a new kind goes in that list.
 - **A session's tmux windows are tabs under the pane's header**, when it has more than one.
   `/api/tasks` lists them and `/api/tasks/window` selects one by its id (`@3`), checked to
   be that session's own. It is tmux's `select-window`, so every client attached to the

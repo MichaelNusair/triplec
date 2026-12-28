@@ -1479,6 +1479,25 @@ console.log('mux.features.*: each optional part can be turned off');
   w.close();
 }
 
+console.log('panes saved from last time, before the box has answered');
+for (const kept of [{ kind: 'terminal', project: 'demo', slot: 0, cwd: '/p/demo' }, { kind: 'shell', project: 'demo', slot: 0, cwd: '/p/demo' }, { kind: 'session', session: 'mine', cwd: 'session:mine' }]) {
+  const dom = new JSDOM(readFileSync(join(here, 'public', 'mux.html'), 'utf8'), {
+    runScripts: 'outside-only', url: 'https://claude.example.com/chat/mux',
+  });
+  const w = dom.window;
+  w.fetch = () => new Promise(() => {});
+  w.localStorage.setItem('triplec-mux', JSON.stringify({ layout: 2, expanded: ['/other'], panes: [kept] }));
+  let error = null;
+  try {
+    w.eval(readFileSync(join(here, 'public', 'mux.js'), 'utf8'));
+  } catch (err) {
+    error = err;
+  }
+  check(`a ${kept.kind} pane is drawn, and the empty one beside it`, !error && w.document.querySelectorAll('.mux-pane').length === 2
+    && w.document.querySelector('[data-act="back"]').hidden, error?.stack?.slice(0, 200) || '');
+  w.close();
+}
+
 console.log('a sidebar that is rearranged, and the x that ends a session');
 {
   const dom = new JSDOM(readFileSync(join(here, 'public', 'mux.html'), 'utf8'), {
