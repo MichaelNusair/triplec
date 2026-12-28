@@ -58,6 +58,7 @@ import { registryState } from './projects.js';
 import { groupsState, listGroups, saveGroups } from './groups.js';
 import { ensureSlot, slotOf } from './slots.js';
 import { LIMITS, applyLimits } from './limits.js';
+import { layoutStore } from './layout.js';
 import { startLoadSampler } from './load.js';
 import { browserStatus, novncFile, openInBrowser, resizeBrowser, restartBrowser, serveBrowser } from './browser.js';
 import { serveVideo, videoAvailable } from './browser-video.js';
@@ -141,7 +142,7 @@ function routeFeature(pathname) {
   if (pathname === '/mux' || pathname === '/mux.html' || pathname === '/term' || pathname === '/term.html'
     || pathname.startsWith('/vendor/') || pathname === '/api/slots' || pathname.startsWith('/api/slots/')
     || pathname === '/ws/term' || pathname === '/api/term/paste' || pathname === '/api/term/run' || pathname === '/api/term/screens'
-    || pathname === '/api/tasks' || pathname === '/api/tasks/open' || pathname === '/api/groups') return 'mux';
+    || pathname === '/api/tasks' || pathname === '/api/tasks/open' || pathname === '/api/groups' || pathname === '/api/mux/layout') return 'mux';
   if (pathname === '/admin' || pathname === '/admin.html' || pathname.startsWith('/api/admin/')) return 'admin';
   if (pathname === '/api/projects/remove') return 'retire';
   if (pathname.startsWith('/editor') || pathname.startsWith('/p/') || pathname === '/editor') return 'editor';
@@ -725,6 +726,30 @@ const server = http.createServer(async (req, res) => {
       try {
         const body = JSON.parse((await readBody(req, 8 * 1024)).toString() || '{}');
         json(res, 200, await openTask({ sessionId: body?.sessionId, cwd: body?.cwd }));
+      } catch (err) {
+        json(res, err instanceof SyntaxError ? 400 : err.status || 500, { error: err.message });
+      }
+      return;
+    }
+
+    // The layout every device that has not detached itself shares. See layout.js.
+    if (pathname === '/api/mux/layout' && req.method === 'GET') {
+      const rev = url.searchParams.get('rev');
+      if (rev === null) {
+        json(res, 200, await layoutStore.get());
+        return;
+      }
+      // Held until the layout is no longer the one the device has, so a change on
+      // the laptop is on the phone at once and an idle page asks twice a minute.
+      const gone = new AbortController();
+      res.on('close', () => gone.abort());
+      const now = await layoutStore.waitFor({ id: url.searchParams.get('id') || '', rev: Number(rev) }, gone.signal);
+      if (!gone.signal.aborted) json(res, 200, now);
+      return;
+    }
+    if (pathname === '/api/mux/layout' && req.method === 'POST') {
+      try {
+        json(res, 200, await layoutStore.patch(JSON.parse((await readBody(req, 64 * 1024)).toString() || '{}')));
       } catch (err) {
         json(res, err instanceof SyntaxError ? 400 : err.status || 500, { error: err.message });
       }

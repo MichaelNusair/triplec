@@ -64,8 +64,10 @@
     for (const [, key, n] of raw.matchAll(/(slots|panes|workspaces|lagSeconds)=(\d+)/g)) {
       if (Number(n) >= 1) out[key] = Number(n);
     }
-    for (const [, key, on] of raw.matchAll(/(slotTerminals|show\.\w+|features\.\w+)=([01])/g)) {
+    for (const [, key, on] of raw.matchAll(/(slotTerminals|syncLayout|show\.\w+|features\.\w+)=([01])/g)) {
       if (key === 'slotTerminals') out.slotTerminals = on === '1';
+      // Absent, the server has no layout of its own to share: see "one layout" below.
+      else if (key === 'syncLayout') out.syncLayout = on === '1';
       else if (key.startsWith('show.')) out.show[key.slice('show.'.length)] = on === '1';
       else out.features[key.slice('features.'.length)] = on === '1';
     }
@@ -196,12 +198,26 @@
     } catch {
       /* private mode: the layout is lost on reload, the conversations are not */
     }
+    saveWindow();
+    pushLayout();
+  }
+
+  /** What belongs to this window alone: the page of panes it shows, and its focus. */
+  function saveWindow() {
     try {
       sessionStorage.setItem(STORE_KEY, JSON.stringify({ layout: state.layout, first: state.first, focus: state.focus }));
     } catch {
       /* this window's view falls back to the laptop's */
     }
   }
+
+  const readStored = (key) => {
+    try {
+      return JSON.parse(localStorage.getItem(key) || 'null');
+    } catch {
+      return null;
+    }
+  };
 
   /** A pane as saved, made whole: the browser, a slot, or empty. */
   function paneFrom(s) {
@@ -234,7 +250,10 @@
     } catch {
       mine = null;
     }
-    state.layout = LAYOUTS[mine?.layout] ? Number(mine.layout) : LAYOUTS[saved?.layout] ? Number(saved.layout) : LAYOUTS[2] ? 2 : 1;
+    // A window's own count of panes is for a device keeping its own layout. Shared,
+    // the count is part of what is shared, and only the page shown is the window's.
+    const own = syncing() ? null : mine;
+    state.layout = LAYOUTS[own?.layout] ? Number(own.layout) : LAYOUTS[saved?.layout] ? Number(saved.layout) : LAYOUTS[2] ? 2 : 1;
     state.first = firstFor(Number(mine?.first) || 0);
     state.expanded = new Set(Array.isArray(saved?.expanded) ? saved.expanded : []);
     state.alerts = Boolean(saved?.alerts) && 'Notification' in window && Notification.permission === 'granted';
@@ -259,6 +278,12 @@
     } catch {
       return;
     }
+    // Sharing a layout, the window follows all of it: the count of panes too.
+    if (syncing()) applyShared(saved);
+    else applyPanes(saved);
+  }
+
+  function applyPanes(saved) {
     if (!Array.isArray(saved?.panes)) return;
     let changed = false;
     for (let i = 0; i < PANES; i++) {
@@ -276,6 +301,245 @@
     if (!changed) return;
     renderGrid();
     renderSidebar();
+  }
+
+  // --- one layout, on every device --------------------------------------------
+  /*
+   * The box keeps a copy of the layout (chat-service/layout.js), and a device that
+   * shares it shows the same thing as every other: open a feature in pane 2 on the
+   * phone and it is in pane 2 on the laptop. What is shared is what is in each pane,
+   * how many are on screen, which projects are opened out and what a + opens. Which
+   * page of panes a window shows, its focus and its alerts stay its own.
+   *
+   * Sharing is the default (`mux.syncLayout`), and one device can step out of it with
+   * the Layout switch in the sidebar: it keeps what it has and goes its own way, and
+   * the others are not touched. Stepping back in takes the shared layout as it is now.
+   *
+   * localStorage stays the page's own memory, so nothing else here changes. Beside
+   * it is the box's copy as this browser last merged it (SYNC_KEY). What differs
+   * between the two is what this device changed and the box has not heard, and that
+   * difference, never the whole layout, is what is sent. So a phone that wakes up
+   * with a day-old layout sends nothing and takes the laptop's, and two devices
+   * changing different panes at once both land.
+   */
+  const SYNC_KEY = 'triplec-mux-synced';
+  const SYNC_CHOICE_KEY = 'triplec-mux-sync';
+  // A server that says nothing of it has no copy to share: an old one, or a test.
+  const SYNC_OFFERED = LIMITS.syncLayout !== undefined;
+  function syncing() {
+    if (!SYNC_OFFERED) return false;
+    let choice = null;
+    try {
+      choice = localStorage.getItem(SYNC_CHOICE_KEY);
+    } catch {
+      /* no storage, no choice: the deployment's default */
+    }
+    return choice === 'on' || (choice !== 'off' && LIMITS.syncLayout);
+  }
+
+  /** The shared part of a layout, the page's or the box's, in one comparable shape. */
+  function sharedOf(stored) {
+    const pane = (raw) => {
+      const p = paneFrom(raw);
+      return p.cwd ? JSON.stringify(paneRecord(p)) : 'null';
+    };
+    return {
+      layout: LAYOUTS[stored?.layout] ? Number(stored.layout) : null,
+      expanded: JSON.stringify(Array.isArray(stored?.expanded) ? [...new Set(stored.expanded)].sort() : []),
+      newKind: NEW_KINDS.includes(stored?.newKind) ? stored.newKind : 'terminal',
+      newAgent: agentOf(stored?.newAgent),
+      panes: Array.from({ length: PANES }, (_, i) => pane(stored?.panes?.[i])),
+    };
+  }
+  const SHARED_FIELDS = ['layout', 'expanded', 'newKind', 'newAgent'];
+
+  /** What `local` has that `base` does not, as the change to send. Null when nothing. */
+  function layoutPatch(local, base) {
+    const [mine, theirs] = [sharedOf(local), sharedOf(base)];
+    const set = {};
+    for (const key of SHARED_FIELDS) {
+      if (mine[key] === theirs[key] || mine[key] === null) continue;
+      set[key] = key === 'expanded' ? JSON.parse(mine[key]) : mine[key];
+    }
+    const panes = {};
+    mine.panes.forEach((p, i) => {
+      if (p !== theirs.panes[i]) panes[i] = JSON.parse(p);
+    });
+    return Object.keys(set).length || Object.keys(panes).length ? { set, panes } : null;
+  }
+
+  /** Put a stored layout on screen: the panes, and everything else that is shared. */
+  function applyShared(stored) {
+    if (!stored) return;
+    applyPanes(stored);
+    const next = sharedOf(stored);
+    let changed = false;
+    if (next.expanded !== sharedOf({ expanded: [...state.expanded] }).expanded) {
+      state.expanded = new Set(JSON.parse(next.expanded));
+      changed = true;
+    }
+    if (next.newKind !== state.newKind || next.newAgent !== state.newAgent) {
+      state.newKind = next.newKind;
+      state.newAgent = next.newAgent;
+      changed = true;
+    }
+    if (next.layout && next.layout !== state.layout) showPanes(next.layout, state.first, { remote: true });
+    else if (changed) {
+      renderGrid();
+      renderSidebar();
+    }
+  }
+
+  // The newest copy this page has had from the box, whatever storage kept of it.
+  let seenLayout = null;
+  // Nothing is sent before the box has been heard from once: until then there is no
+  // telling a change made here from a layout that is simply old.
+  let layoutHeard = false;
+  let layoutRound = 0;
+  let layoutAsk = null;
+  let layoutSending = false;
+  let layoutSendAgain = false;
+  let layoutRetry = null;
+  // The last change sent that the box said changed nothing, so it is not sent twice.
+  let layoutMoot = null;
+
+  /** Take the box's copy: merge it under what this device changed, and show it. */
+  function receiveLayout(answer) {
+    if (typeof answer?.id !== 'string' || !Number.isInteger(answer.rev)) return false;
+    const had = readStored(SYNC_KEY);
+    const local = readStored(STORE_KEY) || {};
+    const known = had?.id === answer.id;
+    if (known && answer.rev < had.rev) return true; // an older answer, overtaken
+    seenLayout = { id: answer.id, rev: answer.rev };
+    layoutHeard = true;
+    let merged = local;
+    if (!known || answer.rev !== had.rev) {
+      layoutMoot = null;
+      if (answer.state) {
+        // What this device changed since the copy it knew stays; the rest is the
+        // box's. A copy it never knew (first time, or back from its own layout) has
+        // nothing of this device's in it yet, so all of it is taken.
+        const base = sharedOf(known ? had.state : local);
+        const [mine, theirs] = [sharedOf(local), sharedOf(answer.state)];
+        merged = { ...local };
+        for (const key of SHARED_FIELDS) {
+          if (mine[key] !== base[key] || theirs[key] === null) continue;
+          merged[key] = key === 'expanded' ? JSON.parse(theirs[key]) : theirs[key];
+        }
+        merged.panes = mine.panes.map((p, i) => JSON.parse(p === base.panes[i] ? theirs.panes[i] : p));
+      }
+      try {
+        localStorage.setItem(STORE_KEY, JSON.stringify(merged));
+        localStorage.setItem(SYNC_KEY, JSON.stringify(answer));
+      } catch {
+        /* no storage: this page still follows, and a reload starts from the box's */
+      }
+    }
+    // Also when another window of this browser merged it first: this one has not shown it.
+    applyShared(merged);
+    pushLayout();
+    return true;
+  }
+
+  /** Send what this device changed. One at a time; a change made meanwhile goes next. */
+  async function pushLayout() {
+    if (!syncing() || !layoutHeard) return;
+    if (layoutSending) {
+      layoutSendAgain = true;
+      return;
+    }
+    const patch = layoutPatch(readStored(STORE_KEY), readStored(SYNC_KEY)?.state);
+    const body = patch && JSON.stringify(patch);
+    if (!body || body === layoutMoot) return;
+    clearTimeout(layoutRetry);
+    layoutSending = true;
+    let retry = false;
+    try {
+      // Not through api(): a late answer here is not one the page needs explained.
+      const res = await fetch('/api/mux/layout', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body,
+      });
+      if (res.ok) {
+        layoutMoot = body;
+        receiveLayout(await res.json());
+      } else if (res.status >= 500) retry = true;
+      else if (res.status !== 401) console.warn(`mux: the box refused a layout change (${res.status})`);
+    } catch {
+      retry = true;
+    } finally {
+      layoutSending = false;
+    }
+    if (retry) layoutRetry = setTimeout(pushLayout, 3000);
+    else if (layoutSendAgain) {
+      layoutSendAgain = false;
+      pushLayout();
+    }
+  }
+
+  /**
+   * Follow the box's copy: once now, then a request the server holds until the layout
+   * changes (or half a minute), so another device's change is here as it is made.
+   */
+  async function followLayout() {
+    const round = ++layoutRound;
+    layoutAsk?.abort();
+    if (!syncing()) return;
+    let fails = 0;
+    let first = true;
+    while (round === layoutRound) {
+      layoutAsk = new AbortController();
+      const held = first || !seenLayout ? '' : `?id=${encodeURIComponent(seenLayout.id)}&rev=${seenLayout.rev}`;
+      try {
+        const res = await fetch(`/api/mux/layout${held}`, { credentials: 'same-origin', signal: layoutAsk.signal });
+        if (round !== layoutRound) return;
+        // Signed out: the page's other reads send it to the login, and it starts again.
+        if (res.status === 401) return;
+        if (!res.ok || !receiveLayout(await res.json())) throw new Error('no layout');
+        first = false;
+        fails = 0;
+      } catch {
+        if (round !== layoutRound) return;
+        fails += 1;
+        await new Promise((resolve) => { setTimeout(resolve, Math.min(30000, 1000 * 2 ** fails)); });
+      }
+    }
+  }
+
+  function paintSync() {
+    const row = $('#mux-sync');
+    if (!row) return;
+    row.hidden = !SYNC_OFFERED;
+    const on = syncing();
+    for (const button of row.querySelectorAll('[data-sync]')) {
+      const active = (button.dataset.sync === 'on') === on;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+  }
+
+  /** This device joins the shared layout, or leaves it with what it is showing. */
+  function setSync(on) {
+    if (on === syncing()) return;
+    try {
+      localStorage.setItem(SYNC_CHOICE_KEY, on ? 'on' : 'off');
+      // Coming back, nothing here is a change to send: the shared layout is taken whole.
+      localStorage.removeItem(SYNC_KEY);
+    } catch {
+      toast('This browser keeps no storage, so the choice cannot be remembered.');
+      return;
+    }
+    startSync();
+    say(on
+      ? 'This device shows the shared layout again, and what you change here changes it everywhere.'
+      : 'This device keeps its own layout now. Your other devices are not touched.', 5000);
+  }
+
+  function startSync() {
+    layoutHeard = false;
+    seenLayout = null;
+    layoutMoot = null;
+    paintSync();
+    followLayout();
   }
 
   const paneCount = () => LAYOUTS[state.layout][0] * LAYOUTS[state.layout][1];
@@ -2917,14 +3181,14 @@
    * off the screen keep their place in the layout, so going back brings them back.
    * What was in them never stopped.
    */
-  function showPanes(layout, first) {
+  function showPanes(layout, first, { remote = false } = {}) {
     const before = new Set(visibleRange());
     const wasShown = new Set(visiblePanes().map((p) => p.project));
     state.layout = layout;
     state.first = firstFor(first);
     const now = new Set(visibleRange());
     const hidden = [...before].filter((i) => !now.has(i) && state.panes[i].cwd).length;
-    if (hidden) say(`${hidden} pane${hidden === 1 ? '' : 's'} off screen — still running, and back when you show them again.`);
+    if (hidden && !remote) say(`${hidden} pane${hidden === 1 ? '' : 's'} off screen — still running, and back when you show them again.`);
     for (const [i, pane] of state.panes.entries()) {
       if (now.has(i)) continue;
       pane.el?.remove();
@@ -2932,7 +3196,10 @@
       pane.frame = null;
     }
     if (!now.has(state.focus)) state.focus = state.first;
-    save();
+    // Another device's choice is already saved, by whoever brought it here. Saving
+    // this window's panes over it would put back what that device just changed.
+    if (remote) saveWindow();
+    else save();
     renderGrid();
     renderSidebar();
     // A project just brought on screen has not been polled while it was off it.
@@ -2996,7 +3263,13 @@
 
   window.addEventListener('storage', (e) => {
     if (e.key === STORE_KEY) syncFromStorage(e.newValue);
+    // Another window of this browser pressed the Layout switch: it is the device's.
+    if (e.key === SYNC_CHOICE_KEY) startSync();
   });
+
+  for (const button of document.querySelectorAll('[data-sync]')) {
+    button.addEventListener('click', () => setSync(button.dataset.sync === 'on'));
+  }
 
   for (const button of document.querySelectorAll('[data-kind]')) {
     button.addEventListener('click', () => {
@@ -3174,6 +3447,12 @@
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') pollLoad();
   });
+  // The layout the other devices share. Asked again on coming back to the page: a
+  // phone that slept has a request that died with the radio, and a day-old layout.
+  startSync();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') followLayout();
+  });
   setInterval(() => {
     if (document.visibilityState === 'visible') pollSlots();
   }, SLOTS_POLL_MS);
@@ -3183,7 +3462,7 @@
 
   // For mux-test.js, which drives this in jsdom without a server behind it.
   window.__muxForTest = {
-    state, openIn, closePane, focusPane, showPanes, swapPanes, syncFromStorage, flag, renderGrid, renderSidebar, frameSrc, startIn, paneCount,
+    state, openIn, closePane, focusPane, showPanes, swapPanes, syncFromStorage, syncing, setSync, receiveLayout, layoutPatch, followLayout, flag, renderGrid, renderSidebar, frameSrc, startIn, paneCount,
     newInFreeSlot, newInProject, switchKind, pollTerminals, pollSlots, polledProjects, openSide, closeSide, listen, arrive, arrivalFrom,
     readOpens, writeOpens, openBrowser, openTask, openSession, pollTasks, pollVersion, pollScreens, endSession, groupOf, moveTask,
     api, pending, lateText, lateParts, paintLate, pollLoad, setLastLoad: (v) => { lastLoad = v; },

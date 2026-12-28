@@ -230,7 +230,7 @@ const DEFAULTS = {
    * workspaces — full clones of one repository on a branch of their own, counting
    * the original. Ceilings, not quotas: a slot is made on first use and a workspace
    * only when asked for. Lowering one hides what is above it and deletes nothing.
-   * `slotTerminals` and `show` are how it behaves and what it says.
+   * `slotTerminals`, `syncLayout` and `show` are how it behaves and what it says.
    *
    * Ranges and the one definition are in scripts/mux-config.mjs, shared with a host
    * install. It reaches the box in the payload, like `browser`, and the box applies

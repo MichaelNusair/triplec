@@ -1083,7 +1083,7 @@ console.log('the deployment decides how much of the Mux there is');
   const boot = readFileSync(join(here, '..', 'infra', 'userdata', 'bootstrap.sh'), 'utf8');
   check('bootstrap.sh hands all three to the chat service',
     ['SLOTS', 'PANES', 'WORKSPACES'].every((k) => boot.includes(`Environment=TRIPLEC_MUX_${k}=$MUX_${k}`)));
-  check('…and every switch', ['LAG_SECONDS', 'SLOT_TERMINALS', ...Object.keys(DEFAULTS.show).map((k) => `SHOW_${k.toUpperCase()}`),
+  check('…and every switch', ['LAG_SECONDS', 'SLOT_TERMINALS', 'SYNC_LAYOUT', ...Object.keys(DEFAULTS.show).map((k) => `SHOW_${k.toUpperCase()}`),
     ...Object.keys(DEFAULTS.features).map((k) => `FEATURE_${k.toUpperCase()}`)]
     .every((k) => boot.includes(`Environment=TRIPLEC_MUX_${k}=$MUX_${k}`)));
   check('…each read from the payload, false included', Object.keys(DEFAULTS.features)

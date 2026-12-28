@@ -1067,11 +1067,27 @@ change, and follows the other window's saves through the `storage` event, so two
 windows never undo each other. ⇄ in a pane's header (or Alt+Shift+N) swaps it one
 for one with any pane, one in the other window included.
 
+**One layout on every device.** What is in each pane, how many are on screen, which
+projects are opened out and what a `+` opens are kept on the box
+(`chat-service/layout.js`, `/api/mux/layout`, a file under `CLAUDE_HOME/mux`), so the
+phone shows what the laptop shows and a change on either is on the other as it is
+made. It is one file per deployment: two deployments share nothing. localStorage is
+still the page's own memory; beside it is the box's copy as that browser last merged
+it (`triplec-mux-synced`), and a device sends only the difference between the two,
+as a patch of fields and panes, never the whole layout. That is what lets a phone
+wake with a day-old layout and take the current one rather than put its own back.
+It follows with a `GET` the server holds until the layout changes. The page a window
+shows, its focus and its alerts stay the window's. `mux.syncLayout` (on by default)
+is only where a device starts: the **Layout** switch in the sidebar, **Synced** or
+**This device**, is that device's own choice. A device that steps out keeps what it
+has and neither sends nor follows; stepping back in takes the shared layout whole.
+`layout-test.js` drives two devices against one store.
+
 **On a phone** (≤760px) it is one pane at a time:
 mux.css hides every pane but the focused one, the sidebar becomes a drawer behind ☰,
 and `renderTabs` puts a tab per pane in a bar on top. Which panes exist is still the
-layout's, and the layout is per device (localStorage), so a phone's never touches a
-laptop's. Opening something there does not hand the frame the keyboard. Nothing in
+layout's, and the layout is the one every device shares (below), so the phone has a
+tab for each pane the laptop shows. Opening something there does not hand the frame the keyboard. Nothing in
 that is a desktop rule: the desktop styles are untouched, and a touch screen only
 adds `@media (hover: none)`, which shows the slot rows' hover-only `+`.
 

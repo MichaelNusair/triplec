@@ -59,7 +59,7 @@ fi
 # this keeps only digits anyway, because each lands in a unit file. Empty means the
 # chat service's own default.
 MUX_SLOTS="" MUX_PANES="" MUX_WORKSPACES=""
-MUX_LAG_SECONDS="" MUX_SLOT_TERMINALS="" MUX_SHOW_LAG="" MUX_SHOW_PROGRESS="" MUX_SHOW_NOTES="" MUX_SHOW_DETAILS="" MUX_SHOW_ACCOUNT=""
+MUX_LAG_SECONDS="" MUX_SLOT_TERMINALS="" MUX_SYNC_LAYOUT="" MUX_SHOW_LAG="" MUX_SHOW_PROGRESS="" MUX_SHOW_NOTES="" MUX_SHOW_DETAILS="" MUX_SHOW_ACCOUNT=""
 MUX_FEATURE_KEEP="" MUX_FEATURE_SCREENS="" MUX_FEATURE_GROUPS="" MUX_FEATURE_MINIMIZE=""
 if [ -f /opt/claude-web/deployment/config.json ] && command -v jq >/dev/null; then
   MUX_SLOTS="$(jq -r '.mux.slots // empty' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
@@ -68,6 +68,7 @@ if [ -f /opt/claude-web/deployment/config.json ] && command -v jq >/dev/null; th
   # Not `// empty`, which drops a false as if it were missing.
   MUX_LAG_SECONDS="$(jq -r '.mux.lagSeconds | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
   MUX_SLOT_TERMINALS="$(jq -r '.mux.slotTerminals | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
+  MUX_SYNC_LAYOUT="$(jq -r '.mux.syncLayout | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
   MUX_SHOW_LAG="$(jq -r '.mux.show.lag | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
   MUX_SHOW_PROGRESS="$(jq -r '.mux.show.progress | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
   MUX_SHOW_NOTES="$(jq -r '.mux.show.notes | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
@@ -1686,6 +1687,7 @@ Environment=TRIPLEC_MUX_PANES=$MUX_PANES
 Environment=TRIPLEC_MUX_WORKSPACES=$MUX_WORKSPACES
 Environment=TRIPLEC_MUX_LAG_SECONDS=$MUX_LAG_SECONDS
 Environment=TRIPLEC_MUX_SLOT_TERMINALS=$MUX_SLOT_TERMINALS
+Environment=TRIPLEC_MUX_SYNC_LAYOUT=$MUX_SYNC_LAYOUT
 Environment=TRIPLEC_MUX_SHOW_LAG=$MUX_SHOW_LAG
 Environment=TRIPLEC_MUX_SHOW_PROGRESS=$MUX_SHOW_PROGRESS
 Environment=TRIPLEC_MUX_SHOW_NOTES=$MUX_SHOW_NOTES

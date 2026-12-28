@@ -17,6 +17,11 @@
  *                  worktree is Claude's own way to split up its work, a project has
  *                  one terminal in its checkout, and a second one is a workspace. On:
  *                  standing slots, made with the project and opened from the sidebar.
+ *   syncLayout     whether a device starts out sharing the deployment's layout: what
+ *                  is in which pane and how many are on screen follow you from the
+ *                  laptop to the phone. On by default. Off, each device starts with
+ *                  its own. Either way one device can change its mind, with the
+ *                  button in the Mux's sidebar.
  *   lagSeconds     how late an answer is before the "waiting for the server" banner
  *   show.*         which messages the Mux shows. Errors are always shown.
  *     lag            the "waiting for the server" banner
@@ -49,6 +54,7 @@ export const MUX_DEFAULTS = {
   workspaces: 5,
   lagSeconds: 4,
   slotTerminals: false,
+  syncLayout: true,
   show: { lag: true, progress: true, notes: true, details: true, account: true },
   features: { keep: true, screens: true, groups: true, minimize: true },
 };
@@ -85,6 +91,7 @@ export function muxErrors(mux, at = 'mux') {
     if (value !== undefined && typeof value !== 'boolean') errors.push([key, `must be true or false. Got ${JSON.stringify(value)}`]);
   };
   bool(mux.slotTerminals, `${at}.slotTerminals`);
+  bool(mux.syncLayout, `${at}.syncLayout`);
   for (const group of ['show', 'features']) {
     if (mux[group] === undefined) continue;
     if (!mux[group] || typeof mux[group] !== 'object' || Array.isArray(mux[group])) errors.push([`${at}.${group}`, 'must be an object']);

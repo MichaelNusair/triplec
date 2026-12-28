@@ -1,7 +1,7 @@
 /**
  * How much of the Mux this deployment offers — slots per project, panes,
- * workspaces per repository — whether slots are opened by people, which messages
- * it shows, and which of its optional parts it has. The `mux` key of the deployment's config, whose
+ * workspaces per repository — whether slots are opened by people, whether devices
+ * share one layout, which messages it shows, and which of its optional parts it has. The `mux` key of the deployment's config, whose
  * defaults and bounds are scripts/mux-config.mjs; it reaches this service as
  * the TRIPLEC_MUX_* variables below (bootstrap.sh on
  * AWS, deploy/host/config.mjs on a host install).
@@ -19,6 +19,7 @@ export const DEFAULTS = {
   workspaces: 5,
   lagSeconds: 4,
   slotTerminals: false,
+  syncLayout: true,
   show: { lag: true, progress: true, notes: true, details: true, account: true },
   features: { keep: true, screens: true, groups: true, minimize: true },
 };
@@ -58,6 +59,7 @@ export function readLimits(env = process.env, log = console.warn) {
     }
   }
   out.slotTerminals = readFlag(env, 'TRIPLEC_MUX_SLOT_TERMINALS', DEFAULTS.slotTerminals, log);
+  out.syncLayout = readFlag(env, 'TRIPLEC_MUX_SYNC_LAYOUT', DEFAULTS.syncLayout, log);
   out.show = Object.fromEntries(Object.entries(DEFAULTS.show).map(([key, fallback]) => [
     key, readFlag(env, `TRIPLEC_MUX_SHOW_${key.toUpperCase()}`, fallback, log),
   ]));
@@ -74,6 +76,7 @@ export function applyLimits(html, limits = LIMITS) {
   const value = [
     ...['slots', 'panes', 'workspaces', 'lagSeconds'].filter((k) => limits[k] !== undefined).map((k) => `${k}=${limits[k]}`),
     ...(limits.slotTerminals === undefined ? [] : [`slotTerminals=${Number(limits.slotTerminals)}`]),
+    ...(limits.syncLayout === undefined ? [] : [`syncLayout=${Number(limits.syncLayout)}`]),
     ...Object.entries(limits.show || {}).map(([k, on]) => `show.${k}=${Number(on)}`),
     ...Object.entries(limits.features || {}).map(([k, on]) => `features.${k}=${Number(on)}`),
   ].join(' ');

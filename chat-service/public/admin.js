@@ -401,7 +401,7 @@ const SCOPE_NOTE = {
  * A tab with no key in this deployment (AWS and a host install differ) is not drawn.
  */
 const TABS = [
-  { id: 'mux', title: 'Sessions', about: 'How work is laid out on the Mux.', match: /^(mux\.(slotTerminals|workspaces|slots|panes))$/ },
+  { id: 'mux', title: 'Sessions', about: 'How work is laid out on the Mux.', match: /^(mux\.(slotTerminals|syncLayout|workspaces|slots|panes))$/ },
   { id: 'messages', title: 'Messages', about: 'What the Mux tells you. Errors are always shown.', match: /^mux\./ },
   { id: 'claude', title: 'Claude', about: 'The model and how much it may do by itself.', match: /^(claude\..*|defaultModel|permissionMode|effortLevel)$/ },
   { id: 'updates', title: 'Updates', about: 'How this box keeps itself up to date.', match: /^autoUpdate\./ },
@@ -419,6 +419,7 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const CHOICES = {
   'autoUpdate.mode': [['off', 'Off'], ['notify', 'Tell me, don\'t install'], ['install', 'Install by itself']],
   'mux.slotTerminals': [[false, 'Its own clone (recommended)'], [true, 'A worktree slot']],
+  'mux.syncLayout': [[true, 'Shares one layout with your other devices'], [false, 'Keeps a layout of its own']],
   'claude.authMode': [['login', 'Claude login'], ['bedrock', 'Amazon Bedrock'], ['vertex', 'Google Vertex AI'], ['apiKey', 'API key']],
   'claude.permissionMode': ['manual', 'acceptEdits', 'auto', 'plan', 'dontAsk', 'bypassPermissions'].map((v) => [v, v]),
   permissionMode: ['default', 'acceptEdits', 'plan', 'bypassPermissions'].map((v) => [v, v]),
@@ -430,6 +431,7 @@ const CHOICES = {
 /** What each key is, in words. One not here is shown by its own name. */
 const WORDS = {
   'mux.slotTerminals': ['A second session opens in', 'Features keep people\'s sessions apart and leave worktrees to Claude. Slots are the older way: numbered worktrees you open yourself.'],
+  'mux.syncLayout': ['A device', 'The layout is what is in each pane and how many are on screen. Shared, the phone shows what the laptop shows. Any one device can still switch with the Synced button in the Mux\'s sidebar.'],
   'mux.workspaces': ['Clones per repository', 'The project itself plus its features.'],
   'mux.slots': ['Slots per project', 'Only used when a second session opens in a slot.'],
   'mux.panes': ['Panes', 'How many terminals the Mux can hold, across all its windows.'],

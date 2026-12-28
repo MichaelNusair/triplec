@@ -74,6 +74,14 @@
        window per monitor, 1–3 on one and 4–6 on the other. -->
   <div class="mux-layouts mux-pages" id="mux-pages" role="group" aria-label="Panes in this window" hidden></div>
 
+  <!-- Whether this device shows the layout the others do, or one of its own. Hidden
+       until mux.js knows the server keeps one. See "one layout" in mux.js. -->
+  <div class="mux-kinds" id="mux-sync" role="group" aria-label="This device's layout" hidden>
+    <span class="mux-kinds-label">Layout</span>
+    <button type="button" data-sync="on" title="This device shows the same panes as your other devices, and what you change here changes there">Synced</button>
+    <button type="button" data-sync="off" title="This device keeps its own panes. Your other devices are not touched, and Synced brings the shared layout back">This device</button>
+  </div>
+
   <!-- What a + opens: a terminal with the real Claude Code CLI — or Codex's — in
        the tmux session `cc` keeps for that slot, or a shell, a bare bash in the slot
        in a tmux session of its own beside the agent's. -->
