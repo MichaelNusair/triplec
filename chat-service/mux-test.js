@@ -1064,7 +1064,7 @@ console.log('the deployment decides how much of the Mux there is');
   const chosen = read({ TRIPLEC_MUX_SLOT_TERMINALS: 'true', TRIPLEC_MUX_SHOW_LAG: '0', TRIPLEC_MUX_SHOW_NOTES: 'false', TRIPLEC_MUX_LAG_SECONDS: '9' });
   check('…and each can be chosen', chosen.slotTerminals && !chosen.show.lag && !chosen.show.notes && chosen.lagSeconds === 9, JSON.stringify(chosen));
   check('every optional part of the Mux is on unless turned off', Object.values(DEFAULTS.features).every((on) => on === true)
-    && JSON.stringify(Object.keys(DEFAULTS.features)) === JSON.stringify(['keep', 'screens', 'groups', 'minimize']));
+    && JSON.stringify(Object.keys(DEFAULTS.features)) === JSON.stringify(['keep', 'screens', 'groups', 'minimize', 'twice']));
   const off = read({ TRIPLEC_MUX_FEATURE_KEEP: '0', TRIPLEC_MUX_FEATURE_GROUPS: 'false' });
   check('…and each is turned off by its own variable', !off.features.keep && !off.features.groups && off.features.screens && off.features.minimize,
     JSON.stringify(off.features));
@@ -1253,6 +1253,55 @@ console.log('Other: anything running, in a pane');
   await mux.openSession('mine');
   check('a session that has just ended opens nothing', !mux.state.panes[3].cwd);
   w.close();
+}
+
+console.log('mux.features.twice: a session already in a pane');
+{
+  const { applyLimits, DEFAULTS } = await import('./limits.js');
+  const projectPath = '/workspace/projects/demo';
+  const slotCwd = (n) => `${projectPath}/.claude/worktrees/slot-${n}`;
+  async function page(twice) {
+    const html = applyLimits(readFileSync(join(here, 'public', 'mux.html'), 'utf8'),
+      { ...DEFAULTS, slotTerminals: true, syncLayout: false, features: { ...DEFAULTS.features, screens: false, twice } });
+    const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://claude.example.com/chat/mux' });
+    const w = dom.window;
+    w.fetch = async (url) => {
+      const reply = (body) => ({ ok: true, status: 200, json: async () => body });
+      if (String(url).startsWith('/api/projects')) return reply({ projects: [{ name: 'demo', path: projectPath, sessions: [] }] });
+      if (String(url).startsWith('/api/slots')) {
+        return reply({ name: 'demo', path: projectPath, enabled: true, slots: [1, 2].map((n) => ({
+          n, name: `slot-${n}`, cwd: slotCwd(n), created: true, branch: `slot-${n}`, dirty: 0, unpushed: 0,
+          sessions: [], busy: false, held: true, elsewhere: 0, terminal: true, agent: 'claude',
+        })) });
+      }
+      return reply({});
+    };
+    w.Notification = undefined;
+    w.localStorage.setItem('triplec-mux', JSON.stringify({ layout: 2, expanded: ['demo'], panes: [
+      null, { kind: 'terminal', project: 'demo', slot: 2, cwd: slotCwd(2), title: '' },
+    ] }));
+    w.eval(readFileSync(join(here, 'public', 'mux.js'), 'utf8'));
+    await new Promise((r) => setTimeout(r, 100));
+    const mux = w.__muxForTest;
+    const pick = (n) => w.document.querySelector(`.mux-slot[data-cwd="${slotCwd(n)}"] .mux-slot-main`).click();
+    return { w, mux, pick };
+  }
+  const on = await page(true);
+  on.mux.focusPane(0);
+  on.pick(2);
+  check('picked for another pane, it opens there too', on.mux.state.panes[0].cwd === slotCwd(2) && on.mux.state.panes[1].cwd === slotCwd(2)
+    && on.mux.state.focus === 0 && Boolean(on.mux.state.panes[0].frame) && Boolean(on.mux.state.panes[1].frame));
+  const frame = on.mux.state.panes[0].frame;
+  on.pick(2);
+  check('picked for the pane it is already in, nothing is reloaded', on.mux.state.panes[0].frame === frame && on.mux.state.focus === 0);
+  on.mux.closePane(1);
+  check('…and closing one of the two leaves the other', on.mux.state.panes[0].cwd === slotCwd(2) && !on.mux.state.panes[1].cwd);
+  on.w.close();
+  const off = await page(false);
+  off.mux.focusPane(0);
+  off.pick(2);
+  check('with it off, the pane it is in is shown instead', !off.mux.state.panes[0].cwd && off.mux.state.focus === 1);
+  off.w.close();
 }
 
 console.log('mux.features.*: each optional part can be turned off');

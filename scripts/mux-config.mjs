@@ -38,6 +38,8 @@
  *                    project registry (an install without one has none either way)
  *     minimize       a pane's close button is drawn as a minimize, since it only
  *                    takes the session off screen; off, it is an ✕
+ *     twice          a session already in one pane opens in the focused pane too
+ *                    when picked in the sidebar; off, its pane is shown instead
  *
  * Each number is a ceiling, not a quota to fill: slots are made on first use and a
  * workspace only when asked for. Lowering one hides what is above it and deletes
@@ -56,7 +58,7 @@ export const MUX_DEFAULTS = {
   slotTerminals: false,
   syncLayout: true,
   show: { lag: true, progress: true, notes: true, details: true, account: true },
-  features: { keep: true, screens: true, groups: true, minimize: true },
+  features: { keep: true, screens: true, groups: true, minimize: true, twice: true },
 };
 
 /** The range each may be set to. Above these a box runs out of memory, not features. */

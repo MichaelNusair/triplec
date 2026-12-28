@@ -58,7 +58,7 @@
       slots: 10, panes: 8, workspaces: 5, lagSeconds: 4,
       slotTerminals: true,
       show: { lag: true, progress: true, notes: true, details: true, account: true },
-      features: { keep: true, screens: true, groups: true, minimize: true },
+      features: { keep: true, screens: true, groups: true, minimize: true, twice: true },
     };
     const raw = document.querySelector('meta[name="limits"]')?.content || '';
     for (const [, key, n] of raw.matchAll(/(slots|panes|workspaces|lagSeconds)=(\d+)/g)) {
@@ -510,28 +510,59 @@
     if (!row) return;
     row.hidden = !SYNC_OFFERED;
     const on = syncing();
+    // Two ways back for a device on its own: take what the others show, or have them
+    // take what this one shows.
+    const words = {
+      on: on ? ['Synced', 'This device shows the same panes as your other devices, and what you change here changes there']
+        : ['Use shared', 'Sync again: this device takes the layout your other devices show, and its own is dropped'],
+      off: ['This device', 'This device keeps its own panes. Your other devices are not touched'],
+      mine: ['Share this', 'Sync again the other way: what this device shows becomes the layout on every device'],
+    };
     for (const button of row.querySelectorAll('[data-sync]')) {
-      const active = (button.dataset.sync === 'on') === on;
+      const which = button.dataset.sync;
+      const active = which !== 'mine' && (which === 'on') === on;
+      [button.textContent, button.title] = words[which];
+      button.hidden = which === 'mine' && on;
       button.classList.toggle('active', active);
       button.setAttribute('aria-pressed', String(active));
     }
   }
 
-  /** This device joins the shared layout, or leaves it with what it is showing. */
-  function setSync(on) {
+  /**
+   * This device joins the shared layout, or leaves it with what it is showing. Joining
+   * takes the shared one; with `mine` it is the other way, and what this device shows
+   * becomes the shared one.
+   */
+  async function setSync(on, { mine = false } = {}) {
     if (on === syncing()) return;
+    let theirs = null;
+    if (on && mine) {
+      // The box's copy as it is, kept as the one this browser knows: then all that
+      // differs here is a change to send, and every window of this browser agrees.
+      try {
+        const res = await fetch('/api/mux/layout', { credentials: 'same-origin' });
+        theirs = res.ok ? await res.json() : null;
+      } catch {
+        theirs = null;
+      }
+      if (typeof theirs?.id !== 'string' || !Number.isInteger(theirs.rev)) {
+        toast('Couldn\'t reach the box, so nothing was changed. Try again.');
+        return;
+      }
+    }
     try {
+      // Taking the shared layout, nothing here is a change to send: no copy is known.
+      if (theirs) localStorage.setItem(SYNC_KEY, JSON.stringify(theirs));
+      else localStorage.removeItem(SYNC_KEY);
       localStorage.setItem(SYNC_CHOICE_KEY, on ? 'on' : 'off');
-      // Coming back, nothing here is a change to send: the shared layout is taken whole.
-      localStorage.removeItem(SYNC_KEY);
     } catch {
       toast('This browser keeps no storage, so the choice cannot be remembered.');
       return;
     }
     startSync();
-    say(on
-      ? 'This device shows the shared layout again, and what you change here changes it everywhere.'
-      : 'This device keeps its own layout now. Your other devices are not touched.', 5000);
+    say(!on ? 'This device keeps its own layout now. Your other devices are not touched.'
+      : mine ? 'Synced: every device now shows what this one shows.'
+        : 'Synced: this device shows the shared layout again.', 5000);
   }
 
   function startSync() {
@@ -1702,7 +1733,15 @@
     if (!badge.hidden) $('.mux-slot-facts', main).prepend(badge);
     main.addEventListener('click', () => {
       closeSide();
-      if (shown >= 0) {
+      // In the pane with the focus already, there is nothing to open. In another one,
+      // it is opened here as well (mux.features.twice): the same terminal twice, or on
+      // its way from one pane to another. With that off, the pane it is in is shown.
+      const here = state.panes[state.focus]?.cwd === place.cwd;
+      if (here) {
+        focusPane(state.focus);
+        return;
+      }
+      if (shown >= 0 && !FEATURES.twice) {
         focusPane(shown);
         return;
       }
@@ -3268,7 +3307,7 @@
   });
 
   for (const button of document.querySelectorAll('[data-sync]')) {
-    button.addEventListener('click', () => setSync(button.dataset.sync === 'on'));
+    button.addEventListener('click', () => setSync(button.dataset.sync !== 'off', { mine: button.dataset.sync === 'mine' }));
   }
 
   for (const button of document.querySelectorAll('[data-kind]')) {

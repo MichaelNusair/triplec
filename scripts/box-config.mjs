@@ -133,6 +133,7 @@ export const AWS_BOX_KEYS = {
   'mux.features.screens': 'MUX_FEATURE_SCREENS',
   'mux.features.groups': 'MUX_FEATURE_GROUPS',
   'mux.features.minimize': 'MUX_FEATURE_MINIMIZE',
+  'mux.features.twice': 'MUX_FEATURE_TWICE',
 };
 
 export function scopeOf(platform, p) {

@@ -78,8 +78,9 @@
        until mux.js knows the server keeps one. See "one layout" in mux.js. -->
   <div class="mux-kinds" id="mux-sync" role="group" aria-label="This device's layout" hidden>
     <span class="mux-kinds-label">Layout</span>
-    <button type="button" data-sync="on" title="This device shows the same panes as your other devices, and what you change here changes there">Synced</button>
-    <button type="button" data-sync="off" title="This device keeps its own panes. Your other devices are not touched, and Synced brings the shared layout back">This device</button>
+    <button type="button" data-sync="on">Synced</button>
+    <button type="button" data-sync="off">This device</button>
+    <button type="button" data-sync="mine" hidden>Share this</button>
   </div>
 
   <!-- What a + opens: a terminal with the real Claude Code CLI — or Codex's — in

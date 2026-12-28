@@ -1021,7 +1021,9 @@ joined, so changing the setting strands nothing. On: everything below about slot
 one of them, so call `toast` for a failure and `say` for progress. `mux.features.*`
 turns parts of the Mux off, each on by default: `keep` (terminals switched away from
 stay connected), `screens` (a pane opens on its session's last screen), `groups`
-(custom sidebar groups) and `minimize` (the pane's close button). Off means off on
+(custom sidebar groups), `minimize` (the pane's close button) and `twice` (a session
+already in one pane opens in the focused one too, rather than sending you to the
+pane it is in; two panes on one session are two tmux clients of it). Off means off on
 the server too: `/api/term/screens` and `POST /api/groups` answer 404, so a switched-off
 feature costs the box nothing.
 
@@ -1080,7 +1082,8 @@ It follows with a `GET` the server holds until the layout changes. The page a wi
 shows, its focus and its alerts stay the window's. `mux.syncLayout` (on by default)
 is only where a device starts: the **Layout** switch in the sidebar, **Synced** or
 **This device**, is that device's own choice. A device that steps out keeps what it
-has and neither sends nor follows; stepping back in takes the shared layout whole.
+has and neither sends nor follows. It has two ways back: **Use shared** takes the
+shared layout whole, and **Share this** makes what it shows the shared layout.
 `layout-test.js` drives two devices against one store.
 
 **On a phone** (≤760px) it is one pane at a time:

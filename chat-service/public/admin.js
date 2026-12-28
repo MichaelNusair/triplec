@@ -445,6 +445,7 @@ const WORDS = {
   'mux.features.keep': ['Keep terminals connected', 'A terminal switched away from stays connected out of sight, so going back to it is live at once.'],
   'mux.features.screens': ['Open on the last screen', 'A pane shows its session as it last was while it connects. The box reads every screen every few seconds for it.'],
   'mux.features.groups': ['Custom groups', 'Your own headings in the sidebar, kept in groups.json. Needs a project registry.'],
+  'mux.features.twice': ['The same session in two panes', 'Picking a session that is already in another pane opens it in this one too. Off, it takes you to the pane it is in.'],
   'mux.features.minimize': ['Minimize button', 'A pane\'s close button looks like a minimize, since it only takes the session off screen. Off, it is an ✕.'],
   'claude.authMode': ['How Claude signs in', ''],
   'claude.defaultModel': ['Default model', 'Empty is Claude Code\'s own choice.'],

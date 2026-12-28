@@ -48,7 +48,7 @@ body.mux {
 .mux-layouts button:hover, .mux-kinds button:hover { color: var(--text); }
 .mux-layouts button.active, .mux-kinds button.active { background: #3b3b36; color: var(--text); font-weight: 600; }
 .mux-layouts button:focus-visible, .mux-kinds button:focus-visible, .mux-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
-.mux-pages[hidden], .mux-kinds[hidden] { display: none; }
+.mux-pages[hidden], .mux-kinds[hidden], .mux-kinds button[hidden] { display: none; }
 
 .mux-filter-row { display: flex; align-items: center; gap: 6px; margin: 0 8px 8px 14px; }
 .mux-filter-row .mux-add { flex: 0 0 auto; width: 30px; height: 30px; font-size: 18px; }
