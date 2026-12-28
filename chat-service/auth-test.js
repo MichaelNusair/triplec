@@ -251,6 +251,7 @@ const guarded = [
   ['GET', '/mux.html'],
   ['GET', '/mux.js'],
   ['GET', '/tasks.js'],
+  ['GET', '/terminals.js'],
   // The terminal page and the emulator it loads. Nothing secret in either, but the
   // allowlist is what this file keeps short, and the only caller is a signed-in page.
   ['GET', '/term'],

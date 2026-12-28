@@ -1263,7 +1263,7 @@ console.log('the task manager drawer');
       reads++;
       // Half a core's worth between any two readings, on a box of four.
       const now = Date.now();
-      return reply({ host: { cpus: 4 }, surfaces: { tmux: sessions.map((s) => ({ ...s, cpuMs: s.name === 'mine' ? null : now / 2, cpuAt: now })) } });
+      return reply({ host: { cpus: 4, cpuMs: now * 1.6, cpuAt: now }, surfaces: { tmux: sessions.map((s) => ({ ...s, cpuMs: s.name === 'mine' ? null : now / 2, cpuAt: now })) } });
     }
     const body = JSON.parse(options.body);
     kills.push(body);
@@ -1276,6 +1276,7 @@ console.log('the task manager drawer');
   w.confirm = (q) => { asked.push(q); return answer; };
   const opened = [];
   w.muxOpenSession = (name) => opened.push(name);
+  w.eval(readFileSync(join(here, 'public', 'terminals.js'), 'utf8'));
   w.eval(readFileSync(join(here, 'public', 'tasks.js'), 'utf8'));
   await settle();
   const isOpen = () => w.document.body.classList.contains('tasks-open');
@@ -1287,7 +1288,7 @@ console.log('the task manager drawer');
     && /demoCPU — · 425 MB · 14m oldworking1 attachedclaudeOpenEnd/.test(text()[0]), text().join(' | '));
   await new Promise((r) => setTimeout(r, 900));
   check('a moment later it says how much of the box each is using', /CPU 13% · 425 MB/.test(text()[0]) && /CPU — /.test(text()[2])
-    && /CPU 25% /.test($('#mux-tasks-note').textContent), `${text().join(' | ')} ${$('#mux-tasks-note').textContent}`);
+    && /CPU 25% of 40% in use /.test($('#mux-tasks-note').textContent), `${text().join(' | ')} ${$('#mux-tasks-note').textContent}`);
   check('a session that is not ours has no End', w.document.querySelectorAll('#mux-tasks-list .kill-btn:not(.open-btn)').length === 2);
   check('End all counts only what can be ended', $('#mux-tasks-end-all').textContent === 'End all 2');
   w.document.querySelectorAll('#mux-tasks-list .open-btn')[2].click();

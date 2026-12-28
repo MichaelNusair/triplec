@@ -667,9 +667,10 @@ console.log('\nReaps only what has never been spoken to:');
   const stats = { 960: stat('bash', 1, 2, 0, 0), 961: stat('a) b (c', 100, 20, 30, 7), 962: stat('bash', 0, 0, 0, 0), 963: stat('node', 500, 40, 0, 0) };
   const deps = makeDeps(s);
   const read = deps.readProcFile;
-  deps.readProcFile = async (path) => stats[/^\/proc\/(\d+)\/stat$/.exec(path)?.[1]] || read(path);
-  const { tmux } = (await createAdmin({ deps }).overview()).surfaces;
+  deps.readProcFile = async (path) => (path === '/proc/stat' ? 'cpu  600 100 200 5000 70 0 0 0 0 0\n' : null) || stats[/^\/proc\/(\d+)\/stat$/.exec(path)?.[1]] || read(path);
+  const { host, surfaces: { tmux } } = await createAdmin({ deps }).overview();
   const demo = tmux.find((t) => t.claudePid === 961);
+  check('the whole box is counted the same way, idle and disk waits left out', host.cpuMs === 9000 && host.cpuAt > 0, JSON.stringify(host));
   check('CPU time is the whole tree under the pane, finished commands included', demo?.cpuMs === 7000 && demo.cpuAt > 0, JSON.stringify(demo));
   check('and so is memory', demo?.rssKb === 262_000, String(demo?.rssKb));
   check('one that cannot be read claims nothing', tmux.some((t) => t !== demo && t.cpuMs === null));
@@ -741,6 +742,7 @@ w.confirm = (message) => {
 };
 
 try {
+  w.eval(readFileSync(join(here, 'public/terminals.js'), 'utf8'));
   w.eval(readFileSync(join(here, 'public/admin.js'), 'utf8'));
 } catch (err) {
   console.error(`FAIL: admin.js threw on load — ${err.constructor.name}: ${err.message}`);
@@ -1063,7 +1065,7 @@ console.log('\nThe page asks before forcing anything:');
   payload.host.load = [3.6, 2, 1];
   await w.__adminForTest.refresh();
   check('past every core it is red', $('#host .card.load')?.classList.contains('over')
-    && $('#host .card.load').textContent.includes('all cores busy, ~2 waiting'), $('#host .card.load')?.textContent);
+    && $('#host .card.load').textContent.includes('~2 more tasks than cores'), $('#host .card.load')?.textContent);
   check('and the meter stops at full', $('#host .card.load .meter span')?.style.width === '100%');
   delete payload.host.cpus;
   await w.__adminForTest.refresh();
@@ -1072,6 +1074,23 @@ console.log('\nThe page asks before forcing anything:');
   payload.host.cpus = 2;
   payload.host.load = realLoad;
   await w.__adminForTest.refresh();
+
+  // The rows and the box, measured over the same two readings, so they can be compared:
+  // 0.8 of 2 cores in one terminal, 0.2 in the other, 1.5 on the whole box.
+  const at = Date.now();
+  const reading = (ms) => {
+    Object.assign(payload.host, { cpuMs: 1.5 * ms, cpuAt: at + ms });
+    payload.surfaces.tmux.forEach((s, i) => Object.assign(s, { cpuMs: (i ? 0.2 : 0.8) * ms, cpuAt: at + ms }));
+    return w.__adminForTest.refresh();
+  };
+  await reading(0);
+  check('one reading is not a rate yet', !$('#host .card.cpu') && /CPU — /.test($('#surface-tmux .row-sub').textContent));
+  await reading(1000);
+  const subs = [...$('#surface-tmux').querySelectorAll('.row-sub')].map((el) => el.textContent);
+  check('each terminal says how much of the box it is using', /^CPU 40% · /.test(subs[0]) && /^CPU 10% · /.test(subs[1]), subs.join(' | '));
+  const cpuText = $('#host .card.cpu')?.textContent.replace(/\s+/g, ' ');
+  check('and the CPU card is their sum plus everything else', /75% · 1\.5 of 2 cores/.test(cpuText)
+    && /terminals 50% · everything else 25%/.test(cpuText), cpuText);
 
   posts.length = 0;
   await w.__adminForTest.reap();
@@ -1131,12 +1150,17 @@ console.log('\nDoes not hand a project name to the DOM as HTML:');
   // `<img src=x onerror=...>` as a directory name.
   const nasty = JSON.parse(JSON.stringify(payload));
   nasty.surfaces.broker = [{ ...payload.surfaces.broker[0], project: '<img src=x onerror=alert(1)>' }];
-  nasty.surfaces.tmux = [];
+  nasty.surfaces.tmux = [{ ...payload.surfaces.tmux[0], name: 'claude-nasty', project: '<img src=x onerror=alert(1)>' }];
   nasty.findings = [{ level: 'warn', text: '<b>not bold</b>', detail: '<i>nor italic</i>' }];
   w.fetch = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(nasty) });
   await w.__adminForTest.refresh();
 
-  check('a project name is escaped in a row', !$('#surface-broker').innerHTML.includes('<img'), $('#surface-broker').innerHTML);
+  // As elements and not as a string: a name is also in the row's tooltip and its
+  // button's label, where a `<` is only a character.
+  for (const id of ['#surface-broker', '#surface-tmux']) {
+    check(`a project name is text in a row of ${id}`, !$(id).querySelector('img')
+      && $(id).querySelector('.row-title')?.textContent === '<img src=x onerror=alert(1)>', $(id).innerHTML);
+  }
   check('and the text still reads correctly', $('#surface-broker').textContent.includes('<img src=x'));
   check('a finding is escaped too', !$('#findings').innerHTML.includes('<b>'));
 }

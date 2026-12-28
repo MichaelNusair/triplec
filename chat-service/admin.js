@@ -45,6 +45,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import os from 'os';
 import { dirname } from 'path';
+import { parseCpu } from './load.js';
 import { brokerSessions as liveBrokerSessions, processStatus } from './claude-status.js';
 import { buildInfo } from './build.js';
 import { HOST_MODE, PROJECTS_ROOT, WORKSPACE_USER, feature } from './host.js';
@@ -297,6 +298,15 @@ async function cpuMsOf(deps, tree) {
   }));
   // USER_HZ, which is 100 on every Linux this runs on.
   return ticks.some((t) => t !== null) ? ticks.reduce((n, t) => n + (t || 0), 0) * 10 : null;
+}
+
+/**
+ * The same total for the whole box, so a page can say how much of what is in use the
+ * terminals account for. Not the load average, which counts waiting tasks as well.
+ */
+async function boxCpu(deps) {
+  const cpu = parseCpu(await deps.readProcFile('/proc/stat').catch(() => null));
+  return { cpuMs: cpu ? (cpu.total - cpu.idle) * 10 : null, cpuAt: deps.now() };
 }
 
 /** `systemctl show` for one unit. Read-only, and needs no privilege. */
@@ -656,9 +666,10 @@ export function createAdmin({ deps: overrides = {} } = {}) {
     const brokerUnit = units.find((u) => u.name === UNIT.broker) || { name: UNIT.broker, active: false, state: 'not installed' };
     const tmuxUnit = units.find((u) => u.name === UNIT.tmux) || { name: UNIT.tmux, active: false, state: 'not installed' };
 
-    const [broker, tmux, disk, build, updates, config] = await Promise.all([
+    const [broker, tmux, cpu, disk, build, updates, config] = await Promise.all([
       brokerSessions(deps, table, brokerUnit?.mainPid || null),
       tmuxSessions(deps, table, tmuxUnit?.mainPid || null),
+      boxCpu(deps),
       diskUsage(deps, DATA_MOUNT),
       deps.build(),
       updateStatus(deps),
@@ -680,6 +691,7 @@ export function createAdmin({ deps: overrides = {} } = {}) {
         uptimeSeconds: Math.round(deps.uptime()),
         load: deps.load().map((n) => Math.round(n * 100) / 100),
         cpus: deps.cpus(),
+        ...cpu,
         memory,
         disk,
         build,

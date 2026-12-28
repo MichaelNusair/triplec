@@ -197,7 +197,7 @@ async function readBody(req, limit = 32 * 1024 * 1024) {
 let assetVersion = null;
 async function getAssetVersion() {
   if (assetVersion) return assetVersion;
-  const files = ['mux.js', 'style.css', 'admin.js'];
+  const files = ['mux.js', 'style.css', 'admin.js', 'terminals.js', 'tasks.js'];
   let newest = 0;
   for (const f of files) {
     try {

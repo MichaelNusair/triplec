@@ -561,6 +561,8 @@ chat-service/            The chat backend + PWA client. The security boundary.
                          terminal sessions); term.html + term.js + term.css for a terminal pane;
                          browser.html + browser.js + browser.css for the Browser
                          pane; admin.html + admin.js for the operations surface;
+                         terminals.js for the session rows, their CPU and ending
+                         them, shared by admin.js and tasks.js;
                          login.html; style.css, shared by all of them.
 
 deploy/host/             Host mode: install onto an existing Ubuntu 24.04 VM as its
