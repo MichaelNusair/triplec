@@ -109,10 +109,11 @@ proc, calls, _ = scenario(caps={'personal': {'until': time.time() - 1, 'type': '
 check('after the reset it starts on personal again', calls[0][0] == 'personal', calls)
 proc, calls, _ = scenario(FAKE_CAPPED='personal,organization', FAKE_WAIT='1.5')
 check('with both capped it stays put instead of bouncing', [c[0] for c in calls] == ['personal', 'organization'] and proc.returncode == 7, calls)
-proc, calls, _ = scenario(caps={'personal': {'until': time.time() + 1, 'type': 'x'}}, FAKE_STAY='4')
+proc, calls, _ = scenario(caps={'personal': {'until': time.time() + 4, 'type': 'x'}}, FAKE_STAY='8')
 check('an idle organization session goes back to personal after the reset, saying nothing',
       [c[0] for c in calls] == ['organization', 'personal'] and len(calls[1][2]) == 2, calls)
-proc, calls, _ = scenario(caps={'personal': {'until': time.time() + .5, 'type': 'x'}}, FAKE_STAY='2', TRIPLEC_ACCOUNTS_IDLE='5000')
+# Room to start before the reset: on a busy box half a second was not enough.
+proc, calls, _ = scenario(caps={'personal': {'until': time.time() + 4, 'type': 'x'}}, FAKE_STAY='6', TRIPLEC_ACCOUNTS_IDLE='5000')
 check('…but not one used recently', [c[0] for c in calls] == ['organization'], calls)
 proc, calls, _ = scenario(ANTHROPIC_MODEL='haiku')
 check('a model someone chose is kept', calls[0][3] == 'haiku', calls)

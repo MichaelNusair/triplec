@@ -188,6 +188,7 @@ const defaultDeps = {
   cpus: () => os.availableParallelism?.() ?? os.cpus().length,
   uptime: () => os.uptime(),
   now: () => Date.now(),
+  slowMs: 10_000, // how long overview() reuses what barely changes; see slow()
 };
 
 /**
@@ -703,11 +704,29 @@ function resumingElsewhere(table, brokerPid) {
 export function createAdmin({ deps: overrides = {} } = {}) {
   const deps = { ...defaultDeps, ...overrides };
 
+  /**
+   * The parts of an overview that barely change: units, disk, updates, settings. Each is
+   * a program started, two of them a whole node, and a page asks every second or two.
+   * Read every time, they made the page that shows the load a good part of it. The
+   * terminals, the processes and the CPU are always fresh, and so is anything that is
+   * about to be acted on. `forget` is for after a change made here.
+   */
+  const kept = new Map();
+  const forget = () => kept.clear();
+  function slow(name, read) {
+    const had = kept.get(name);
+    if (had && Date.now() - had.at < deps.slowMs) return had.value;
+    const value = read();
+    kept.set(name, { at: Date.now(), value });
+    value.catch(() => kept.delete(name));
+    return value;
+  }
+
   /** Everything the dashboard shows, in one round trip. */
   async function overview() {
     const [table, units] = await Promise.all([
       processTable(deps),
-      Promise.all(UNITS.map((name) => unitState(deps, name))),
+      slow('units', () => Promise.all(UNITS.map((name) => unitState(deps, name)))),
     ]);
     const brokerUnit = units.find((u) => u.name === UNIT.broker) || { name: UNIT.broker, active: false, state: 'not installed' };
     const tmuxUnit = units.find((u) => u.name === UNIT.tmux) || { name: UNIT.tmux, active: false, state: 'not installed' };
@@ -717,10 +736,10 @@ export function createAdmin({ deps: overrides = {} } = {}) {
     const [broker, tmux, disk, build, updates, config] = await Promise.all([
       brokerSessions(deps, table, brokerUnit?.mainPid || null),
       tmuxSessions(deps, table, times, tmuxUnit?.mainPid || null, inTerminals),
-      diskUsage(deps, DATA_MOUNT),
+      slow('disk', () => diskUsage(deps, DATA_MOUNT)),
       deps.build(),
-      updateStatus(deps),
-      configStatus(deps),
+      slow('updates', () => updateStatus(deps)),
+      slow('config', () => configStatus(deps)),
     ]);
     if (config && !config.error) config.pendingApply = pendingApply(config, updates);
 
@@ -860,6 +879,7 @@ export function createAdmin({ deps: overrides = {} } = {}) {
     }
     const result = await configStatus(deps, args);
     if (result?.error) throw new AdminBlocked(result.error);
+    forget();
     return result;
   }
 
@@ -882,6 +902,7 @@ export function createAdmin({ deps: overrides = {} } = {}) {
         ? 'applying installs as root, and sudo here asks for a password; run triplec-update apply from a terminal instead'
         : `could not start the apply: ${why}`);
     }
+    forget();
     return { started: unit };
   }
 
@@ -905,6 +926,7 @@ export function createAdmin({ deps: overrides = {} } = {}) {
         ? 'updating installs as root, and sudo here asks for a password; run triplec-update run --now from a terminal instead'
         : `could not start the update: ${why}`);
     }
+    forget();
     return { started: unit };
   }
 

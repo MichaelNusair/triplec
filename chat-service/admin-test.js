@@ -281,6 +281,7 @@ function makeDeps(state) {
     cpus: () => 2,
     uptime: () => 30 * 3600,
     now: () => 1_700_000_000_000,
+    slowMs: 0,
   };
 }
 
@@ -686,6 +687,24 @@ console.log('\nReaps only what has never been spoken to:');
     && !JSON.stringify(system).includes('kswapd') && !part('Other processes'), JSON.stringify(system));
   check('and so is memory', demo?.rssKb === 262_000, String(demo?.rssKb));
   check('one that cannot be read claims nothing', tmux.some((t) => t !== demo && t.cpuMs === null));
+}
+
+{
+  // The page polls every second, and starting ten programs each time was itself a load.
+  const s = makeState();
+  const deps = { ...makeDeps(s), slowMs: 60_000 };
+  const ran = [];
+  const { run } = deps;
+  deps.run = (cmd, args, opts) => { ran.push(cmd.split('/').pop()); return run(cmd, args, opts); };
+  const admin = createAdmin({ deps });
+  await admin.overview();
+  ran.length = 0;
+  await admin.overview();
+  check('a second look starts only what has to be fresh', ran.sort().join() === 'ps,tmux', ran.join());
+  await admin.saveConfig({ changes: { workspaceVolumeSize: 200 } });
+  ran.length = 0;
+  await admin.overview();
+  check('but a setting saved here is read back at once', ran.includes('triplec-config'), ran.join());
 }
 
 {
