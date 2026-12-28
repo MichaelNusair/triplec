@@ -83,6 +83,7 @@ case "$1" in
       *) printf 'claude-demo/slot-2\\nclaude-demo/slot-7\\nshell\\nshell-demo/slot-6\\n' ;;
     esac ;;
   list-panes) cat "${root}/panes" 2>/dev/null ;;
+  list-windows) printf '@1\\n@2\\n' ;;
   attach-session) echo "FAKE-ATTACH:$3 IN:$(pwd)" ;;
   *) exit 0 ;;
 esac
@@ -564,12 +565,30 @@ console.log('the socket, through the server');
   const outside = await agent(ids.outside, 'over ssh');
   for (const id of [ids.outside, ids.ended]) await writeFile(join(root, 'claude-home', 'projects', 'x', `${id}.jsonl`), '{}\n');
   await writeFile(join(root, 'panes'), [
-    `shell\t${inside.pid}\t${elsewhere}\tbash`, `shell-demo/slot-6\t999999\t${demo}\tbash -l`, '',
+    `shell\t${inside.pid}\t${elsewhere}\t@1\t0\tclaude\tbash`, `shell\t999998\t${elsewhere}\t@2\t1\tzsh\tzsh`,
+    `shell-demo/slot-6\t999999\t${demo}\t@3\t1\tbash\tbash -l`, '',
   ].join('\n'));
   const tasks = (await (await fetch(`${BASE}/api/tasks`, { headers: { Cookie: cookie } })).json()).tasks;
   const own = tasks.find((t) => t.session === 'shell');
   check('a session that is no project\'s is listed by name, with the conversation in it',
     own?.sessionId === ids.inside && !own.project && own.title === 'in a pane' && own.state === 'working' && own.shell === false, JSON.stringify(own));
+  check('its windows are listed, with the one it shows', own?.windows.map((w) => `${w.id} ${w.name} ${w.active}`).join() === '@1 claude false,@2 zsh true', JSON.stringify(own));
+  if (process.platform === 'linux') check('and which of them has the Claude', own.windows[0].title === 'in a pane' && own.windows[0].claude && !own.windows[1].claude, JSON.stringify(own));
+  check('a session with one window has no choice to list', tasks.find((t) => t.session === 'shell-demo/slot-6')?.windows.length === 0);
+  const show = async (body) => {
+    await writeFile(tmuxLog, '');
+    const res = await fetch(`${BASE}/api/tasks/window`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(body),
+    });
+    return { status: res.status, log: await readFile(tmuxLog, 'utf8') };
+  };
+  const shown = await show({ session: 'shell', window: '@1' });
+  check('another window is shown, of exactly that session', shown.status === 200 && shown.log.includes('select-window -t =shell:@1\n'), JSON.stringify(shown));
+  for (const [label, body] of [['a window of another session', { session: 'shell', window: '@9' }], ['a session that is not running', { session: 'nope', window: '@1' }],
+    ['a window that is a target', { session: 'shell', window: '@1:x' }], ['nothing', null]]) {
+    const refused = await show(body);
+    check(`${label} is refused, and nothing switched`, refused.status >= 400 && refused.status < 500 && !refused.log.includes('select-window'), JSON.stringify(refused));
+  }
   const stray = tasks.find((t) => t.sessionId === ids.outside);
   check('a claude outside tmux is listed too', stray && stray.session === null && stray.cwd === elsewhere, JSON.stringify(tasks));
   const openTask = async (body) => {

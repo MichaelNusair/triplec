@@ -1189,6 +1189,10 @@ pane is one more tmux client. What follows from that:
   it is listed, and never starts one. A `claude` outside tmux cannot be moved, so
   `/api/tasks/open` starts `claude --resume <id>` in a session of its own, with
   `--fork-session` while the original lives: two writers of one transcript diverge.
+- **A session's tmux windows are tabs under the pane's header**, when it has more than one.
+  `/api/tasks` lists them and `/api/tasks/window` selects one by its id (`@3`), checked to
+  be that session's own. It is tmux's `select-window`, so every client attached to the
+  session follows; the row and the title are still those of the session's Claude.
 - **A pane opens on the session's last screen**, not on an empty one. The mux keeps every
   session's screen from `/api/term/screens` (one `capture-pane` call for all, every three
   seconds, and only what changed is sent), and `term.js` draws it with a loading bar over

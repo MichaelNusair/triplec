@@ -1250,15 +1250,18 @@ console.log('Other: anything running, in a pane');
   const task = (more) => ({ shell: false, agent: 'claude', state: 'idle', title: '', sessionId: null, cwd: '/x/y', ...more });
   let tasks = [
     task({ session: 'claude-demo', project: 'demo', slot: 0, dir: path, title: 'known', sessionId: 'live-1' }),
-    task({ session: 'mine', title: 'by hand', state: 'working' }),
+    task({ session: 'mine', title: 'by hand', state: 'working', windows: [
+      { id: '@1', name: 'claude', active: false, claude: true, title: 'by hand' }, { id: '@2', name: 'zsh', active: true, claude: false, title: '' }] }),
     task({ session: null, title: 'over ssh', sessionId: 'stray-1' }),
   ];
   const calls = [];
   let refuse = false;
+  let refuseWindow = false;
   w.fetch = async (url, options = {}) => {
     calls.push({ url: String(url), body: options.body });
     const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
-    if (url === '/api/tasks') return reply({ tasks });
+    if (url === '/api/tasks') return reply({ tasks: JSON.parse(JSON.stringify(tasks)) });
+    if (url === '/api/tasks/window') return refuseWindow ? reply({ error: 'closed' }, 404) : reply({ ok: true });
     if (url === '/api/tasks/open') return refuse ? reply({ error: 'its directory is gone' }, 409)
       : reply({ how: 'copied', task: task({ session: 'claude-y-stray', cwd: '/x/y' }) });
     if (String(url).startsWith('/api/projects')) return reply({ projects: [{ name: 'demo', path, sessions: [
@@ -1288,7 +1291,18 @@ console.log('Other: anything running, in a pane');
   check('a session of its own is joined by name', pane.kind === 'session' && /session=mine/.test(pane.frame.src), pane.src);
   check('…with no slot controls, and its state on the pane', pane.busy && pane.el.querySelector('[data-act="run"]').hidden
     && pane.el.querySelector('[data-act="shell"]').hidden && /mine/.test(pane.el.querySelector('.mux-pane-label').textContent));
+  const tabs = () => [...pane.el.querySelectorAll('.mux-window')].map((t) => `${t.textContent}${t.getAttribute('aria-pressed') === 'true' ? '*' : ''}`).join();
+  check('its tmux windows are tabs, the one it shows marked', tabs() === 'Claude,zsh*' && !pane.el.querySelector('.mux-windows').hidden, tabs());
+  pane.el.querySelector('.mux-window').click();
+  check('a click marks the other at once', tabs() === 'Claude*,zsh', tabs());
+  await settle();
+  check('and asks for it by id', calls.find((c) => c.url === '/api/tasks/window')?.body === JSON.stringify({ session: 'mine', window: '@1' }));
+  refuseWindow = true;
+  pane.el.querySelector('.mux-window').click();
+  await settle();
+  check('one that cannot be shown goes back to what the box says', tabs() === 'Claude,zsh*', tabs());
   await click('known');
+  check('a session with one window has no tabs', mux.state.panes[1].el.querySelector('.mux-windows').hidden);
   check('a project\'s own terminal opens as that project\'s pane, beside it', mux.state.panes[1].project === 'demo' && mux.state.panes[1].kind === 'terminal');
   await click('by hand');
   check('one already in a pane is focused, not opened twice', mux.state.focus === 0 && !mux.state.panes[2].cwd);

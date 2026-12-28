@@ -81,18 +81,38 @@ async function describe(pid) {
   };
 }
 
+/** A session's tmux windows, when it has more than one: a pane shows only the active one. */
+async function windowsOf(session) {
+  if (session.windows.size < 2) return [];
+  return Promise.all([...session.windows.values()].map(async ({ id, name, active, claude }) => (
+    { id, name, active, claude: Boolean(claude), title: claude ? (await describe(claude)).title : '' })));
+}
+
+/** Show another of a session's windows, to everything attached to it. */
+export async function showWindow({ session, window } = {}) {
+  if (typeof window !== 'string' || !/^@\d+$/.test(window)) throw refuse('window is not a tmux window id');
+  if (typeof session !== 'string' || !(await tmuxSessions()).has(session)) throw refuse('that session has ended', 404);
+  const has = await tmux(['list-windows', '-t', `=${session}:`, '-F', '#{window_id}']);
+  if (!has.ok || !has.out.split('\n').includes(window)) throw refuse('that window has been closed', 404);
+  const res = await tmux(['select-window', '-t', `=${session}:${window}`]);
+  if (!res.ok) throw refuse(`tmux refused: ${res.err || 'no reason given'}`, 500);
+}
+
 /** Everything a pane could show: tmux sessions first, then each `claude` outside them. */
 export async function listTasks() {
   const [res, agents] = await Promise.all([
-    tmux(['list-panes', '-a', '-F', '#{session_name}\t#{pane_pid}\t#{pane_current_path}\t#{pane_start_command}']),
+    tmux(['list-panes', '-a', '-F', ['session_name', 'pane_pid', 'pane_current_path', 'window_id', 'window_active', 'window_name',
+      'pane_start_command'].map((f) => `#{${f}}`).join('\t')]),
     agentProcesses(),
   ]);
   const sessions = new Map();
   for (const line of res.ok && res.out ? res.out.split('\n') : []) {
-    const [name, pid, cwd = '', command = ''] = line.split('\t');
+    const [name, pid, cwd = '', id = '', active = '', label = '', command = ''] = line.split('\t');
     if (!name) continue;
-    if (!sessions.has(name)) sessions.set(name, { name, cwd, command, panes: new Set(), claude: null, depth: Infinity });
-    sessions.get(name).panes.add(Number(pid));
+    if (!sessions.has(name)) sessions.set(name, { name, cwd, command, panes: new Map(), windows: new Map(), claude: null, depth: Infinity });
+    const session = sessions.get(name);
+    if (!session.windows.has(id)) session.windows.set(id, { id, name: label, active: active === '1', claude: null, depth: Infinity });
+    session.panes.set(Number(pid), session.windows.get(id));
   }
 
   const pids = new Set(agents.map((a) => a.pid));
@@ -103,7 +123,9 @@ export async function listTasks() {
       const depth = chain.findIndex((p) => session.panes.has(p));
       if (depth < 0) continue;
       // The nearest the pane is the one on screen; deeper is one it started itself.
-      if (agent.agent === 'claude' && depth < session.depth) Object.assign(session, { claude: agent.pid, depth });
+      if (agent.agent === 'claude') {
+        for (const at of [session, session.panes.get(chain[depth])]) if (depth < at.depth) Object.assign(at, { claude: agent.pid, depth });
+      }
       return;
     }
     // Codex keeps its conversations its own way, and a helper of another claude is
@@ -115,7 +137,7 @@ export async function listTasks() {
     const about = await describe(s.claude);
     return {
       session: s.name, shell: s.name.startsWith('shell-') || (!s.claude && !s.name.startsWith('claude-')),
-      agent: agentOfCommand(s.command), ...about, cwd: about.cwd || s.cwd, ...(await placeOf(s.name) || {}),
+      windows: await windowsOf(s), agent: agentOfCommand(s.command), ...about, cwd: about.cwd || s.cwd, ...(await placeOf(s.name) || {}),
     };
   }));
   const outside = await Promise.all(strays.map(async (a) => {

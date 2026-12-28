@@ -53,7 +53,7 @@ import { vapidPublicKey, addSubscription, removeSubscription, listSubscriptions,
 import { startTurnWatcher } from './turn-watcher.js';
 import { createAdmin } from './admin.js';
 import { PASTE_LIMIT, RUN_LIMIT, runInTerminal, savePaste, serveTerminal, SLOTS_CLOSED, terminalScreens, tmuxSessions, vendorFile, withTerminals } from './terminal.js';
-import { listTasks, openTask } from './tasks.js';
+import { listTasks, openTask, showWindow } from './tasks.js';
 import { registryState } from './projects.js';
 import { groupsState, listGroups, saveGroups } from './groups.js';
 import { ensureSlot, slotOf } from './slots.js';
@@ -142,7 +142,7 @@ function routeFeature(pathname) {
   if (pathname === '/mux' || pathname === '/mux.html' || pathname === '/term' || pathname === '/term.html'
     || pathname.startsWith('/vendor/') || pathname === '/api/slots' || pathname.startsWith('/api/slots/')
     || pathname === '/ws/term' || pathname === '/api/term/paste' || pathname === '/api/term/run' || pathname === '/api/term/screens'
-    || pathname === '/api/tasks' || pathname === '/api/tasks/open' || pathname === '/api/groups' || pathname === '/api/mux/layout') return 'mux';
+    || pathname === '/api/tasks' || pathname === '/api/tasks/open' || pathname === '/api/tasks/window' || pathname === '/api/groups' || pathname === '/api/mux/layout') return 'mux';
   if (pathname === '/admin' || pathname === '/admin.html' || pathname.startsWith('/api/admin/')) return 'admin';
   if (pathname === '/api/projects/remove') return 'retire';
   if (pathname.startsWith('/editor') || pathname.startsWith('/p/') || pathname === '/editor') return 'editor';
@@ -726,6 +726,17 @@ const server = http.createServer(async (req, res) => {
       try {
         const body = JSON.parse((await readBody(req, 8 * 1024)).toString() || '{}');
         json(res, 200, await openTask({ sessionId: body?.sessionId, cwd: body?.cwd }));
+      } catch (err) {
+        json(res, err instanceof SyntaxError ? 400 : err.status || 500, { error: err.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/tasks/window' && req.method === 'POST') {
+      try {
+        const body = JSON.parse((await readBody(req, 8 * 1024)).toString() || '{}');
+        await showWindow({ session: body?.session, window: body?.window });
+        json(res, 200, { ok: true });
       } catch (err) {
         json(res, err instanceof SyntaxError ? 400 : err.status || 500, { error: err.message });
       }

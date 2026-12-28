@@ -200,6 +200,15 @@ body.side-drag iframe { pointer-events: none; }
 .mux-pane-head > :is([data-act="listen"], [data-act="attach"], [data-act="more"]) { order: 1; }
 .mux-pane-more > .mux-pane-btn:not([data-act="shell"]) { order: 2; }
 .mux-pane-head > [data-act="close"] { order: 3; }
+
+/* The session's tmux windows, in a row of their own: the header has no room to name them. */
+.mux-windows { flex: 0 0 auto; display: flex; gap: 2px; padding: 3px 6px; overflow-x: auto; scrollbar-width: none;
+  background: var(--bg-raised); border-bottom: 1px solid var(--border); }
+.mux-windows[hidden] { display: none; }
+.mux-window { flex: 0 1 auto; min-width: 64px; max-width: 220px; padding: 0 10px; border: 0; border-radius: 4px; background: none;
+  color: var(--text-dim); font: inherit; font-size: 12px; line-height: 20px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mux-window:hover { background: var(--bg-input); color: var(--text); }
+.mux-window[aria-pressed="true"] { background: var(--accent-dim); color: var(--text); }
 @container (max-width: 560px) {
   .mux-pane-btn ~ .mux-pane-btn:not(.mux-pane-kind) { margin-left: -6px; }
 }
@@ -320,6 +329,7 @@ body.side-drag iframe { pointer-events: none; }
   .mux-pane-sub { display: none; }
   .mux-pane-btn { width: 40px; height: 36px; font-size: 15px; }
   .mux-pane-btn.mux-pane-kind, .mux-pane-btn[data-act="shell"] { width: auto; padding: 0 10px; font-size: 12.5px; }
+  .mux-window { line-height: 32px; font-size: 13px; }
 
   .mux-layouts button, .mux-kinds button { padding: 9px 0; font-size: 13px; }
   .mux-filter { padding: 10px; font-size: 16px; } /* 16px, or iOS zooms in on focus */

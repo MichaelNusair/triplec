@@ -953,6 +953,7 @@
       if (wasBusy && !pane.busy && !watched(pane)) flag(pane.cwd, pane);
       paintPane(pane);
     }
+    for (const pane of visiblePanes()) paintWindows(pane);
     if (listsTasks()) renderSidebar();
   }
   const isWorking = (task) => task.state === 'working' || task.state === 'agents';
@@ -2255,6 +2256,7 @@
     ? '<button type="button" class="mux-pane-btn" data-act="close" aria-label="Minimize" title="Minimize — it keeps running, and is in the sidebar"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M1.5 10h9"/></svg></button>'
     : '<button type="button" class="mux-pane-btn" data-act="close" title="Close the pane — what is in it keeps running">✕</button>'}
       </header>
+      <div class="mux-windows" role="group" aria-label="Windows of this tmux session" hidden></div>
       <p class="mux-pane-note hidden"></p>
       <div class="mux-pane-body"></div>
       <div class="mux-pane-scrim"></div>`;
@@ -2521,6 +2523,56 @@
     $('#mux-menu')?.setAttribute('aria-expanded', 'false');
   }
 
+  /*
+   * A tmux session can hold several windows and shows one, so a session named after
+   * its Claude may well be showing a shell. A tab for each, when there is a choice.
+   */
+  function paintWindows(pane) {
+    const el = pane.el && $('.mux-windows', pane.el);
+    if (!el) return;
+    // The tasks are read for a session's pane, or for the sidebar; else they are old.
+    const task = isTerm(pane.kind) && pane.cwd && (isSession(pane) || listsTasks())
+      ? state.tasks.find((t) => t.session && t.session === sessionOf(pane)) : null;
+    const windows = task?.windows || [];
+    el.hidden = windows.length < 2;
+    // Redrawn only when it changed: a poll must not take a tab from under a press.
+    const drawn = JSON.stringify(el.hidden ? [] : windows);
+    if (el.dataset.drawn === drawn) return;
+    el.dataset.drawn = drawn;
+    const claudes = windows.filter((w) => w.claude).length;
+    el.replaceChildren(...(el.hidden ? [] : windows).map((win) => {
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.className = 'mux-window';
+      tab.textContent = win.claude ? (claudes > 1 && win.title) || 'Claude' : win.name;
+      tab.title = `Show ${win.title || tab.textContent} here, and wherever else this session is open`;
+      tab.setAttribute('aria-pressed', String(win.active));
+      tab.addEventListener('click', () => showWindow(pane, task.session, win.id));
+      return tab;
+    }));
+  }
+
+  async function showWindow(pane, session, id) {
+    const mark = () => {
+      tasksEpoch += 1; // an answer already on its way has the window before this one
+      for (const w of state.tasks.find((t) => t.session === session)?.windows || []) w.active = w.id === id;
+      paintWindows(pane);
+    };
+    mark();
+    focusPane(state.panes.indexOf(pane));
+    try {
+      const res = await api('/api/tasks/window', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session, window: id }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `server returned ${res.status}`);
+      mark();
+    } catch (err) {
+      tasksEpoch += 1;
+      toast(`Could not switch: ${err.message}`);
+      pollTasks();
+    }
+  }
+
   function paintPane(pane) {
     const el = pane.el;
     if (!el) return;
@@ -2551,6 +2603,7 @@
     paintAccount($('.mux-account', el), pane.kind === 'terminal' && pane.cwd
       ? placesOf(pane.project).find((p) => p.cwd === pane.cwd)?.account : null);
     $('.mux-pane-sub', el).textContent = pane.sub || '';
+    paintWindows(pane);
     for (const b of el.querySelectorAll('.mux-pane-btn')) b.hidden = !pane.cwd;
     // A shell has no Claude to listen to or replace; its way back is the kind button.
     $('[data-act="shell"]', el).hidden = !pane.cwd || pane.kind !== 'terminal';

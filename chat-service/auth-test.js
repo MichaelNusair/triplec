@@ -268,6 +268,7 @@ const guarded = [
   ['GET', '/api/tasks'],
   ['GET', '/api/term/screens'],
   ['POST', '/api/tasks/open'],
+  ['POST', '/api/tasks/window'],
   // What is on screen where: project names, paths and conversation titles.
   ['GET', '/api/mux/layout'],
   ['POST', '/api/mux/layout'],
