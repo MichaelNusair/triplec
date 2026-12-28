@@ -1514,6 +1514,27 @@ console.log('a sidebar that is rearranged, and the x that ends a session');
   check('custom groups are on by default, with a way to make one', Boolean(w.document.querySelector('.mux-new-group')));
   check("a pane's close button is a minimize", w.document.querySelector('.mux-pane-btn[data-act="close"]')?.getAttribute('aria-label') === 'Minimize');
 
+  // A narrow pane's ⋯: the controls used less often, as a menu.
+  {
+    const paneEl = w.document.querySelector('.mux-pane');
+    const more = paneEl.querySelector('[data-act="more"]');
+    const menu = paneEl.querySelector('.mux-pane-more');
+    check('the menu holds Shell, Run, Font, Full screen, the phone link and Swap, and the row keeps the rest',
+      [...menu.querySelectorAll('.mux-pane-btn')].map((b) => b.dataset.act).join() === 'shell,run,font,full,phone,swap'
+      && ['listen', 'attach', 'close'].every((act) => paneEl.querySelector(`.mux-pane-head > [data-act="${act}"]`)));
+    check('⋯ is there whenever Swap is, an empty pane included', !more.hidden && !menu.querySelector('[data-act="swap"]').hidden);
+    more.click();
+    check('⋯ opens the menu', paneEl.classList.contains('more-open') && more.getAttribute('aria-expanded') === 'true');
+    paneEl.querySelector('.mux-pane-scrim').click();
+    check('a tap on the pane under it closes it', !paneEl.classList.contains('more-open') && more.getAttribute('aria-expanded') === 'false');
+    more.click();
+    menu.querySelector('[data-act="font"]').click();
+    check('picking from it closes it', !paneEl.classList.contains('more-open'));
+    const css = readFileSync(join(here, 'public', 'mux.css'), 'utf8');
+    check('wide, the menu is no box and its buttons are in the row; narrow, it is asked of the pane',
+      /\.mux-pane-more \{ display: contents; \}/.test(css) && /@container \(max-width: 500px\) \{[^@]*\.mux-pane\.more-open \.mux-pane-more \{ display: flex; \}/.test(css));
+  }
+
   // Switching sessions in one pane.
   const index = mux.state.focus;
   const pane = mux.state.panes[index];

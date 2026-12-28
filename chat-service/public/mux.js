@@ -2240,20 +2240,24 @@
         <span class="mux-pane-sub"></span>
         <button type="button" class="mux-pane-btn mux-pane-kind" data-act="kind"></button>
         <button type="button" class="mux-pane-btn mux-pane-kind" data-act="codex" title="Start Codex in this slot's terminal here instead — the shell keeps running">Codex</button>
-        <button type="button" class="mux-pane-btn" data-act="shell" title="Show a bare shell in this slot here instead — Claude keeps running">$ Shell</button>
         <button type="button" class="mux-pane-btn" data-act="listen" title="What the agent last said here — read it aloud, or talk it over">🔊</button>
         <button type="button" class="mux-pane-btn" data-act="attach" title="Attach a file — an image, a PDF — to what you type here">📎</button>
-        <button type="button" class="mux-pane-btn" data-act="run" title="Run your own command line in this slot's terminal — an environment variable, claude --resume <id>">❯…</button>
-        <button type="button" class="mux-pane-btn" data-act="font" title="The terminal's font and size, in this browser">Aa</button>
-        <button type="button" class="mux-pane-btn" data-act="full" title="Full screen: this pane fills the window, nothing reloads; ‹ Back returns">⛶</button>
-        <button type="button" class="mux-pane-btn" data-act="phone" title="Copy a link that opens this on the phone">⇱</button>
-        <button type="button" class="mux-pane-btn" data-act="swap" title="Swap with another pane, one for one — here or in your other window (Alt+Shift+number)">⇄</button>
+        <button type="button" class="mux-pane-btn mux-pane-more-btn" data-act="more" aria-haspopup="true" aria-expanded="false" title="More for this pane">⋯</button>
+        <div class="mux-pane-more">
+          <button type="button" class="mux-pane-btn" data-act="shell" title="Show a bare shell in this slot here instead — Claude keeps running">$ Shell</button>
+          <button type="button" class="mux-pane-btn" data-act="run" data-label="Run a command" title="Run your own command line in this slot's terminal — an environment variable, claude --resume <id>">❯…</button>
+          <button type="button" class="mux-pane-btn" data-act="font" data-label="Font" title="The terminal's font and size, in this browser">Aa</button>
+          <button type="button" class="mux-pane-btn" data-act="full" data-label="Full screen" title="Full screen: this pane fills the window, nothing reloads; ‹ Back returns">⛶</button>
+          <button type="button" class="mux-pane-btn" data-act="phone" data-label="Link for the phone" title="Copy a link that opens this on the phone">⇱</button>
+          <button type="button" class="mux-pane-btn" data-act="swap" data-label="Swap panes" title="Swap with another pane, one for one — here or in your other window (Alt+Shift+number)">⇄</button>
+        </div>
         ${FEATURES.minimize
     ? '<button type="button" class="mux-pane-btn" data-act="close" aria-label="Minimize" title="Minimize — it keeps running, and is in the sidebar"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M1.5 10h9"/></svg></button>'
     : '<button type="button" class="mux-pane-btn" data-act="close" title="Close the pane — what is in it keeps running">✕</button>'}
       </header>
       <p class="mux-pane-note hidden"></p>
-      <div class="mux-pane-body"></div>`;
+      <div class="mux-pane-body"></div>
+      <div class="mux-pane-scrim"></div>`;
     el.addEventListener('pointerdown', (e) => {
       // A click on the name is about to type there: the terminal must not take the keyboard.
       const input = !e.target.closest?.('.can-rename, .mux-pane-rename');
@@ -2321,6 +2325,23 @@
         }
       });
       input.click();
+    });
+    // ⋯: in a narrow pane (mux.css, "A narrow pane's header") the controls used less
+    // often are a menu under the header instead of a row that pushes Minimize off the
+    // edge. The buttons are the same ones, so each still does what it does in the row.
+    const more = el.querySelector('[data-act="more"]');
+    const setMore = (open) => {
+      el.classList.toggle('more-open', open);
+      more.setAttribute('aria-expanded', String(open));
+    };
+    more.addEventListener('click', () => setMore(!el.classList.contains('more-open')));
+    // Capture: Swap stops its click on the way up, and picking it closes the menu too.
+    el.querySelector('.mux-pane-more').addEventListener('click', () => setMore(false), true);
+    // A tap on the terminal is a tap inside a frame, which this document never hears
+    // of: the scrim lies over the pane while the menu is open and takes it.
+    el.querySelector('.mux-pane-scrim').addEventListener('click', () => setMore(false));
+    document.addEventListener('pointerdown', (e) => {
+      if (el.isConnected && !el.contains(e.target)) setMore(false);
     });
     pane.el = el;
     // Frames went with the element they were in.
@@ -2539,10 +2560,12 @@
     $('[data-act="font"]', el).hidden = !pane.cwd || !isTerm(pane.kind);
     // An empty pane swaps too: that is how something moves into it.
     $('[data-act="swap"]', el).hidden = false;
+    // ⋯ holds Swap in a narrow pane, so it is there whenever Swap is.
+    $('[data-act="more"]', el).hidden = false;
     // The browser has no slot to switch, start in or run a command in: it keeps the
     // link for another device and the close.
     if (isBrowser(pane)) {
-      for (const b of el.querySelectorAll('.mux-pane-btn')) b.hidden = !['phone', 'full', 'swap', 'close'].includes(b.dataset.act);
+      for (const b of el.querySelectorAll('.mux-pane-btn')) b.hidden = !['phone', 'full', 'swap', 'close', 'more'].includes(b.dataset.act);
     }
     const full = state.full === pane;
     el.classList.toggle('full', full);

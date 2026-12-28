@@ -186,14 +186,46 @@ body.side-drag iframe { pointer-events: none; }
 }
 .mux-pane-btn:hover { background: var(--bg-input); color: var(--text); }
 
-/* Full screen (enterFull in mux.js): the pane is restyled in place, never moved, so
-   its frame does not reload. Below the drawer (40), sheets (50) and toasts (60). */
-/* A narrow pane's header: the buttons close up and the account shortens, so the title
-   and Minimize both fit. */
+/* A narrow pane's header: a phone, or one pane of many on a small window. The row
+   keeps what is reached for most — the light, the title, the way between a shell and
+   its agent, listen, attach, Minimize — and the rest are a menu under ⋯ (buildPane in
+   mux.js). Wider than this, .mux-pane-more is no box at all and its buttons are in
+   the row. Asked of the pane, not the window, so it holds on any screen. */
+.mux-pane { position: relative; }
+.mux-pane-head { position: relative; z-index: 2; }
+.mux-pane-more { display: contents; }
+.mux-pane-btn.mux-pane-more-btn, .mux-pane-scrim { display: none; }
+/* The row keeps its order whichever box a button is in: Shell, then listen and attach,
+   then the rest, then Minimize. */
+.mux-pane-head > :is([data-act="listen"], [data-act="attach"], [data-act="more"]) { order: 1; }
+.mux-pane-more > .mux-pane-btn:not([data-act="shell"]) { order: 2; }
+.mux-pane-head > [data-act="close"] { order: 3; }
 @container (max-width: 560px) {
   .mux-pane-btn ~ .mux-pane-btn:not(.mux-pane-kind) { margin-left: -6px; }
-  .mux-pane-head .mux-account { flex: 0 1 auto; min-width: 20px; overflow: hidden; text-overflow: ellipsis; }
 }
+@container (max-width: 500px) {
+  .mux-pane-btn ~ .mux-pane-btn:not(.mux-pane-kind) { margin-left: 0; }
+  .mux-pane-head .mux-account { flex: 0 1 auto; min-width: 20px; overflow: hidden; text-overflow: ellipsis; }
+  .mux-pane-btn.mux-pane-more-btn { display: inline-block; }
+  .mux-pane-btn.mux-pane-more-btn[hidden] { display: none; }
+  .mux-pane.more-open .mux-pane-more-btn { background: var(--bg-input); color: var(--text); }
+  .mux-pane-more {
+    display: none; position: absolute; top: 100%; right: 4px; z-index: 3;
+    flex-direction: column; min-width: 200px; max-width: calc(100% - 8px); padding: 4px;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--bg-raised);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+  }
+  .mux-pane.more-open .mux-pane-more { display: flex; }
+  .mux-pane-more .mux-pane-btn, .mux-pane-more .mux-pane-btn[data-act="shell"] {
+    display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 10px;
+    color: var(--text); font-size: 14px; text-align: left;
+  }
+  .mux-pane-more .mux-pane-btn[hidden] { display: none; }
+  .mux-pane-more .mux-pane-btn[data-label]::after { content: attr(data-label); }
+  .mux-pane.more-open .mux-pane-scrim { display: block; position: absolute; inset: 0; z-index: 1; }
+}
+/* Full screen (enterFull in mux.js): the pane is restyled in place, never moved, so
+   its frame does not reload. Below the drawer (40), sheets (50) and toasts (60). */
 .mux-pane.full {
   position: fixed; inset: 0; z-index: 30;
   border: 0; border-radius: 0;
