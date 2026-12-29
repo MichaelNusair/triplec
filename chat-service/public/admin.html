@@ -13,7 +13,7 @@
 </head>
 <body>
 
-<section class="screen active">
+<section class="screen active box-page">
   <header class="bar">
     <!-- /chat/, not /: that is where the chat app lives and what its manifest
          scopes, so this link stays inside the installed window instead of
@@ -32,6 +32,11 @@
   </header>
 
   <div class="list-body">
+   <!-- One column on a phone. On a wide screen .box-cols is two: what is running on
+        the left, and the box's own upkeep (updates, services) in a rail beside it.
+        The rail is first here so that a phone, which stacks them, keeps it above the
+        long lists. -->
+   <div class="box-wrap">
     <!-- Findings first, and only when there are any. Everything below is an
          inventory; this is the part that says whether it matters. -->
     <div id="findings">
@@ -43,12 +48,17 @@
     <div class="section-label">Host</div>
     <div id="host" class="cards"></div>
 
+    <div class="box-cols">
+    <aside class="box-rail">
     <!-- Hidden until the server says there is an updater to report on. -->
     <div class="section-label hidden" id="updates-label">Updates</div>
     <div id="updates" class="cards hidden"></div>
 
     <div class="section-label">Services</div>
     <div id="units" class="units"></div>
+    </aside>
+
+    <div class="box-main">
 
     <!-- The stop-all buttons live in the labels, as far from the per-row Stop as
          the section is tall. They are hidden until there are two things to stop,
@@ -63,6 +73,8 @@
 
     <div class="section-label hidden" id="system-label">System <span class="label-note">everything outside the terminals</span></div>
     <div id="surface-system"></div>
+    </div>
+    </div>
 
     <!-- Every setting of this deployment, editable (admin.js, renderSettings). Built
          once and refilled field by field, so the 5-second poll never wipes what
@@ -72,6 +84,7 @@
     <form id="settings-form" class="settings-form hidden" autocomplete="off"></form>
 
     <p class="hint" id="admin-footer"></p>
+   </div>
   </div>
 </section>
 
