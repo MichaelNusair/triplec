@@ -58,7 +58,7 @@
       slots: 10, panes: 8, workspaces: 5, lagSeconds: 4,
       slotTerminals: true,
       show: { lag: true, progress: true, notes: true, details: true, account: true },
-      features: { keep: true, screens: true, groups: true, minimize: true, twice: true },
+      features: { keep: true, screens: true, groups: true, minimize: true, twice: true, windows: true },
     };
     const raw = document.querySelector('meta[name="limits"]')?.content || '';
     for (const [, key, n] of raw.matchAll(/(slots|panes|workspaces|lagSeconds)=(\d+)/g)) {
@@ -2533,7 +2533,7 @@
     // The tasks are read for a session's pane, or for the sidebar; else they are old.
     const task = isTerm(pane.kind) && pane.cwd && (isSession(pane) || listsTasks())
       ? state.tasks?.find((t) => t.session && t.session === sessionOf(pane)) : null;
-    const windows = task?.windows || [];
+    const windows = FEATURES.windows ? task?.windows || [] : [];
     el.hidden = windows.length < 2;
     // Redrawn only when it changed: a poll must not take a tab from under a press.
     const drawn = JSON.stringify(el.hidden ? [] : windows);

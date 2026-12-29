@@ -1114,7 +1114,7 @@ console.log('the deployment decides how much of the Mux there is');
   const chosen = read({ TRIPLEC_MUX_SLOT_TERMINALS: 'true', TRIPLEC_MUX_SHOW_LAG: '0', TRIPLEC_MUX_SHOW_NOTES: 'false', TRIPLEC_MUX_LAG_SECONDS: '9' });
   check('…and each can be chosen', chosen.slotTerminals && !chosen.show.lag && !chosen.show.notes && chosen.lagSeconds === 9, JSON.stringify(chosen));
   check('every optional part of the Mux is on unless turned off', Object.values(DEFAULTS.features).every((on) => on === true)
-    && JSON.stringify(Object.keys(DEFAULTS.features)) === JSON.stringify(['keep', 'screens', 'groups', 'minimize', 'twice']));
+    && JSON.stringify(Object.keys(DEFAULTS.features)) === JSON.stringify(['keep', 'screens', 'groups', 'minimize', 'twice', 'windows']));
   const off = read({ TRIPLEC_MUX_FEATURE_KEEP: '0', TRIPLEC_MUX_FEATURE_GROUPS: 'false' });
   check('…and each is turned off by its own variable', !off.features.keep && !off.features.groups && off.features.screens && off.features.minimize,
     JSON.stringify(off.features));
@@ -1317,6 +1317,42 @@ console.log('Other: anything running, in a pane');
   await mux.openSession('mine');
   check('a session that has just ended opens nothing', !mux.state.panes[3].cwd);
   w.close();
+}
+
+console.log('mux.features.windows: tabs for a session\'s tmux windows');
+{
+  const { applyLimits, DEFAULTS } = await import('./limits.js');
+  async function page(windows) {
+    const html = applyLimits(readFileSync(join(here, 'public', 'mux.html'), 'utf8'),
+      { ...DEFAULTS, syncLayout: false, features: { ...DEFAULTS.features, screens: false, windows } });
+    const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://claude.example.com/chat/mux' });
+    const w = dom.window;
+    const calls = [];
+    w.fetch = async (url) => {
+      calls.push(String(url));
+      const reply = (body) => ({ ok: true, status: 200, json: async () => body });
+      if (url === '/api/tasks') return reply({ tasks: [{ session: 'mine', shell: false, agent: 'claude', state: 'idle', title: 'by hand', sessionId: null, cwd: '/x', windows: [
+        { id: '@1', name: 'claude', active: true, claude: true, title: 'by hand' }, { id: '@2', name: 'zsh', active: false, claude: false, title: '' }] }] });
+      if (String(url).startsWith('/api/projects')) return reply({ projects: [] });
+      return reply({});
+    };
+    w.Notification = undefined;
+    w.localStorage.setItem('triplec-mux', JSON.stringify({ layout: 1 }));
+    w.eval(readFileSync(join(here, 'public', 'mux.js'), 'utf8'));
+    await new Promise((r) => setTimeout(r, 60));
+    const mux = w.__muxForTest;
+    mux.openIn(0, { kind: 'session', session: 'mine', dir: '/', cwd: 'tmux:mine' });
+    await mux.pollTasks?.();
+    await new Promise((r) => setTimeout(r, 60));
+    const tabs = mux.state.panes[0].el.querySelectorAll('.mux-window');
+    const shown = !mux.state.panes[0].el.querySelector('.mux-windows').hidden && tabs.length === 2;
+    w.close();
+    return { shown, calls };
+  }
+  const on = await page(true);
+  check('windows on: a session with two windows has a tab for each', on.shown, on.calls.join(' '));
+  const off = await page(false);
+  check('windows off: it has none, whatever /api/tasks says', !off.shown && !off.calls.includes('/api/tasks/window'));
 }
 
 console.log('mux.features.twice: a session already in a pane');

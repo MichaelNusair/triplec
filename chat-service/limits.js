@@ -21,7 +21,7 @@ export const DEFAULTS = {
   slotTerminals: false,
   syncLayout: true,
   show: { lag: true, progress: true, notes: true, details: true, account: true },
-  features: { keep: true, screens: true, groups: true, minimize: true, twice: true },
+  features: { keep: true, screens: true, groups: true, minimize: true, twice: true, windows: true },
 };
 export const BOUNDS = { slots: [1, 32], panes: [1, 16], workspaces: [1, 20], lagSeconds: [1, 600] };
 

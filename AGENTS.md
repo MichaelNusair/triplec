@@ -1023,8 +1023,9 @@ turns parts of the Mux off, each on by default: `keep` (terminals switched away 
 stay connected), `screens` (a pane opens on its session's last screen), `groups`
 (custom sidebar groups), `minimize` (the pane's close button) and `twice` (a session
 already in one pane opens in the focused one too, rather than sending you to the
-pane it is in; two panes on one session are two tmux clients of it). Off means off on
-the server too: `/api/term/screens` and `POST /api/groups` answer 404, so a switched-off
+pane it is in; two panes on one session are two tmux clients of it) and `windows` (tabs
+for a session's tmux windows). Off means off on the server too: `/api/term/screens`,
+`POST /api/groups` and `POST /api/tasks/window` answer 404, and `/api/tasks` lists no windows, so a switched-off
 feature costs the box nothing.
 
 `/chat/mux` is the app's main view: the bare domain redirects there, so does a
@@ -1192,7 +1193,8 @@ pane is one more tmux client. What follows from that:
 - **A session's tmux windows are tabs under the pane's header**, when it has more than one.
   `/api/tasks` lists them and `/api/tasks/window` selects one by its id (`@3`), checked to
   be that session's own. It is tmux's `select-window`, so every client attached to the
-  session follows; the row and the title are still those of the session's Claude.
+  session follows; the row and the title are still those of the session's Claude. `mux.features.windows`
+  turns it off, and then `/api/tasks` lists no windows and the route answers 404.
 - **A pane opens on the session's last screen**, not on an empty one. The mux keeps every
   session's screen from `/api/term/screens` (one `capture-pane` call for all, every three
   seconds, and only what changed is sent), and `term.js` draws it with a loading bar over

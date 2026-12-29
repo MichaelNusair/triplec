@@ -19,6 +19,7 @@ import { processStatus } from './claude-status.js';
 import { parseClaudeArgs } from './admin.js';
 import { CLAUDE_HOME, USER_HOME } from './host.js';
 import { agentProcesses } from './slots.js';
+import { LIMITS } from './limits.js';
 import { agentOfCommand, terminalTarget, tmux, tmuxServerPid, tmuxSessions } from './terminal.js';
 
 const ACCOUNTS = process.env.CLAUDE_ACCOUNTS_SCRIPT || fileURLToPath(new URL('../scripts/claude-accounts.py', import.meta.url));
@@ -83,7 +84,7 @@ async function describe(pid) {
 
 /** A session's tmux windows, when it has more than one: a pane shows only the active one. */
 async function windowsOf(session) {
-  if (session.windows.size < 2) return [];
+  if (!LIMITS.features.windows || session.windows.size < 2) return [];
   return Promise.all([...session.windows.values()].map(async ({ id, name, active, claude }) => (
     { id, name, active, claude: Boolean(claude), title: claude ? (await describe(claude)).title : '' })));
 }

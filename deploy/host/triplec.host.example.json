@@ -28,6 +28,6 @@
   "browser": { "account": "", "scale": 1, "fps": 30 },
   "mux": { "slots": 10, "panes": 8, "workspaces": 5, "lagSeconds": 4, "slotTerminals": false, "syncLayout": true,
     "show": { "lag": true, "progress": true, "notes": true, "details": true, "account": true },
-    "features": { "keep": true, "screens": true, "groups": true, "minimize": true, "twice": true } },
+    "features": { "keep": true, "screens": true, "groups": true, "minimize": true, "twice": true, "windows": true } },
   "autoUpdate": { "mode": "off", "soakHours": 24, "window": "", "idleMinutes": 30, "checkMinutes": 60 }
 }

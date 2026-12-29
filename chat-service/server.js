@@ -732,7 +732,13 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // Another of a session's tmux windows, on every client of it. Off (mux.features.windows),
+    // the page draws no tabs and /api/tasks lists no windows.
     if (pathname === '/api/tasks/window' && req.method === 'POST') {
+      if (!LIMITS.features.windows) {
+        json(res, 404, { error: 'tabs for tmux windows are turned off on this install (mux.features.windows)' });
+        return;
+      }
       try {
         const body = JSON.parse((await readBody(req, 8 * 1024)).toString() || '{}');
         await showWindow({ session: body?.session, window: body?.window });
