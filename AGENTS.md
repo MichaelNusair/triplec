@@ -1034,7 +1034,10 @@ PWA's `start_url`. Every project is down
 the side with its worktree slots (ten by default, `mux.slots`), a light on each
 (orange working, blue ring finished while nobody looked, amber another surface has
 a process there), and panes side by side — eight by default (`mux.panes`), shown
-one to eight at a time (layouts 1, 2, 3, 4, 6 and 8). The sidebar's head links to
+any number at a time, one to all of them: up to three side by side, more in rows
+of at most four, and a number that leaves a row short (five, seven) puts the short
+rows first with wider panes — five is two over three (`rowsFor` in `mux.js`). A
+phone shows a tab per pane on screen, which is why every number has to be there. The sidebar's head links to
 the box page (**Settings**) and, when this install has one, the **Browser**.
 
 **A conversation is renamed from its pane's header**: click the title, type, Enter.

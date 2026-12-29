@@ -45,6 +45,9 @@ body.mux {
   flex: 1; padding: 3px 0; border: 0; border-radius: 6px; background: none; color: var(--text-dim);
   font: inherit; font-size: 12px; line-height: 18px; white-space: nowrap; cursor: pointer;
 }
+/* Every count of panes is a choice, so a deployment with many wraps to a second row. */
+.mux-layouts { flex-wrap: wrap; }
+.mux-layouts button { flex: 1 0 24px; }
 .mux-layouts button:hover, .mux-kinds button:hover { color: var(--text); }
 .mux-layouts button.active, .mux-kinds button.active { background: #3b3b36; color: var(--text); font-weight: 600; }
 .mux-layouts button:focus-visible, .mux-kinds button:focus-visible, .mux-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }

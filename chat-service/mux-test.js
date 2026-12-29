@@ -498,6 +498,16 @@ console.log('mux page');
   const kept = JSON.parse(w.localStorage.getItem('triplec-mux'));
   check('a pane off screen keeps its place in the layout', kept.layout === 1 && kept.panes[0].kind === 'terminal' && kept.panes[0].slot === 3);
   check('one pane on screen in the one-pane layout', doc.querySelectorAll('.mux-pane').length === 1);
+
+  // Every count of panes is a layout. Five do not tile, so the short row comes
+  // first and its two panes are the wide ones: two over three, in six columns.
+  check('every count of panes is offered', [...doc.querySelectorAll('[data-layout]')].map((b) => b.dataset.layout).join(',') === '1,2,3,4,5,6,7,8');
+  w.document.querySelector('[data-layout="5"]').click();
+  const five = [...doc.querySelectorAll('.mux-pane')].sort((x, y) => x.style.order - y.style.order).map((el) => el.style.gridColumn);
+  check('five panes are two wide ones over three',
+    five.join(',') === 'span 3,span 3,span 2,span 2,span 2' && doc.querySelector('#mux-grid').style.gridTemplateColumns.startsWith('repeat(6,')
+    && doc.querySelector('#mux-grid').style.gridTemplateRows.startsWith('repeat(2,'), five.join(','));
+  w.document.querySelector('[data-layout="1"]').click();
   w.close();
 }
 

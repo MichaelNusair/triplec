@@ -80,12 +80,19 @@
   const SHOW = LIMITS.show;
   // The parts of the Mux a deployment can turn off (mux.features.* in its config).
   const FEATURES = LIMITS.features;
-  // A window cannot show more panes than the deployment has, so a layout bigger
-  // than that is not offered.
-  const LAYOUTS = Object.fromEntries(
-    Object.entries({ 1: [1, 1], 2: [2, 1], 3: [3, 1], 4: [2, 2], 6: [3, 2], 8: [4, 2], 12: [4, 3], 16: [4, 4] })
-      .filter(([n]) => Number(n) <= PANES),
-  );
+  // Any number of panes can be on screen, up to what the deployment has: a phone shows
+  // a tab for each, so five has to be there to pick even though five do not tile. A
+  // layout is how many panes each row holds. Up to three are side by side, and more
+  // go four to a row at most; a number that leaves a row short puts the short rows
+  // first, so their panes are the wider ones: five is two over three.
+  const rowsFor = (n) => {
+    const across = Math.max(4, Math.ceil(Math.sqrt(n)));
+    const rows = n <= 3 ? 1 : Math.max(2, Math.ceil(n / across));
+    const short = rows - (n % rows);
+    return Array.from({ length: rows }, (_, r) => Math.floor(n / rows) + (r >= short ? 1 : 0));
+  };
+  const LAYOUTS = Object.fromEntries(Array.from({ length: PANES }, (_, i) => [i + 1, rowsFor(i + 1)]));
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
   const KINDS = ['terminal', 'shell'];
   // What a + may open: the same two.
   const NEW_KINDS = KINDS;
@@ -591,7 +598,7 @@
     followLayout();
   }
 
-  const paneCount = () => LAYOUTS[state.layout][0] * LAYOUTS[state.layout][1];
+  const paneCount = () => state.layout;
   // Where a window's panes can start for the layout: whole pages of it, 1-3 and 4-6
   // for three across. A layout of six or eight has only the one.
   const pageStarts = () => {
@@ -2426,16 +2433,23 @@
 
   function renderGrid() {
     const grid = $('#mux-grid');
-    const [cols, rows] = LAYOUTS[state.layout];
+    // Rows of different lengths share one grid: enough columns that each row's panes
+    // span a whole number of them (two over three is six columns, spans of 3 and 2).
+    const rows = LAYOUTS[state.layout];
+    const cols = rows.reduce((a, b) => (a * b) / gcd(a, b), 1);
+    const spans = rows.flatMap((n) => Array(n).fill(cols / n));
     grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
-    grid.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+    grid.style.gridTemplateRows = `repeat(${rows.length}, minmax(0, 1fr))`;
     for (const button of document.querySelectorAll('[data-layout]')) {
     // Only the layouts this deployment has panes for.
     if (!LAYOUTS[button.dataset.layout]) {
       button.remove();
       continue;
     }
-      button.classList.toggle('active', Number(button.dataset.layout) === state.layout);
+      const across = LAYOUTS[button.dataset.layout];
+      const n = across.reduce((a, b) => a + b, 0);
+      button.title = n === 1 ? 'One pane' : across.length === 1 ? `${n} side by side` : `${n} panes: ${across.join(' over ')}`;
+      button.classList.toggle('active', n === state.layout);
     }
     renderPages();
     for (const button of document.querySelectorAll('[data-kind]')) {
@@ -2478,6 +2492,7 @@
         body.prepend(placeholder(index));
       }
       pane.el.style.order = String(at);
+      pane.el.style.gridColumn = `span ${spans[at]}`;
       if (pane.el.parentNode !== grid) grid.appendChild(pane.el);
       paintPane(pane);
     });
