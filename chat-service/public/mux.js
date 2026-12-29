@@ -58,7 +58,7 @@
       slots: 10, panes: 8, workspaces: 5, lagSeconds: 4,
       slotTerminals: true,
       show: { lag: true, progress: true, notes: true, details: true, account: true },
-      features: { keep: true, screens: true, groups: true, minimize: true, twice: true, windows: true },
+      features: { keep: true, screens: true, groups: true, minimize: true, twice: true, windows: true, links: true },
     };
     const raw = document.querySelector('meta[name="limits"]')?.content || '';
     for (const [, key, n] of raw.matchAll(/(slots|panes|workspaces|lagSeconds)=(\d+)/g)) {
@@ -3365,7 +3365,8 @@
   /** The place an address names, or null when it names none. A notification's `session` is a conversation's id, not a tmux session. */
   function arrivalFrom(search) {
     const q = new URLSearchParams(search);
-    if (q.get('tmux')) return { tmux: q.get('tmux') };
+    // mux.features.links: off, an address naming a tmux session is not one this page follows.
+    if (q.get('tmux') && FEATURES.links) return { tmux: q.get('tmux') };
     const project = q.get('project');
     if (!project) return null;
     const n = q.has('slot') ? Number(q.get('slot')) : NaN;

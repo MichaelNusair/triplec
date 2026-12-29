@@ -448,6 +448,7 @@ const WORDS = {
   'mux.features.groups': ['Custom groups', 'Your own headings in the sidebar, kept in groups.json. Needs a project registry.'],
   'mux.features.twice': ['The same session in two panes', 'Picking a session that is already in another pane opens it in this one too. Off, it takes you to the pane it is in.'],
   'mux.features.windows': ['Tabs for tmux windows', 'A session with more than one tmux window has a tab for each under its pane\'s header. Off, only tmux\'s own keys switch between them.'],
+  'mux.features.links': ['Links to a tmux session', 'Another page can open a running tmux session here with /chat/mux?tmux=<name>. It never starts one. Off, such a link is ignored.'],
   'mux.features.minimize': ['Minimize button', 'A pane\'s close button looks like a minimize, since it only takes the session off screen. Off, it is an ✕.'],
   'claude.authMode': ['How Claude signs in', ''],
   'claude.defaultModel': ['Default model', 'Empty is Claude Code\'s own choice.'],

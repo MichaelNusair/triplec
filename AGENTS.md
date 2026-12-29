@@ -1023,8 +1023,8 @@ turns parts of the Mux off, each on by default: `keep` (terminals switched away 
 stay connected), `screens` (a pane opens on its session's last screen), `groups`
 (custom sidebar groups), `minimize` (the pane's close button) and `twice` (a session
 already in one pane opens in the focused one too, rather than sending you to the
-pane it is in; two panes on one session are two tmux clients of it) and `windows` (tabs
-for a session's tmux windows). Off means off on the server too: `/api/term/screens`,
+pane it is in; two panes on one session are two tmux clients of it) `windows` (tabs
+for a session's tmux windows) and `links` (`/chat/mux?tmux=<name>` joins that running session). Off means off on the server too: `/api/term/screens`,
 `POST /api/groups` and `POST /api/tasks/window` answer 404, and `/api/tasks` lists no windows, so a switched-off
 feature costs the box nothing.
 

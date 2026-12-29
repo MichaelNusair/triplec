@@ -60,7 +60,7 @@ fi
 # chat service's own default.
 MUX_SLOTS="" MUX_PANES="" MUX_WORKSPACES=""
 MUX_LAG_SECONDS="" MUX_SLOT_TERMINALS="" MUX_SYNC_LAYOUT="" MUX_WORKSPACE_WORD="" MUX_SHOW_LAG="" MUX_SHOW_PROGRESS="" MUX_SHOW_NOTES="" MUX_SHOW_DETAILS="" MUX_SHOW_ACCOUNT=""
-MUX_FEATURE_KEEP="" MUX_FEATURE_SCREENS="" MUX_FEATURE_GROUPS="" MUX_FEATURE_MINIMIZE="" MUX_FEATURE_TWICE="" MUX_FEATURE_WINDOWS=""
+MUX_FEATURE_KEEP="" MUX_FEATURE_SCREENS="" MUX_FEATURE_GROUPS="" MUX_FEATURE_MINIMIZE="" MUX_FEATURE_TWICE="" MUX_FEATURE_WINDOWS="" MUX_FEATURE_LINKS=""
 if [ -f /opt/claude-web/deployment/config.json ] && command -v jq >/dev/null; then
   MUX_SLOTS="$(jq -r '.mux.slots // empty' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
   MUX_PANES="$(jq -r '.mux.panes // empty' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
@@ -81,6 +81,7 @@ if [ -f /opt/claude-web/deployment/config.json ] && command -v jq >/dev/null; th
   MUX_FEATURE_MINIMIZE="$(jq -r '.mux.features.minimize | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
   MUX_FEATURE_TWICE="$(jq -r '.mux.features.twice | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
   MUX_FEATURE_WINDOWS="$(jq -r '.mux.features.windows | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
+  MUX_FEATURE_LINKS="$(jq -r '.mux.features.links | values' /opt/claude-web/deployment/config.json 2>/dev/null || true)"
 fi
 
 # The model (defaultModel in the config), from the payload's copy like the switches
@@ -1719,6 +1720,7 @@ Environment=TRIPLEC_MUX_FEATURE_GROUPS=$MUX_FEATURE_GROUPS
 Environment=TRIPLEC_MUX_FEATURE_MINIMIZE=$MUX_FEATURE_MINIMIZE
 Environment=TRIPLEC_MUX_FEATURE_TWICE=$MUX_FEATURE_TWICE
 Environment=TRIPLEC_MUX_FEATURE_WINDOWS=$MUX_FEATURE_WINDOWS
+Environment=TRIPLEC_MUX_FEATURE_LINKS=$MUX_FEATURE_LINKS
 WorkingDirectory=/opt/claude-web/chat-service
 ExecStart=/usr/bin/node server.js
 Restart=always

@@ -1134,7 +1134,7 @@ console.log('the deployment decides how much of the Mux there is');
   check('…and it is said as a sentence needs it', JSON.stringify(workspaceWords('epic')) === JSON.stringify({ one: 'epic', many: 'epics', One: 'Epic', an: 'an epic', An: 'An epic' })
     && workspaceWords('feature').An === 'A feature');
   check('every optional part of the Mux is on unless turned off', Object.values(DEFAULTS.features).every((on) => on === true)
-    && JSON.stringify(Object.keys(DEFAULTS.features)) === JSON.stringify(['keep', 'screens', 'groups', 'minimize', 'twice', 'windows']));
+    && JSON.stringify(Object.keys(DEFAULTS.features)) === JSON.stringify(['keep', 'screens', 'groups', 'minimize', 'twice', 'windows', 'links']));
   const off = read({ TRIPLEC_MUX_FEATURE_KEEP: '0', TRIPLEC_MUX_FEATURE_GROUPS: 'false' });
   check('…and each is turned off by its own variable', !off.features.keep && !off.features.groups && off.features.screens && off.features.minimize,
     JSON.stringify(off.features));
@@ -1477,6 +1477,27 @@ console.log('mux.features.*: each optional part can be turned off');
   show('two');
   check('keep off: a terminal switched away from is closed', !first.isConnected && pane.kept.length === 0);
   w.close();
+}
+
+console.log('mux.features.links: a link to a tmux session, turned off');
+{
+  const { applyLimits, DEFAULTS } = await import('./limits.js');
+  for (const links of [true, false]) {
+    const html = applyLimits(readFileSync(join(here, 'public', 'mux.html'), 'utf8'),
+      { ...DEFAULTS, syncLayout: false, features: { ...DEFAULTS.features, screens: false, links } });
+    const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://claude.example.com/chat/mux?tmux=mine' });
+    const w = dom.window;
+    w.fetch = async (url) => {
+      const body = String(url).startsWith('/api/tasks') ? { tasks: [{ session: 'mine', sessionId: 's', title: 'T', cwd: '/m', windows: [] }] } : { projects: [] };
+      return { ok: true, status: 200, json: async () => body };
+    };
+    w.localStorage.setItem('triplec-mux', JSON.stringify({ layout: 2 }));
+    w.eval(readFileSync(join(here, 'public', 'mux.js'), 'utf8'));
+    await new Promise((r) => setTimeout(r, 100));
+    const opened = w.__muxForTest.state.panes.filter((p) => p.session === 'mine');
+    check(links ? 'links on: the session it names is opened' : 'links off: the same address opens nothing', opened.length === (links ? 1 : 0), String(opened.length));
+    w.close();
+  }
 }
 
 console.log('a link to a tmux session');
