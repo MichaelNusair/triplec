@@ -77,9 +77,9 @@ or upgrade writes `projects.json` from. With `retire` off there is no route that
 all.
 
 **Arranging the sidebar.** A heading is one of three things, by its icon: a project (a
-folder), a feature (a clone of one), or a custom group, which is a name over any sessions
+folder), an epic (a clone of one), or a custom group, which is a name over any sessions
 you like. Drag sessions between custom groups and Other, and drop one on **+ New group**
-to start a group with it. A project's or a feature's own terminals stay where they are.
+to start a group with it. A project's or an epic's own terminals stay where they are.
 The arrangement is `groups.json`, beside `projects.json`, by session and never by directory:
 
 ```json

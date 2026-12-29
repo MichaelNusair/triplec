@@ -430,7 +430,7 @@ const CHOICES = {
 
 /** What each key is, in words. One not here is shown by its own name. */
 const WORDS = {
-  'mux.slotTerminals': ['A second session opens in', 'Features keep people\'s sessions apart and leave worktrees to Claude. Slots are the older way: numbered worktrees you open yourself.'],
+  'mux.slotTerminals': ['A second session opens in', 'Epics keep people\'s sessions apart and leave worktrees to Claude. Slots are the older way: numbered worktrees you open yourself.'],
   'mux.syncLayout': ['A device', 'The layout is what is in each pane and how many are on screen. Shared, the phone shows what the laptop shows. Any one device can still switch with the Synced button in the Mux\'s sidebar.'],
   'mux.workspaces': ['Clones per repository', 'The project itself plus its features.'],
   'mux.slots': ['Slots per project', 'Only used when a second session opens in a slot.'],

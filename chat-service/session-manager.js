@@ -1120,14 +1120,14 @@ export class SessionManager {
   async createWorkspace({ project, name, branch } = {}) {
     const parentPath = projectPathFor(project);
     if (!(await stat(parentPath).catch(() => null))?.isDirectory()) throw new Error(`no project named "${project}"`);
-    if (await readWorkspace(parentPath)) throw new Error(`"${project}" is a feature itself; add one to the project it belongs to`);
+    if (await readWorkspace(parentPath)) throw new Error(`"${project}" is an epic itself; add one to the project it belongs to`);
     if (!(await stat(join(parentPath, '.git')).catch(() => null))?.isDirectory()) {
-      throw new Error(`"${project}" is not a git repository at its root, so it cannot be cloned into a feature`);
+      throw new Error(`"${project}" is not a git repository at its root, so it cannot be cloned into an epic`);
     }
     const label = String(name || '').trim().replace(/\s+/g, ' ');
-    if (!label || label.length > 40) throw new Error('a feature needs a name of 1 to 40 characters');
+    if (!label || label.length > 40) throw new Error('an epic needs a name of 1 to 40 characters');
     const slug = workspaceSlug(label);
-    if (!slug) throw new Error('a feature name needs a letter or a digit in it');
+    if (!slug) throw new Error('an epic name needs a letter or a digit in it');
     const wanted = String(branch || '').trim();
     if (wanted) {
       const ok = await git(parentPath, ['check-ref-format', '--branch', wanted]);
@@ -1142,11 +1142,11 @@ export class SessionManager {
     if (siblings.length + 1 >= MAX_WORKSPACES) {
       const n = siblings.length;
       throw new Error(`"${project}" already has ${n} feature${n === 1 ? '' : 's'}. With the project itself that is ${
-        siblings.length + 1} clones, and the limit here is ${MAX_WORKSPACES} — remove a feature, or raise mux.workspaces on the box page`);
+        siblings.length + 1} clones, and the limit here is ${MAX_WORKSPACES} — remove an epic, or raise mux.workspaces on the box page`);
     }
     const target = assertSafeName(workspaceDirName(project, slug));
     const path = hasRegistry() ? newProjectPathFor(target) : join(PROJECTS_ROOT, target);
-    if (await stat(path).catch(() => null)) throw new Error(`"${project}" already has a feature called ${label}`);
+    if (await stat(path).catch(() => null)) throw new Error(`"${project}" already has an epic called ${label}`);
     await mkdir(dirname(path), { recursive: true });
 
     const steps = [];

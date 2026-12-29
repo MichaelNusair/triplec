@@ -950,8 +950,8 @@ console.log('workspaces: another full clone of a project, with its own slots');
       return err.message;
     }
   };
-  check('a second workspace of the same name is refused', /already has a feature/.test(await refusal({ project: 'ninja', name: 'feature a' })));
-  check('a workspace of a workspace is refused', /is a feature itself/.test(await refusal({ project: 'ninja--feature-a', name: 'X' })));
+  check('a second workspace of the same name is refused', /already has an epic/.test(await refusal({ project: 'ninja', name: 'feature a' })));
+  check('a workspace of a workspace is refused', /is an epic itself/.test(await refusal({ project: 'ninja--feature-a', name: 'X' })));
   check('a branch git would not accept is refused', /not a branch name/.test(await refusal({ project: 'ninja', name: 'Y', branch: 'a..b' })));
   check('an option dressed as a branch is refused', /not a branch name/.test(await refusal({ project: 'ninja', name: 'Z', branch: '-f' })));
   check('a project name that is a path is refused', Boolean(await refusal({ project: '../etc', name: 'W' })));
@@ -1102,7 +1102,7 @@ console.log('mux: two windows, 1-3 on one screen and 4-6 on the other');
   await one.mux.openProjectSheet(demo);
   check('at the limit it says so instead of offering a form that would be refused',
     !one.doc.querySelector('#mux-form-workspace')
-      && /its 4 features make 5 clones, and the limit here is 5/.test(one.doc.querySelector('#mux-workspace-status')?.textContent),
+      && /its 4 epics make 5 clones, and the limit here is 5/.test(one.doc.querySelector('#mux-workspace-status')?.textContent),
     one.doc.querySelector('#mux-project-body').textContent);
   one.w.close();
 }

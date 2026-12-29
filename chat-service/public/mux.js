@@ -1154,7 +1154,7 @@
         + (waiting ? `<span class="mux-count attention">${waiting}</span>` : '')
         + (working ? `<span class="mux-count working">${working}</span>` : '');
       $('.mux-pname', toggle).textContent = ws ? ws.name : project.name;
-      if (ws) toggle.title = `${ws.parent}'s feature "${ws.name}" — its own clone${ws.branch ? `, on ${ws.branch}` : ''}${SLOT_TERMINALS ? ', with its own slots' : ''}`;
+      if (ws) toggle.title = `${ws.parent}'s epic "${ws.name}" — its own clone${ws.branch ? `, on ${ws.branch}` : ''}${SLOT_TERMINALS ? ', with its own slots' : ''}`;
       toggle.addEventListener('click', () => {
         if (state.expanded.has(project.name)) state.expanded.delete(project.name);
         else {
@@ -1168,7 +1168,7 @@
       add.type = 'button';
       add.className = 'mux-add';
       add.title = SLOT_TERMINALS ? `New ${kindLabel(state.newKind)} in a free slot of ${project.name}`
-        : `New ${kindLabel(state.newKind)} in ${project.name}, or in a new feature when it has one`;
+        : `New ${kindLabel(state.newKind)} in ${project.name}, or in a new epic when it has one`;
       add.setAttribute('aria-label', add.title);
       add.textContent = '+';
       add.addEventListener('click', () => {
@@ -1221,7 +1221,7 @@
    */
   const ICONS = {
     folder: ['A project: a folder on this machine', '<path d="M1.5 4.5v8h13V5.5H8L6.5 3.5h-5z"/>'],
-    feature: ['A feature: a clone of the project, on its own branch', '<circle cx="4.5" cy="3.5" r="1.7"/><circle cx="4.5" cy="12.5" r="1.7"/><circle cx="11.5" cy="5.5" r="1.7"/><path d="M4.5 5.2v5.6M11.5 7.2c0 2.600-4 2-6 4"/>'],
+    feature: ['An epic: a clone of the project, on its own branch', '<circle cx="4.5" cy="3.5" r="1.7"/><circle cx="4.5" cy="12.5" r="1.7"/><circle cx="11.5" cy="5.5" r="1.7"/><path d="M4.5 5.2v5.6M11.5 7.2c0 2.600-4 2-6 4"/>'],
     custom: ['A custom group: drag sessions into it, out of it, and around', '<rect x="1.500" y="2.500" width="13" height="3"/><rect x="1.500" y="6.700" width="13" height="3"/><rect x="1.500" y="10.900" width="13" height="3"/>'],
   };
   const kindIcon = (kind) => `<span class="mux-kind" data-kind-of="${kind}" title="${ICONS[kind][0]}"><svg viewBox="0 0 16 16" aria-hidden="true">${ICONS[kind][1]}</svg></span>`;
@@ -1686,12 +1686,12 @@
     row.type = 'button';
     row.className = 'mux-new-feature';
     row.dataset.project = project.name;
-    row.textContent = '+ New feature';
-    row.title = `A new feature of ${project.name}: a clone of its own, with its own terminal`;
-    row.setAttribute('aria-label', `New feature of ${project.name}`);
+    row.textContent = '+ New epic';
+    row.title = `A new epic of ${project.name}: a clone of its own, with its own terminal`;
+    row.setAttribute('aria-label', `New epic of ${project.name}`);
     row.addEventListener('click', () => {
       closeSide();
-      newFeature(project, `Name the new feature of ${project.name}. It gets a clone of its own.`);
+      newFeature(project, `Name the new epic of ${project.name}. It gets a clone of its own.`);
     });
     return row;
   }
@@ -1858,14 +1858,14 @@
     const project = projectByName(projectByName(name)?.workspace?.parent || name);
     if (!project) return;
     await newFeature(project, `${projectTitle(name)} already has a terminal running. `
-      + `Name a new feature of ${project.name} to open another: it gets a clone of its own.`);
+      + `Name a new epic of ${project.name} to open another: it gets a clone of its own.`);
   }
 
   /** Ask for a name, then make that feature of a project and open its terminal. */
   async function newFeature(project, question) {
     const have = state.projects.filter((p) => p.workspace?.parent === project.name).length;
     if (have + 1 >= LIMITS.workspaces) {
-      toast(`${project.name} has ${have + 1} clones, which is the limit here. Delete a feature, or raise mux.workspaces on the box page.`, 6000);
+      toast(`${project.name} has ${have + 1} clones, which is the limit here. Delete an epic, or raise mux.workspaces on the box page.`, 6000);
       return;
     }
     const label = window.prompt(question)?.trim();
@@ -1874,7 +1874,7 @@
     try {
       await makeWorkspace(project, label, '');
     } catch (err) {
-      toast(`Couldn't make the feature: ${err.message}`, 8000);
+      toast(`Couldn't make the epic: ${err.message}`, 8000);
     }
   }
 
@@ -2993,19 +2993,19 @@
       + '<p class="hint" id="mux-add-repo-status">Clones it into this project, beside what is already here.</p>';
     const ws = sheetProject?.workspace;
     if (ws) {
-      body += `<p class="hint">A feature of ${escapeHtml(ws.parent)}: its own clone${
+      body += `<p class="hint">An epic of ${escapeHtml(ws.parent)}: its own clone${
         ws.branch ? ` on ${escapeHtml(ws.branch)}` : ''}${SLOT_TERMINALS ? ', with its own slots' : ''}. Deleting it leaves ${escapeHtml(ws.parent)} as it is.</p>`;
     } else {
       const have = state.projects.filter((p) => p.workspace?.parent === sheetProject?.name).length;
       // At the limit the form could only be refused, so say so in its place.
       if (have + 1 >= LIMITS.workspaces) {
-        body += '<h3 class="repo-heading">New feature</h3>'
+        body += '<h3 class="repo-heading">New epic</h3>'
           + `<p class="hint" id="mux-workspace-status">No room for another: ${escapeHtml(sheetProject.name)} and its ${
-            have} feature${have === 1 ? '' : 's'} make ${have + 1} clones, and the limit here is ${LIMITS.workspaces}. ${
-            ''}Delete a feature, or raise <code>mux.workspaces</code> on the box page.</p>`;
-      } else body += '<h3 class="repo-heading">New feature</h3>'
+            have} epic${have === 1 ? '' : 's'} make ${have + 1} clones, and the limit here is ${LIMITS.workspaces}. ${
+            ''}Delete an epic, or raise <code>mux.workspaces</code> on the box page.</p>`;
+      } else body += '<h3 class="repo-heading">New epic</h3>'
         + '<form id="mux-form-workspace" class="inline-form mux-workspace-form">'
-        + '<input id="mux-input-workspace" type="text" placeholder="Feature A" maxlength="40" autocomplete="off" required>'
+        + '<input id="mux-input-workspace" type="text" placeholder="Epic A" maxlength="40" autocomplete="off" required>'
         + '<input id="mux-input-workspace-branch" type="text" placeholder="branch (optional)" autocomplete="off" '
         + 'autocapitalize="none" autocorrect="off" spellcheck="false">'
         + '<button type="submit">Create</button></form>'
@@ -3110,11 +3110,11 @@
       body: JSON.stringify({ project: project.name, name, branch }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'could not make the feature');
+    if (!res.ok) throw new Error(data.error || 'could not make the epic');
     const failed = (data.project.steps || []).filter((s) => !s.ok).map((s) => `${s.step}: ${s.error}`);
     hideToast();
     (failed.length ? toast : say)(
-      `Feature "${name}" is ready${failed.length ? ` — but ${failed.join('; ')}` : ''}.`, failed.length ? 8000 : 4000);
+      `Epic "${name}" is ready${failed.length ? ` — but ${failed.join('; ')}` : ''}.`, failed.length ? 8000 : 4000);
     state.expanded.add(data.project.name);
     save();
     closeProjectSheet();

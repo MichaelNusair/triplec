@@ -3882,7 +3882,7 @@
     // Model output and directory names, so text, never markup.
     el.textContent = [
       place.project,
-      place.feature ? `Feature ${place.feature}` : null,
+      place.feature ? `Epic ${place.feature}` : null,
       place.slot || 'main checkout',
       conversation,
       agent,
@@ -3991,7 +3991,7 @@
   async function openTree() {
     openSheet(`
       <p class="cmo-title">Go to</p>
-      <p class="cmo-hint">Project › Feature › Slot › Conversation › Sub-agent. Tap a conversation or a sub-agent to follow it here and hear it read.</p>
+      <p class="cmo-hint">Project › Epic › Slot › Conversation › Sub-agent. Tap a conversation or a sub-agent to follow it here and hear it read.</p>
       <div id="cmo-tree" class="cmo-tree"><p class="cmo-hint">Loading projects…</p></div>
       <div class="cmo-row">
         <button class="cmo-action cmo-alt" id="cmo-tree-back">Back</button>
@@ -4153,7 +4153,7 @@
         open: inside(project) || features.some(inside),
         load: async () => [
           ...features.map((f) => node({
-            label: `Feature ${f.workspace.name || f.name}`,
+            label: `Epic ${f.workspace.name || f.name}`,
             meta: f.workspace.branch ? `on ${f.workspace.branch}` : '',
             depth: 1,
             open: inside(f),

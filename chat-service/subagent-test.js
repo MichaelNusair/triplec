@@ -225,7 +225,7 @@ console.log('the sheet');
   const labels = () => [...tree.querySelectorAll('.cmo-convo-label')].map((l) => l.textContent);
   check('the tree lists projects, a feature nested under its own, not beside it',
     labels().some((l) => l.endsWith('demo')) && labels().some((l) => l.endsWith('other'))
-      && labels().some((l) => l.endsWith('Feature Feature A')) && !labels().some((l) => l.includes('demo--feature-a')),
+      && labels().some((l) => l.endsWith('Epic Feature A')) && !labels().some((l) => l.includes('demo--feature-a')),
     labels().join(' | '));
   check('it opens itself down to where the sheet is',
     labels().some((l) => l.endsWith('slot-2')) && labels().includes('Remove the chat') && labels().includes('Translate strings'),

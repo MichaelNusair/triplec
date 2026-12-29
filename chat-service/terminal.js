@@ -89,7 +89,7 @@ export function agentOfCommand(command) {
 
 /** Why a slot is not opened, with `mux.slotTerminals` off. */
 export const SLOTS_CLOSED = 'slots are for Claude\'s own worktrees here, not for opening a terminal in. '
-  + 'Make a feature for a second conversation, or turn on mux.slotTerminals on the box page';
+  + 'Make an epic for a second conversation, or turn on mux.slotTerminals on the box page';
 
 /** A running session by its own name, for one that is no project's. Never starts it. */
 async function sessionTarget(name) {
