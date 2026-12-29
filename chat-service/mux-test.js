@@ -1479,6 +1479,29 @@ console.log('mux.features.*: each optional part can be turned off');
   w.close();
 }
 
+console.log('a link to a tmux session');
+for (const [name, there] of [['two words & more', true], ['gone', false]]) {
+  const dom = new JSDOM(readFileSync(join(here, 'public', 'mux.html'), 'utf8'), {
+    runScripts: 'outside-only', url: `https://claude.example.com/chat/mux?tmux=${encodeURIComponent(name)}`,
+  });
+  const w = dom.window;
+  const wrote = [];
+  w.fetch = async (url, options = {}) => {
+    if (options.method && options.method !== 'GET') wrote.push(url);
+    const body = String(url).startsWith('/api/tasks') ? { tasks: [{ session: 'two words & more', sessionId: 's', title: 'T', cwd: '/m', windows: [] }] } : { projects: [] };
+    return { ok: true, status: 200, json: async () => body };
+  };
+  w.localStorage.setItem('triplec-mux', JSON.stringify({ layout: 2 }));
+  w.eval(readFileSync(join(here, 'public', 'mux.js'), 'utf8'));
+  await new Promise((r) => setTimeout(r, 100));
+  const opened = w.__muxForTest.state.panes.filter((p) => p.cwd);
+  check(there ? 'opens it in a pane, and drops the address' : 'one that has ended is said, and nothing is opened or started',
+    w.location.search === '' && !wrote.length && (there
+      ? opened.length === 1 && opened[0].session === name
+      : !opened.length && /has ended/.test(w.document.querySelector('#toast').textContent)), JSON.stringify({ opened, wrote }));
+  w.close();
+}
+
 console.log('panes saved from last time, before the box has answered');
 for (const kept of [{ kind: 'terminal', project: 'demo', slot: 0, cwd: '/p/demo' }, { kind: 'shell', project: 'demo', slot: 0, cwd: '/p/demo' }, { kind: 'session', session: 'mine', cwd: 'session:mine' }]) {
   const dom = new JSDOM(readFileSync(join(here, 'public', 'mux.html'), 'utf8'), {
