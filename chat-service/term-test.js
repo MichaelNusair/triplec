@@ -835,7 +835,7 @@ console.log('typing shown ahead of the echo');
       cols, rows: 10, element: w.document.querySelector('#t'), options: { fontFamily: 'm', fontSize: 12 },
       buffer: { active: { baseY: 0, cursorY: 3, get cursorX() { return s.x; }, getLine: () => line } },
       _core: { coreService: { get isCursorHidden() { return s.hidden; } } },
-      onWriteParsed(f) { on.write = f; }, onResize() {},
+      onWriteParsed(f) { on.write = f; }, onRender(f) { on.render = f; }, onResize() {},
     };
     const p = w.createPredictor({ term, now: () => clock, colors: { background: '#000', foreground: '#fff', cursor: '#f00' } });
     const screen = (text, x = text.length) => { clock += 100; Object.assign(s, { text, x, dim: Infinity }); on.write(); };
@@ -883,6 +883,18 @@ console.log('typing shown ahead of the echo');
   t.type('wor');
   const box = [...w.document.querySelectorAll('#t .term-predict')].at(-1);
   check('what is typed covers its row to the end', box.style.left === '80px' && box.style.width === '320px', `${box.style.left} ${box.style.width}`);
+  // The terminal's letters are a hair wider than its cells: here, 10.5 pixels to 10.
+  const rowsEl = w.document.createElement('div');
+  rowsEl.className = 'xterm-rows';
+  rowsEl.style.letterSpacing = '0.5px';
+  rowsEl.innerHTML = '<div></div><div></div><div></div><div><span>❯</span><span> hello </span></div>';
+  w.document.querySelector('.xterm-screen').prepend(rowsEl);
+  let ends = 0;
+  w.Range.prototype.setEnd = function setEnd(node, n) { ends = n + (node.parentNode.previousSibling ? 1 : 0); };
+  w.Range.prototype.getBoundingClientRect = () => ({ right: ends * 10.5 });
+  t.on.render();
+  check('and starts where the terminal\'s own letters end, spaced as they are', box.style.left === '84px' && box.style.letterSpacing === '0.5px', `${box.style.left} ${box.style.letterSpacing}`);
+  rowsEl.remove();
   t.screen('some output', 4);
   check('when output takes the row the guesses are off it', t.p.shown() === null, JSON.stringify(t.p.shown()));
   t.screen('❯ hello w');

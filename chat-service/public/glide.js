@@ -131,6 +131,7 @@ window.createGlide = ({ term, scroll, now = () => performance.now(), frame = (f)
     }
     Object.assign(layer.style, {
       top: `${TOP * h}px`, height: `${height() * h}px`, background: term.options.theme?.background || '#000',
+      letterSpacing: screen().querySelector('.xterm-rows')?.style.letterSpacing || '',
     });
     const from = Math.floor(view) - 1;
     const to = Math.ceil(view) + height() + 1;

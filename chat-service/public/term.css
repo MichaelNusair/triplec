@@ -172,12 +172,12 @@ html.composing .term-compose, html.embed.composing .term-compose { display: flex
 }
 .term-compose textarea:focus { outline: none; border-color: var(--accent); }
 
-/* Typed and not yet echoed: over the terminal's own cells, one span to a cell. */
-.term-predict { position: absolute; z-index: 5; pointer-events: none; overflow: hidden; white-space: pre; }
+/* Typed and not yet echoed: over the terminal's own letters, drawn as it draws them. */
+.xterm .term-predict { position: absolute; z-index: 5; pointer-events: none; overflow: hidden; white-space: pre; }
 /* The rows the wheel slides over the terminal: see glide.js. */
 .xterm .term-glide { position: absolute; left: 0; right: 0; z-index: 4; pointer-events: none; overflow: hidden; }
 .term-glide > div { position: absolute; inset: 0; will-change: transform; }
-.term-predict span { position: absolute; top: 0; height: 100%; }
+.term-predict span { display: inline-block; height: 100%; vertical-align: top; }
 
 .term-tap {
   position: fixed; left: 0; right: 0; pointer-events: none;

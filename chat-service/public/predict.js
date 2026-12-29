@@ -197,6 +197,29 @@ window.createPredictor = ({ term, now = () => Date.now(), colors }) => {
     draw(play());
   }
 
+  /**
+   * Where the terminal has drawn the left edge of character `n` of a row. Its letters are
+   * a hair wider than its cells, so along a line they move off the grid, and a guess put
+   * on the grid jumps sideways when the echo replaces it.
+   */
+  function edge(row, n, grid) {
+    let node = null;
+    let upto = 0;
+    const walk = row && document.createTreeWalker(row, 4 /* text */);
+    while (upto < n && walk?.nextNode()) {
+      node = walk.currentNode;
+      upto += node.length;
+    }
+    if (!node || upto < n) return grid;
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, node.length - (upto - n));
+    const x = range.getBoundingClientRect?.().right - row.getBoundingClientRect().left;
+    // Far off, the row holds something else until it is next drawn.
+    return Math.abs(x - grid) < screenCell() ? x : grid;
+  }
+  const screenCell = () => term.element.querySelector('.xterm-screen').clientWidth / term.cols;
+
   function draw(steps) {
     const last = steps?.filter((s) => s.how === 'exact').at(-1);
     const screen = term.element?.querySelector('.xterm-screen');
@@ -206,7 +229,8 @@ window.createPredictor = ({ term, now = () => Date.now(), colors }) => {
     }
     if (!layer) {
       layer = document.createElement('div');
-      layer.className = 'term-predict';
+      // The emulator's own class, for its way of drawing a row.
+      layer.className = 'xterm-rows term-predict';
       layer.setAttribute('aria-hidden', 'true');
     }
     const w = screen.clientWidth / term.cols;
@@ -215,28 +239,29 @@ window.createPredictor = ({ term, now = () => Date.now(), colors }) => {
     // terminal has drawn there, echo or suggestion, shows beside the guess.
     const from = leftmost(steps);
     const text = (last.left.slice(last.left.length - (last.x - from)) + last.right).slice(0, term.cols - from);
+    const rows = screen.querySelector('.xterm-rows');
+    const left = edge(rows?.children[base.y], base.left.length - (base.x - from), from * w);
     Object.assign(layer.style, {
-      left: `${from * w}px`, top: `${base.y * h}px`, width: `${(term.cols - from) * w}px`, height: `${h}px`, lineHeight: `${h}px`,
+      left: `${left}px`, top: `${base.y * h}px`, width: `${term.cols * w - left}px`, height: `${h}px`, lineHeight: `${h}px`,
       fontFamily: term.options.fontFamily, fontSize: `${term.options.fontSize}px`, background: colors.background, color: colors.foreground,
+      letterSpacing: rows?.style.letterSpacing || '',
     });
-    const cell = (ch, at) => {
+    const run = (chars) => {
       const el = document.createElement('span');
-      el.textContent = ch;
-      el.style.left = `${at * w}px`;
-      el.style.width = `${w}px`;
+      el.textContent = chars;
       return el;
     };
-    const cells = [...text].map(cell);
     const at = last.x - from;
-    const cursor = cells[at] || cell(' ', at);
+    const cursor = run(text[at] || ' ');
     cursor.style.background = colors.cursor;
     cursor.style.color = colors.background;
-    if (!cells[at]) cells.push(cursor);
-    layer.replaceChildren(...cells);
+    layer.replaceChildren(...[run(text.slice(0, at)), cursor, run(text.slice(at + 1))].filter((el) => el.textContent));
     if (layer.parentNode !== screen) screen.append(layer);
   }
 
   term.onWriteParsed(update);
+  // The row the guesses follow is drawn after `update`, and before the page is painted.
+  term.onRender?.(() => { if (layer?.isConnected) draw(play()); });
   term.onResize(() => { seen = null; forget(); });
   return {
     sent,
