@@ -20,9 +20,13 @@ export const DEFAULTS = {
   lagSeconds: 4,
   slotTerminals: false,
   syncLayout: true,
+  workspaceWord: 'epic',
   show: { lag: true, progress: true, notes: true, details: true, account: true },
   features: { keep: true, screens: true, groups: true, minimize: true, twice: true, windows: true },
 };
+// What a workspace is called where people read it. One plain word: it travels in a
+// systemd unit, a shell assignment and an HTML attribute, and is quoted in none.
+export const WORD = /^[A-Za-z][A-Za-z0-9-]{0,19}$/;
 export const BOUNDS = { slots: [1, 32], panes: [1, 16], workspaces: [1, 20], lagSeconds: [1, 600] };
 
 const ENV = {
@@ -60,6 +64,13 @@ export function readLimits(env = process.env, log = console.warn) {
   }
   out.slotTerminals = readFlag(env, 'TRIPLEC_MUX_SLOT_TERMINALS', DEFAULTS.slotTerminals, log);
   out.syncLayout = readFlag(env, 'TRIPLEC_MUX_SYNC_LAYOUT', DEFAULTS.syncLayout, log);
+  const word = env.TRIPLEC_MUX_WORKSPACE_WORD;
+  if (word === undefined || word === '') out.workspaceWord = DEFAULTS.workspaceWord;
+  else if (WORD.test(word)) out.workspaceWord = word;
+  else {
+    log(`TRIPLEC_MUX_WORKSPACE_WORD=${JSON.stringify(word)} is not one word of letters, digits and hyphens; using ${DEFAULTS.workspaceWord}`);
+    out.workspaceWord = DEFAULTS.workspaceWord;
+  }
   out.show = Object.fromEntries(Object.entries(DEFAULTS.show).map(([key, fallback]) => [
     key, readFlag(env, `TRIPLEC_MUX_SHOW_${key.toUpperCase()}`, fallback, log),
   ]));
@@ -71,12 +82,22 @@ export function readLimits(env = process.env, log = console.warn) {
 
 export const LIMITS = readLimits();
 
+/**
+ * The word for a workspace in the forms a sentence needs: "epic", "epics", "Epic",
+ * "an epic". mux.js has the same four lines for the page.
+ */
+export function workspaceWords(word = LIMITS.workspaceWord) {
+  const an = `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`;
+  return { one: word, many: `${word}s`, One: word[0].toUpperCase() + word.slice(1), an, An: `A${an.slice(1)}` };
+}
+
 /** The Mux page's <meta name="limits">, filled in when the page is served. */
 export function applyLimits(html, limits = LIMITS) {
   const value = [
     ...['slots', 'panes', 'workspaces', 'lagSeconds'].filter((k) => limits[k] !== undefined).map((k) => `${k}=${limits[k]}`),
     ...(limits.slotTerminals === undefined ? [] : [`slotTerminals=${Number(limits.slotTerminals)}`]),
     ...(limits.syncLayout === undefined ? [] : [`syncLayout=${Number(limits.syncLayout)}`]),
+    ...(limits.workspaceWord && WORD.test(limits.workspaceWord) ? [`workspaceWord=${limits.workspaceWord}`] : []),
     ...Object.entries(limits.show || {}).map(([k, on]) => `show.${k}=${Number(on)}`),
     ...Object.entries(limits.features || {}).map(([k, on]) => `features.${k}=${Number(on)}`),
   ].join(' ');

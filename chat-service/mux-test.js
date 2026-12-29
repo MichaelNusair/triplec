@@ -1124,6 +1124,15 @@ console.log('the deployment decides how much of the Mux there is');
     DEFAULTS.slotTerminals === false && Object.values(DEFAULTS.show).every((on) => on === true));
   const chosen = read({ TRIPLEC_MUX_SLOT_TERMINALS: 'true', TRIPLEC_MUX_SHOW_LAG: '0', TRIPLEC_MUX_SHOW_NOTES: 'false', TRIPLEC_MUX_LAG_SECONDS: '9' });
   check('…and each can be chosen', chosen.slotTerminals && !chosen.show.lag && !chosen.show.notes && chosen.lagSeconds === 9, JSON.stringify(chosen));
+  // What a workspace is called where people read it: "epic", or the deployment's word.
+  const { workspaceWords } = await import('./limits.js');
+  check('a workspace is called an epic unless the deployment says otherwise', DEFAULTS.workspaceWord === 'epic'
+    && read({ TRIPLEC_MUX_WORKSPACE_WORD: 'feature' }).workspaceWord === 'feature');
+  check('…a word that is not one plain word falls back to it', readLimits({ TRIPLEC_MUX_WORKSPACE_WORD: 'two words' }, () => {}).workspaceWord === 'epic'
+    && readLimits({ TRIPLEC_MUX_WORKSPACE_WORD: '"><script>' }, () => {}).workspaceWord === 'epic');
+  check('…the page is told', / workspaceWord=initiative( |$)/.test(applyLimits('<meta name="limits" content="">', { ...DEFAULTS, workspaceWord: 'initiative' }).match(/content="([^"]*)"/)[1]));
+  check('…and it is said as a sentence needs it', JSON.stringify(workspaceWords('epic')) === JSON.stringify({ one: 'epic', many: 'epics', One: 'Epic', an: 'an epic', An: 'An epic' })
+    && workspaceWords('feature').An === 'A feature');
   check('every optional part of the Mux is on unless turned off', Object.values(DEFAULTS.features).every((on) => on === true)
     && JSON.stringify(Object.keys(DEFAULTS.features)) === JSON.stringify(['keep', 'screens', 'groups', 'minimize', 'twice', 'windows']));
   const off = read({ TRIPLEC_MUX_FEATURE_KEEP: '0', TRIPLEC_MUX_FEATURE_GROUPS: 'false' });
@@ -1171,6 +1180,20 @@ console.log('the deployment decides how much of the Mux there is');
   check('…a saved layout of eight it cannot show falls back to two', mux?.state.layout === 2, mux?.state.layout);
   const layouts = [...w.document.querySelectorAll('[data-layout]')].map((b) => b.dataset.layout).join(',');
   check('…and offers only the layouts that fit', layouts === '1,2,3,4', layouts);
+  {
+    // The sidebar says the deployment's word for a workspace, not "epic".
+    const named = new JSDOM(applyLimits(page, { slots: 4, panes: 4, workspaces: 2, slotTerminals: false, workspaceWord: 'feature' }), { runScripts: 'outside-only', url: 'https://claude.example.com/chat/mux' });
+    named.window.fetch = (url) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(String(url).startsWith('/api/slots')
+      ? { enabled: true, count: 4, rootTerminal: false, slots: [] }
+      : { projects: [{ name: 'demo', path: '/p/demo', sessions: [] }], sessions: [] }) });
+    named.window.localStorage.setItem('triplec-mux', JSON.stringify({ expanded: ['demo'] }));
+    named.window.Notification = undefined;
+    named.window.eval(js);
+    await new Promise((r) => setTimeout(r, 300));
+    const text = named.window.document.querySelector('.mux-new-feature:not(.mux-new-group)')?.textContent;
+    check('the Mux says the deployment\'s word for a workspace', text === '+ New feature', text);
+    named.window.close();
+  }
   w.close();
 }
 

@@ -42,7 +42,7 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { promisify } from 'util';
 import { getGithubToken, projectPathFor } from './session-manager.js';
-import { LIMITS } from './limits.js';
+import { LIMITS, workspaceWords } from './limits.js';
 import { canHaveSlots, ensureSlot, parseSlot, resetSlot, slotPath } from './slots.js';
 import { HOST_MODE, USER_HOME } from './host.js';
 import { hasRegistry, slotConfigFor } from './projects.js';
@@ -89,7 +89,7 @@ export function agentOfCommand(command) {
 
 /** Why a slot is not opened, with `mux.slotTerminals` off. */
 export const SLOTS_CLOSED = 'slots are for Claude\'s own worktrees here, not for opening a terminal in. '
-  + 'Make an epic for a second conversation, or turn on mux.slotTerminals on the box page';
+  + `Make ${workspaceWords().an} for a second conversation, or turn on mux.slotTerminals on the box page`;
 
 /** A running session by its own name, for one that is no project's. Never starts it. */
 async function sessionTarget(name) {

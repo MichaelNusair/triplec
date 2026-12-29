@@ -1051,6 +1051,14 @@ empty one with an optional GitHub repository — and the ⋯ on a project opens 
 sheet: what it still holds, cloning another repository into it, a new workspace,
 and push & delete.
 
+**A workspace is called an epic where people read it** — "+ New epic", "An epic of
+app", the phone's Project › Epic › Slot — and `mux.workspaceWord` changes the word
+(one word of letters, digits and hyphens; **Settings → Sessions** on the box page).
+It is `TRIPLEC_MUX_WORKSPACE_WORD` to the service, `workspaceWord=` in the page's
+`<meta name="limits">`, and a field of `/api/projects` for the phone overlay, which
+has no such meta. Only the wording changes: it is a workspace in the code, the
+config keys and on disk.
+
 **A workspace is another full clone of a project**, for a second task on its own
 branch: `app` on `main` with its ten slots, `app · Feature A` on `feat/a` with
 ten more. Up to five per repository by default, the original included

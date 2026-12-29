@@ -124,6 +124,7 @@ export const AWS_BOX_KEYS = {
   'mux.lagSeconds': 'MUX_LAG_SECONDS',
   'mux.slotTerminals': 'MUX_SLOT_TERMINALS',
   'mux.syncLayout': 'MUX_SYNC_LAYOUT',
+  'mux.workspaceWord': 'MUX_WORKSPACE_WORD',
   'mux.show.lag': 'MUX_SHOW_LAG',
   'mux.show.progress': 'MUX_SHOW_PROGRESS',
   'mux.show.notes': 'MUX_SHOW_NOTES',

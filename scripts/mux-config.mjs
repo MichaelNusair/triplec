@@ -22,6 +22,10 @@
  *                  laptop to the phone. On by default. Off, each device starts with
  *                  its own. Either way one device can change its mind, with the
  *                  button in the Mux's sidebar.
+ *   workspaceWord  what a clone of a project for one piece of work is called where
+ *                  people read it: "epic" by default, so "+ New epic". One word of
+ *                  letters, digits and hyphens. It is a workspace in the code, the
+ *                  config and on disk whatever this says.
  *   lagSeconds     how late an answer is before the "waiting for the server" banner
  *   show.*         which messages the Mux shows. Errors are always shown.
  *     lag            the "waiting for the server" banner
@@ -59,6 +63,7 @@ export const MUX_DEFAULTS = {
   lagSeconds: 4,
   slotTerminals: false,
   syncLayout: true,
+  workspaceWord: 'epic',
   show: { lag: true, progress: true, notes: true, details: true, account: true },
   features: { keep: true, screens: true, groups: true, minimize: true, twice: true, windows: true },
 };
@@ -70,6 +75,9 @@ export const MUX_LIMITS = {
   workspaces: [1, 20],
   lagSeconds: [1, 600],
 };
+
+/** What workspaceWord may be: a word that needs no quoting anywhere it travels. */
+export const MUX_WORD = /^[A-Za-z][A-Za-z0-9-]{0,19}$/;
 
 /**
  * What is wrong with a `mux` value, as [dotted key, message] pairs. Empty when it
@@ -96,6 +104,9 @@ export function muxErrors(mux, at = 'mux') {
   };
   bool(mux.slotTerminals, `${at}.slotTerminals`);
   bool(mux.syncLayout, `${at}.syncLayout`);
+  if (mux.workspaceWord !== undefined && !(typeof mux.workspaceWord === 'string' && MUX_WORD.test(mux.workspaceWord))) {
+    errors.push([`${at}.workspaceWord`, `must be one word of up to 20 letters, digits and hyphens, starting with a letter. Got ${JSON.stringify(mux.workspaceWord)}`]);
+  }
   for (const group of ['show', 'features']) {
     if (mux[group] === undefined) continue;
     if (!mux[group] || typeof mux[group] !== 'object' || Array.isArray(mux[group])) errors.push([`${at}.${group}`, 'must be an object']);

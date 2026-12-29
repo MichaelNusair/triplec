@@ -483,7 +483,9 @@ const server = http.createServer(async (req, res) => {
       // null where this install has nowhere to keep them, or has mux.features.groups
       // off, so the page offers none.
       const { version } = LIMITS.features.groups ? groupsState() : {};
-      json(res, 200, { projects, groups: version ? { version, list: listGroups() } : null });
+      // workspaceWord: what a workspace is called here, for a page with no <meta> of
+      // limits to read it from (the phone overlay).
+      json(res, 200, { projects, groups: version ? { version, list: listGroups() } : null, workspaceWord: LIMITS.workspaceWord });
       return;
     }
 

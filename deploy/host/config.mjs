@@ -415,6 +415,7 @@ export function envPairs(c) {
     ['TRIPLEC_MUX_LAG_SECONDS', String(c.mux.lagSeconds)],
     ['TRIPLEC_MUX_SLOT_TERMINALS', flag(c.mux.slotTerminals)],
     ['TRIPLEC_MUX_SYNC_LAYOUT', flag(c.mux.syncLayout)],
+    ['TRIPLEC_MUX_WORKSPACE_WORD', c.mux.workspaceWord],
     ...Object.entries(c.mux.show).map(([key, on]) => [`TRIPLEC_MUX_SHOW_${key.toUpperCase()}`, flag(on)]),
     ...Object.entries(c.mux.features).map(([key, on]) => [`TRIPLEC_MUX_FEATURE_${key.toUpperCase()}`, flag(on)]),
   );

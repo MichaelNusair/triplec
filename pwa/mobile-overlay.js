@@ -3882,7 +3882,7 @@
     // Model output and directory names, so text, never markup.
     el.textContent = [
       place.project,
-      place.feature ? `Epic ${place.feature}` : null,
+      place.feature ? `${Workspace()} ${place.feature}` : null,
       place.slot || 'main checkout',
       conversation,
       agent,
@@ -3970,6 +3970,29 @@
     }
   }
 
+  /**
+   * What this box calls a workspace (mux.workspaceWord): "epic" unless it says
+   * otherwise. The project list carries it, and it is kept so the line above the
+   * conversation is right before the next list is read.
+   */
+  function workspaceWord(learned) {
+    const ok = /^[A-Za-z][A-Za-z0-9-]{0,19}$/;
+    if (typeof learned === 'string' && ok.test(learned) && learned !== workspaceWord.value) {
+      workspaceWord.value = learned;
+      try { localStorage.setItem('cmo-workspace-word', learned); } catch { /* it is asked again next time */ }
+    }
+    if (!workspaceWord.value) {
+      let kept = null;
+      try { kept = localStorage.getItem('cmo-workspace-word'); } catch { /* no storage: the default */ }
+      workspaceWord.value = kept && ok.test(kept) ? kept : 'epic';
+    }
+    return workspaceWord.value;
+  }
+  function Workspace() {
+    const word = workspaceWord();
+    return word[0].toUpperCase() + word.slice(1);
+  }
+
   async function getJson(url) {
     try {
       const res = await fetch(url, { credentials: 'same-origin' });
@@ -3991,7 +4014,7 @@
   async function openTree() {
     openSheet(`
       <p class="cmo-title">Go to</p>
-      <p class="cmo-hint">Project › Epic › Slot › Conversation › Sub-agent. Tap a conversation or a sub-agent to follow it here and hear it read.</p>
+      <p class="cmo-hint">Project › ${Workspace()} › Slot › Conversation › Sub-agent. Tap a conversation or a sub-agent to follow it here and hear it read.</p>
       <div id="cmo-tree" class="cmo-tree"><p class="cmo-hint">Loading projects…</p></div>
       <div class="cmo-row">
         <button class="cmo-action cmo-alt" id="cmo-tree-back">Back</button>
@@ -4119,7 +4142,9 @@
       }));
     };
 
-    const projects = (await getJson('/api/projects'))?.projects || [];
+    const listed = await getJson('/api/projects');
+    workspaceWord(listed?.workspaceWord);
+    const projects = listed?.projects || [];
     if (generation !== sheetGeneration) return;
     tree.innerHTML = '';
     if (browsedCwd) {
@@ -4148,12 +4173,12 @@
       const features = projects.filter((w) => w.workspace?.parent === project.name);
       tree.appendChild(node({
         label: project.name,
-        meta: features.length ? `${features.length} feature${features.length === 1 ? '' : 's'}` : '',
+        meta: features.length ? `${features.length} ${workspaceWord()}${features.length === 1 ? '' : 's'}` : '',
         depth: 0,
         open: inside(project) || features.some(inside),
         load: async () => [
           ...features.map((f) => node({
-            label: `Epic ${f.workspace.name || f.name}`,
+            label: `${Workspace()} ${f.workspace.name || f.name}`,
             meta: f.workspace.branch ? `on ${f.workspace.branch}` : '',
             depth: 1,
             open: inside(f),

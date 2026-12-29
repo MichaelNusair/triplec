@@ -401,7 +401,7 @@ const SCOPE_NOTE = {
  * A tab with no key in this deployment (AWS and a host install differ) is not drawn.
  */
 const TABS = [
-  { id: 'mux', title: 'Sessions', about: 'How work is laid out on the Mux.', match: /^(mux\.(slotTerminals|syncLayout|workspaces|slots|panes))$/ },
+  { id: 'mux', title: 'Sessions', about: 'How work is laid out on the Mux.', match: /^(mux\.(slotTerminals|syncLayout|workspaceWord|workspaces|slots|panes))$/ },
   { id: 'messages', title: 'Messages', about: 'What the Mux tells you. Errors are always shown.', match: /^mux\./ },
   { id: 'claude', title: 'Claude', about: 'The model and how much it may do by itself.', match: /^(claude\..*|defaultModel|permissionMode|effortLevel)$/ },
   { id: 'updates', title: 'Updates', about: 'How this box keeps itself up to date.', match: /^autoUpdate\./ },
@@ -430,9 +430,10 @@ const CHOICES = {
 
 /** What each key is, in words. One not here is shown by its own name. */
 const WORDS = {
-  'mux.slotTerminals': ['A second session opens in', 'Epics keep people\'s sessions apart and leave worktrees to Claude. Slots are the older way: numbered worktrees you open yourself.'],
+  'mux.slotTerminals': ['A second session opens in', 'Clones keep people\'s sessions apart and leave worktrees to Claude. Slots are the older way: numbered worktrees you open yourself.'],
   'mux.syncLayout': ['A device', 'The layout is what is in each pane and how many are on screen. Shared, the phone shows what the laptop shows. Any one device can still switch with the Synced button in the Mux\'s sidebar.'],
-  'mux.workspaces': ['Clones per repository', 'The project itself plus its features.'],
+  'mux.workspaces': ['Clones per repository', 'The project itself plus the clones made of it.'],
+  'mux.workspaceWord': ['A clone of a project is called', 'One word, such as epic or feature: the sidebar then says "+ New epic".'],
   'mux.slots': ['Slots per project', 'Only used when a second session opens in a slot.'],
   'mux.panes': ['Panes', 'How many terminals the Mux can hold, across all its windows.'],
   maxLiveSessions: ['Live sessions', 'No longer used.'],

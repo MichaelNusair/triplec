@@ -183,6 +183,8 @@ test('mux.slots, panes and workspaces are whole numbers in range, and reach the 
   rejects(withChange('mux', { slotTerminals: 'yes' }), 'mux.slotTerminals', /true or false/);
   rejects(withChange('mux', { syncLayout: 0 }), 'mux.syncLayout', /true or false/);
   assert.equal(env(withChange('mux', { syncLayout: false })).TRIPLEC_MUX_SYNC_LAYOUT, '0');
+  rejects(withChange('mux', { workspaceWord: 'two words' }), 'mux.workspaceWord', /one word/);
+  assert.equal(env(withChange('mux', { workspaceWord: 'feature' })).TRIPLEC_MUX_WORKSPACE_WORD, 'feature');
   rejects(withChange('mux', { show: { lags: true } }), 'mux.show.lags', /unknown key/);
   rejects(withChange('mux', { features: { kept: true } }), 'mux.features.kept', /unknown key/);
   rejects(withChange('mux', { features: { keep: 'no' } }), 'mux.features.keep', /true or false/);
@@ -257,6 +259,7 @@ test('env: the default contract, exactly', () => {
     ['TRIPLEC_MUX_LAG_SECONDS', '4'],
     ['TRIPLEC_MUX_SLOT_TERMINALS', '0'],
     ['TRIPLEC_MUX_SYNC_LAYOUT', '1'],
+    ['TRIPLEC_MUX_WORKSPACE_WORD', 'epic'],
     ['TRIPLEC_MUX_SHOW_LAG', '1'],
     ['TRIPLEC_MUX_SHOW_PROGRESS', '1'],
     ['TRIPLEC_MUX_SHOW_NOTES', '1'],
