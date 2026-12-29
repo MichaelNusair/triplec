@@ -501,6 +501,7 @@ console.log('mux page');
 
   // Every count of panes is a layout. Five do not tile, so the short row comes
   // first and its two panes are the wide ones: two over three, in six columns.
+  check('the counts are in one even row', doc.querySelector('.mux-counts').style.gridTemplateColumns.startsWith('repeat(8,'));
   check('every count of panes is offered', [...doc.querySelectorAll('[data-layout]')].map((b) => b.dataset.layout).join(',') === '1,2,3,4,5,6,7,8');
   w.document.querySelector('[data-layout="5"]').click();
   const five = [...doc.querySelectorAll('.mux-pane')].sort((x, y) => x.style.order - y.style.order).map((el) => el.style.gridColumn);

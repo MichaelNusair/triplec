@@ -2451,6 +2451,9 @@
       button.title = n === 1 ? 'One pane' : across.length === 1 ? `${n} side by side` : `${n} panes: ${across.join(' over ')}`;
       button.classList.toggle('active', n === state.layout);
     }
+    // Ten to a row at most, and the rows even: sixteen are eight over eight.
+    const counts = $('.mux-counts');
+    if (counts) counts.style.gridTemplateColumns = `repeat(${Math.ceil(PANES / Math.ceil(PANES / 10))}, minmax(0, 1fr))`;
     renderPages();
     for (const button of document.querySelectorAll('[data-kind]')) {
       const on = button.dataset.kind === state.newKind
