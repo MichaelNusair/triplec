@@ -27,10 +27,10 @@
  * (and `join=1` to be shown a session only if it is running: {type:'exit', absent:true}
  * when it is not):
  *   browser → here: JSON text — {type:'input', data}, {type:'resize', cols, rows},
- *                   {type:'scroll', lines} (negative is up)
+ *                   {type:'scroll', lines} (negative is up), {type:'ping'}
  *   here → browser: binary frames, the terminal's bytes; JSON text for state —
  *                   {type:'attached', session, existed}, {type:'exit', code},
- *                   {type:'error', message}
+ *                   {type:'error', message}, {type:'pong'}
  *
  * And POST /api/term/paste?project=&slot=[&name=], a file as the body: see savePaste.
  */
@@ -536,6 +536,8 @@ export async function serveTerminal(ws, query) {
     }
     if (msg.type === 'input' && typeof msg.data === 'string') {
       relay.stdin.write(frame('d', Buffer.from(msg.data, 'utf8')));
+    } else if (msg.type === 'ping') {
+      sendJson({ type: 'pong' }); // for a page to know the network is still there
     } else if (msg.type === 'resize') {
       size = [clampSize(msg.cols, cols), clampSize(msg.rows, rows)];
       resize(...size);

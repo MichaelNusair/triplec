@@ -183,6 +183,16 @@ body.side-drag iframe { pointer-events: none; }
 /* While a name is typed it has the header to itself. */
 .mux-pane-head:has(.mux-pane-rename) :is(.mux-pane-btn, .mux-pane-label, .mux-pane-sub) { display: none; }
 .mux-pane-sub { flex: 0 0 auto; color: var(--text-dim); font-size: 11.5px; white-space: nowrap; }
+.mux-pane-sub.trouble { color: var(--error); }
+.mux-pane-sub.busy::before {
+  content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%;
+  border: 2px solid var(--border); border-top-color: var(--accent); vertical-align: -1px;
+  animation: mux-spin .8s linear infinite;
+}
+@keyframes mux-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .mux-pane-sub.busy::before { animation: none; } }
+/* At the top: at the bottom they lay over what is being typed. */
+body.mux .toast { top: calc(8px + env(safe-area-inset-top)); bottom: auto; }
 .mux-pane-btn {
   flex: 0 0 auto; width: 24px; height: 24px; border: 0; border-radius: 5px; background: none;
   color: var(--text-dim); font: inherit; cursor: pointer; white-space: nowrap;
@@ -329,7 +339,7 @@ body.side-drag iframe { pointer-events: none; }
   /* The tab already says which pane and which project; the header keeps the slot,
      the title and the controls, at a size a thumb can hit. */
   .mux-pane-head { gap: 4px; padding: 4px 4px 4px 10px; font-size: 13px; }
-  .mux-pane-sub { display: none; }
+  .mux-pane-sub:not(.busy, .trouble) { display: none; }
   .mux-pane-btn { width: 40px; height: 36px; font-size: 15px; }
   .mux-pane-btn.mux-pane-kind, .mux-pane-btn[data-act="shell"] { width: auto; padding: 0 10px; font-size: 12.5px; }
   .mux-window { line-height: 32px; font-size: 13px; }

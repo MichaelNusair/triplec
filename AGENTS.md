@@ -1214,11 +1214,16 @@ pane is one more tmux client. What follows from that:
   turns it off, and then `/api/tasks` lists no windows and the route answers 404.
 - **A pane opens on the session's last screen**, not on an empty one. The mux keeps every
   session's screen from `/api/term/screens` (one `capture-pane` call for all, every three
-  seconds, and only what changed is sent), and `term.js` draws it with a loading bar over
-  the last row until the first live byte. Nothing typed is sent before that: the picture
+  seconds, and only what changed is sent), and `term.js` draws it until the first live
+  byte, with the pane's header saying it is loading. Nothing typed is sent before that: the picture
   may be old, and a digit meant for its menu could answer another one. Memory only.
   The page itself is there already: `keepSpares` in `mux.js` keeps loaded ones, with no
   session, hidden in the focused pane and the first empty one.
+- **Notices never lie over the terminal**, whose last rows are what is being typed: the
+  connection is said in the header, toasts at the top.
+- **What is typed with no connection waits in the page** (`outbox` in `term.js`) and is sent
+  by itself only when Claude's prompt is on screen. The session may come back to a menu,
+  where the Enter after a message would answer it: do not loosen `atPrompt`.
 - **A terminal switched away from stays connected**, hidden in its pane (`leaveFrame` in
   `mux.js`, ten at most, two on a phone), so going back to it shows it as it is. While
   hidden it never resizes its session, and one that had not connected yet is dropped: it

@@ -308,12 +308,20 @@
     }
   }
 
-  function setStatus(status, text = status) {
+  function setStatus(status, says = status) {
     state.status = status;
+    state.says = says;
+    showStatus();
+  }
+  /** In the bar, and in the pane's header in a mux: never over the terminal's own rows. */
+  function showStatus() {
+    const { status } = state;
+    const text = state.busy || state.says;
     const el = $('#term-status');
     el.textContent = text;
     el.classList.toggle('trouble', status === 'error' || status === 'reconnecting');
-    report('term-state', { status, text, session: state.session, existed: state.existed, ...(SHELL ? {} : { agent: state.agent }) });
+    el.classList.toggle('busy', Boolean(state.busy));
+    report('term-state', { status, text, busy: Boolean(state.busy), session: state.session, existed: state.existed, ...(SHELL ? {} : { agent: state.agent }) });
   }
 
   // --- the socket -----------------------------------------------------------
@@ -327,14 +335,15 @@
     if (state.ws?.readyState !== WebSocket.OPEN) return;
     state.ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg));
     if (msg.type === 'input') {
+      unheard = typedText(msg.data, unheard);
+      if (state.pongs && !overdue) ping();
       glide?.stop();
       predictor?.sent(msg.data);
     }
   }
 
   /*
-   * Until the session itself is on screen: a bar over the last row saying it is
-   * loading and, in a mux pane, the screen as the mux last saw it (`muxScreen`, from
+   * Until the session itself is on screen: the status says it is loading and, in a mux pane, the screen as the mux last saw it (`muxScreen`, from
    * /api/term/screens) in place of an empty one.
    *
    * That picture may be seconds old, so nothing typed at it is sent: a digit meant for
@@ -343,10 +352,9 @@
   let picture = false;
   let waiting = true; // for the session's first bytes
   function loading(text) {
-    const el = $('#term-loading');
-    if (!el) return;
-    el.textContent = text || '';
-    el.classList.toggle('hidden', !text);
+    if ((state.busy || '') === text) return;
+    state.busy = text;
+    showStatus();
   }
   function drawPicture(tries = 0) {
     let text = null;
@@ -370,7 +378,9 @@
   /** The first bytes of the session, or word that there will be none. */
   function live() {
     waiting = false;
+    state.joined = true;
     loading('');
+    if (outbox.length) settleOutbox();
     if (!picture) return;
     picture = false;
     term.write('\x1b[0m\x1b[2J\x1b[H\x1b[?25h');
@@ -378,12 +388,12 @@
   }
 
   function connect() {
-    loading('Loading…');
+    loading(state.joined ? 'Reconnecting…' : 'Loading…');
     state.ended = false;
     state.absent = false;
     state.fatal = false;
     $('#term-ended').classList.add('hidden');
-    setStatus('connecting', 'connecting…');
+    setStatus(state.joined ? 'reconnecting' : 'connecting', 'connecting…');
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const q = new URLSearchParams({ ...where(), kind, cols: String(term.cols), rows: String(term.rows) });
     if (!SHELL) q.set('agent', wantedAgent);
@@ -394,9 +404,13 @@
     predictor?.reset();
     glide?.stop();
     const stale = () => state.ws !== ws;
+    // A network that is gone refuses nothing, so an attempt has to be given up on.
+    const giveUp = setTimeout(() => { if (!stale() && ws.readyState === WebSocket.CONNECTING) drop(); }, 10_000);
 
     ws.addEventListener('message', (e) => {
       if (stale()) return;
+      clearTimeout(giveUp);
+      heard();
       // Text is always one of the JSON messages; anything else is the terminal's own
       // bytes. Asked as "not a string" rather than `instanceof ArrayBuffer`, which is
       // false for a buffer made in another realm.
@@ -418,10 +432,13 @@
         if (AGENT_NAMES[msg.agent]) state.agent = msg.agent;
         state.delay = 500;
         setStatus('attached', msg.existed ? 'rejoined' : 'started');
+        watch();
         // The size the server was told at the start may be stale by now.
         send({ type: 'resize', cols: term.cols, rows: term.rows });
       } else if (msg.type === 'scrolled') {
         glide?.done(msg.id);
+      } else if (msg.type === 'pong') {
+        state.pongs = true;
       } else if (msg.type === 'exit') {
         state.ended = true;
         state.absent = Boolean(msg.absent);
@@ -433,8 +450,14 @@
       }
     });
 
-    ws.addEventListener('close', async () => {
-      if (stale()) return;
+    let over = false;
+    ws.addEventListener('close', () => { if (!stale() && !over) closed(); });
+    /** The connection is gone, whether the browser has said so or not. */
+    async function closed() {
+      over = true;
+      clearTimeout(giveUp);
+      clearTimeout(pinging);
+      clearTimeout(overdue);
       if (state.fatal) return;
       if (state.ended) {
         // `cc` exits when Claude does, and the session goes with it — on purpose, so
@@ -446,8 +469,10 @@
         $('#term-ended').classList.remove('hidden');
         return;
       }
+      state.busy = 'Reconnecting…';
       setStatus('reconnecting', 'reconnecting…');
-      loading('Reconnecting…');
+      keepUnheard();
+      paintOutbox();
       // A refused upgrade looks the same as a dropped network from here, so ask a
       // route that answers 401 which one it was — or this retries forever, signed out.
       try {
@@ -466,13 +491,172 @@
         connect();
       }, state.delay);
       state.delay = Math.min(state.delay * 2, 8000);
-    });
+    }
+    drop = () => {
+      if (stale() || over) return;
+      closed();
+      ws.close();
+    };
   }
+
+  /*
+   * No connection. A network that drops says nothing for minutes, so the box is asked
+   * whether it is there, and no answer counts as a drop. What is typed meanwhile goes in
+   * the message box, which is this page's own; Enter there keeps the message, and it is
+   * sent once the session is back.
+   *
+   * Sent by itself only to Claude's own prompt: the session may have come back
+   * to a menu, where the Enter after a message would answer it. Then, and in a shell, it
+   * waits for a click.
+   */
+  const PING_MS = 5000;
+  const SILENT_MS = 6000;
+  let drop = () => {};
+  let pinging = null;
+  let overdue = null;
+  let unheard = '';     // typed since the box was last heard from
+  const outbox = [];
+  let outboxTimer = null;
+  let held = false;     // back, and not at a prompt
+  const offline = () => Boolean(state.joined) && !state.ended && !state.fatal && state.status !== 'attached';
+
+  function heard() {
+    unheard = '';
+    clearTimeout(overdue);
+    overdue = null;
+  }
+  function ping() {
+    // A box from before this was added never answers, and is not taken for a dead one.
+    if (state.status !== 'attached') return;
+    send({ type: 'ping' });
+    if (state.pongs && !overdue) overdue = setTimeout(() => { overdue = null; drop(); }, SILENT_MS);
+  }
+  function watch() {
+    clearTimeout(pinging);
+    ping();
+    pinging = setTimeout(watch, PING_MS);
+  }
+  /** Text out of what the terminal was typed: no arrows, no paste marks, Backspace applied. */
+  function typedText(data, before = '') {
+    const out = [...before];
+    // eslint-disable-next-line no-control-regex
+    for (const ch of data.replace(/\x1b(?:\[[0-9;<>?]*[ -/]*[@-~]|O.|.)/g, '').replace(/\r\n?/g, '\n')) {
+      if (ch === '\x7f') out.pop();
+      else if (ch >= ' ' || ch === '\n') out.push(ch);
+    }
+    return out.join('');
+  }
+  function intoBox(text) {
+    if (!text) return;
+    const line = $('#term-line');
+    line.value += text;
+    showCompose(true);
+  }
+  /** What was typed and never answered most likely never got there: a draft, to look over. */
+  function keepUnheard() {
+    const text = unheard;
+    unheard = '';
+    // Only from Claude's prompt: elsewhere it may have been a password.
+    if (text.trim() && atPrompt()) intoBox(text);
+  }
+  function typedOffline(data) {
+    const line = $('#term-line');
+    const text = typedText(data);
+    // A lone Enter or Backspace: nothing to start a message with.
+    if (text.trim() || (text && line.value)) intoBox(text);
+  }
+
+  function paintOutbox() {
+    const el = $('#term-outbox');
+    el.classList.toggle('hidden', !outbox.length);
+    const off = state.status !== 'attached';
+    const note = document.createElement('div');
+    note.textContent = off ? 'Will be sent when the connection is back:'
+      : held ? 'Back online. Not sent by itself: Claude is not at its prompt.' : 'Sending…';
+    const button = (label, act) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.addEventListener('click', act);
+      return b;
+    };
+    el.replaceChildren(note, ...outbox.map((text, i) => {
+      const row = document.createElement('div');
+      row.className = 'term-outbox-row';
+      const what = document.createElement('span');
+      what.className = 'term-outbox-text';
+      what.dir = 'auto';
+      what.textContent = text;
+      what.title = text;
+      const now = button('Send', () => {
+        if (state.status !== 'attached') return;
+        outbox.splice(i, 1);
+        deliver(text);
+        paintOutbox();
+      });
+      now.disabled = off;
+      row.append(what, now, button('Edit', () => {
+        outbox.splice(i, 1);
+        const line = $('#term-line');
+        line.value = line.value ? `${text}\n${line.value}` : text;
+        showCompose(true);
+        paintOutbox();
+      }));
+      return row;
+    }));
+  }
+  /** Whether the screen is at Claude's own input, no menu: a rule, `❯` right under it, a rule below. */
+  function atPrompt() {
+    const buffer = term.buffer?.active;
+    if (!buffer) return false;
+    const rows = [];
+    for (let y = 0; y < term.rows; y++) rows.push(buffer.getLine(buffer.baseY + y)?.translateToString(true) || '');
+    const rule = (row) => /^\s*[─━]{8,}/.test(row || '');
+    for (let y = rows.length - 2; y > 0; y--) {
+      if (!/^\s*❯/.test(rows[y])) continue;
+      if (/^\s*❯\s*\d{1,2}[.)]\s/.test(rows[y]) || !rule(rows[y - 1])) return false;
+      return rows.slice(y + 1).some(rule);
+    }
+    return false;
+  }
+  /** Send what waited, one at a time, once the screen has been quiet for a moment. */
+  function settleOutbox(tries = 0) {
+    clearTimeout(outboxTimer);
+    held = false;
+    paintOutbox();
+    outboxTimer = setTimeout(() => {
+      if (state.status !== 'attached' || !outbox.length) return;
+      if (!state.existed || !atPrompt()) {
+        // Redrawing takes a moment after joining; a menu stays.
+        if (state.existed && tries < 6) settleOutbox(tries + 1);
+        else {
+          held = true;
+          paintOutbox();
+        }
+        return;
+      }
+      deliver(outbox.shift());
+      if (outbox.length) settleOutbox();
+      else paintOutbox();
+    }, 700);
+  }
+  function deliver(text) {
+    const lines = text.includes('\n');
+    if (lines) term.paste(text);
+    else if (text) send({ type: 'input', data: text });
+    setTimeout(() => send({ type: 'input', data: '\r' }), lines ? 200 : text ? 80 : 0);
+  }
+  // Said by the browser the moment it knows; the box is only sometimes past that network.
+  window.addEventListener('offline', () => { if (state.status === 'attached') ping(); });
+  window.addEventListener('online', () => { if (offline() && document.visibilityState === 'visible') connect(); });
 
   // --- keyboard, size, scrolling ---------------------------------------------
   // Ctrl or Alt held on the phone's key bar changes the next thing typed; see below.
   let modifyTyped = (data) => data;
-  term.onData((data) => { if (!picture) send({ type: 'input', data: modifyTyped(data) }); });
+  term.onData((data) => {
+    if (offline()) typedOffline(data);
+    else if (!picture) send({ type: 'input', data: modifyTyped(data) });
+  });
   // Mouse reports and the like: bytes, not text, so they go as a binary frame.
   term.onBinary((data) => {
     if (state.ws?.readyState !== WebSocket.OPEN) return;
@@ -1031,17 +1215,18 @@
     e.preventDefault();
     const line = $('#term-line');
     const text = line.value;
-    // send() drops what it cannot deliver, and here that would be a whole message.
-    if (state.ws?.readyState !== WebSocket.OPEN) {
-      toast('Not connected — your text is still here.');
+    // send() drops what it cannot deliver, so a message waits for the connection.
+    if (offline() || state.ws?.readyState !== WebSocket.OPEN) {
+      if (!text.trim()) return;
+      outbox.push(text);
+      line.value = '';
+      growLine();
+      paintOutbox();
       return;
     }
     line.value = '';
     growLine();
-    const lines = text.includes('\n');
-    if (lines) term.paste(text);
-    else if (text) send({ type: 'input', data: text });
-    setTimeout(() => send({ type: 'input', data: '\r' }), lines ? 200 : text ? 80 : 0);
+    deliver(text);
   });
 
   /*

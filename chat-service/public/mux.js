@@ -2048,6 +2048,7 @@
     pane.joined = true;
     pane.sub = entry.sub ?? 'rejoined';
     pane.trouble = Boolean(entry.trouble);
+    pane.waiting = Boolean(entry.waiting);
     hideFrame(entry.frame, false);
     entry.frame.contentWindow.postMessage({ type: 'kept', kept: false }, location.origin);
     return true;
@@ -2642,7 +2643,11 @@
     // Which Claude account the terminal is on, when this box manages two.
     paintAccount($('.mux-account', el), pane.kind === 'terminal' && pane.cwd
       ? placesOf(pane.project).find((p) => p.cwd === pane.cwd)?.account : null);
-    $('.mux-pane-sub', el).textContent = pane.sub || '';
+    const sub = $('.mux-pane-sub', el);
+    sub.textContent = pane.sub || '';
+    // The terminal's connection is said here, so that nothing lies over the terminal.
+    sub.classList.toggle('busy', Boolean(pane.waiting));
+    sub.classList.toggle('trouble', pane.trouble);
     paintWindows(pane);
     for (const b of el.querySelectorAll('.mux-pane-btn')) b.hidden = !pane.cwd;
     // A shell has no Claude to listen to or replace; its way back is the kind button.
@@ -2746,7 +2751,7 @@
       if (msg.type !== 'term-state') return;
       // Over: opening it again starts afresh.
       if (msg.status === 'ended' || msg.status === 'error') dropKept(keeper, entry);
-      else Object.assign(entry, { sub: msg.text || '', trouble: msg.status === 'reconnecting' });
+      else Object.assign(entry, { sub: msg.text || '', trouble: msg.status === 'reconnecting', waiting: Boolean(msg.busy) });
       return;
     }
     const pane = visiblePanes().find((p) => p.frame && p.frame.contentWindow === e.source);
@@ -2786,6 +2791,7 @@
         save();
       }
       pane.trouble = msg.status === 'error' || msg.status === 'reconnecting';
+      pane.waiting = Boolean(msg.busy);
       paintPane(pane);
       // Claude exiting in a slot resets it (see resetSlot), so the title goes too.
       if (msg.status === 'ended' && pane.slot && pane.kind === 'terminal') {

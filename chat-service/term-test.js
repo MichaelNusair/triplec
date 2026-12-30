@@ -722,16 +722,17 @@ console.log('terminal page');
   check('a tagged row\'s spans go back to inline, so the browser reorders them',
     /\.xterm-rows > div\.bidi span \{ display: inline; \}/.test(css));
 
-  const bar = w.document.querySelector('#term-loading');
-  check('while it connects the last screen is drawn, and a bar says it is loading', askedFor.join() === 'claude-demo/slot-3'
-    && fake.written.some((d) => String(d).includes('LAST SEEN\r\n❯ 1. Yes')) && !bar.classList.contains('hidden') && /Loading/.test(bar.textContent), bar.textContent);
+  const bar = w.document.querySelector('#term-status');
+  const busy = () => bar.classList.contains('busy') && posted.filter((m) => m.type === 'term-state').at(-1).busy;
+  check('while it connects the last screen is drawn, and the status and the mux say it is loading', askedFor.join() === 'claude-demo/slot-3'
+    && fake.written.some((d) => String(d).includes('LAST SEEN\r\n❯ 1. Yes')) && busy() && /Loading/.test(bar.textContent), bar.textContent);
   fake.handlers.data('1');
   check('and nothing typed at that old screen is sent', !ws.sent.some((m) => JSON.parse(m).type === 'input'));
   ws.fire('message', { data: JSON.stringify({ type: 'attached', session: 'claude-demo/slot-3', existed: true }) });
-  check('attached is not yet drawn, so the bar stays', !bar.classList.contains('hidden'));
+  check('attached is not yet drawn, so it still says so', busy());
   check('the mux is told it is attached', posted.some((m) => m.source === 'triplec-term' && m.type === 'term-state' && m.status === 'attached'));
   ws.fire('message', { data: new Uint8Array([104, 105]).buffer });
-  check('the first live bytes take the bar and the old screen away', bar.classList.contains('hidden') && String(fake.written.at(-2)).includes('\x1b[2J'));
+  check('the first live bytes take that and the old screen away', !busy() && bar.textContent === 'rejoined' && String(fake.written.at(-2)).includes('\x1b[2J'));
   check('the terminal\'s bytes are drawn', fake.written.some((d) => d instanceof w.Uint8Array || d?.length === 2));
   fake.handlers.data('ls\r');
   check('typing is sent as input', ws.sent.some((m) => typeof m === 'string' && JSON.parse(m).type === 'input' && JSON.parse(m).data === 'ls\r'));
@@ -797,7 +798,7 @@ console.log('terminal page');
   ws.readyState = 3;
   key(w.document.body, altI);
   key(box, { key: 'Enter' });
-  check('with the connection down the message is kept, not dropped', box.value === 'a draft');
+  check('with the connection down the message is kept, not dropped', /a draft/.test(w.document.querySelector('#term-outbox').textContent));
   ws.readyState = 1;
 
   ws.fire('message', { data: JSON.stringify({ type: 'exit', code: 0 }) });
@@ -1038,6 +1039,114 @@ console.log('the wheel, ahead of the program');
   }
   check('a screen that does not scroll as rows gets the plain wheel', !f.shown() && f.g.wheel(-60) === false, JSON.stringify(f.g.state()));
   await sleep(100);
+  w.close();
+}
+
+console.log('terminal page, with no connection');
+{
+  const js = readFileSync(join(here, 'public', 'term.js'), 'utf8');
+  const dom = new JSDOM(readFileSync(join(here, 'public', 'term.html'), 'utf8'), { pretendToBeVisual: true, runScripts: 'outside-only', url: 'https://claude.example.com/chat/term?embed=1&session=work' });
+  const w = dom.window;
+  const posted = [];
+  const parent = { postMessage: (m) => posted.push(m) };
+  Object.defineProperty(w, 'parent', { get: () => parent });
+  const RULE = '─'.repeat(40);
+  const PROMPT = ['● Done.', '', RULE, '❯ ', RULE, '  auto mode on'];
+  const MENU = ['Do you want to proceed?', '❯ 1. Yes', '  2. No'];
+  let screen = PROMPT;
+  const on = {};
+  w.Terminal = function Terminal() {
+    Object.assign(this, {
+      cols: 80, rows: 12, loadAddon() {}, open() {}, focus() {}, reset() {}, write() {}, paste(text) { on.data(text); },
+      onData(f) { on.data = f; }, onBinary() {}, onBell() {}, onResize() {}, registerLinkProvider() {}, attachCustomKeyEventHandler() {},
+      hasSelection: () => false, parser: { registerOscHandler() {} },
+      buffer: { active: { baseY: 0, viewportY: 0, getLine: (y) => (screen[y] === undefined ? undefined : { translateToString: () => screen[y] }) } },
+    });
+  };
+  w.FitAddon = { FitAddon: function FitAddon() { this.fit = () => {}; } };
+  w.ResizeObserver = function ResizeObserver() { this.observe = () => {}; };
+  w.matchMedia = () => ({ matches: false, addEventListener() {} });
+  // Its long waits, forty times as fast.
+  const slow = w.setTimeout.bind(w);
+  w.setTimeout = (f, ms = 0) => slow(f, ms / 40);
+  const sockets = [];
+  w.WebSocket = function FakeSocket() {
+    Object.assign(this, { readyState: 1, sent: [], listeners: {} });
+    this.addEventListener = (type, f) => { (this.listeners[type] ||= []).push(f); };
+    this.send = (m) => this.sent.push(JSON.parse(m));
+    this.fire = (type, event = {}) => (this.listeners[type] || []).forEach((f) => f(event));
+    this.close = () => { this.readyState = 2; };
+    sockets.push(this);
+  };
+  Object.assign(w.WebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+  w.fetch = () => Promise.reject(new Error('offline'));
+  const errors = [];
+  w.addEventListener('error', (e) => errors.push(e.message));
+  w.eval(js);
+  const tell = (msg) => sockets.at(-1).fire('message', { data: JSON.stringify(msg) });
+  const join_ = (existed = true) => {
+    tell({ type: 'attached', session: 'work', existed });
+    sockets.at(-1).fire('message', { data: new Uint8Array([104]).buffer });
+  };
+  const lose = () => { sockets.at(-1).readyState = 3; sockets.at(-1).fire('close'); };
+  const typed = () => sockets.at(-1).sent.filter((m) => m.type === 'input').map((m) => m.data);
+  const until = async (f) => { for (let i = 0; i < 100 && !f(); i++) await sleep(10); return f(); };
+  const box = () => w.document.querySelector('#term-line');
+  const waiting = w.document.querySelector('#term-outbox');
+  const enter = () => box().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  const buttons = (label) => [...waiting.querySelectorAll('button')].filter((b) => b.textContent === label);
+
+  join_();
+  await sleep(400);
+  check('a box that never answers a ping is not taken for a dead one', sockets.length === 1);
+  lose();
+  check('a lost connection is said to the mux, and nothing is laid over the terminal',
+    posted.at(-1).busy && posted.at(-1).status === 'reconnecting' && !w.document.querySelector('#term-loading'), JSON.stringify(posted.at(-1)));
+  on.data('\x1b[A');
+  check('an arrow does not open the message box', !w.document.documentElement.classList.contains('composing'));
+  on.data('f');
+  on.data('ix it');
+  check('what is typed goes in the message box', box().value === 'fix it' && w.document.activeElement === box(), box().value);
+  enter();
+  check('Enter keeps it for later, and it can be seen', box().value === '' && !waiting.classList.contains('hidden')
+    && /fix it/.test(waiting.textContent) && buttons('Send')[0].disabled);
+  await until(() => sockets.length > 1);
+  check('nothing is sent before the session is back', !typed().length);
+  join_();
+  await until(() => typed().length === 2);
+  check('and it is sent once it is, then Enter', typed().join('|') === 'fix it|\r' && waiting.classList.contains('hidden'), JSON.stringify(typed()));
+
+  sockets.at(-1).fire('message', { data: new Uint8Array([104]).buffer }); // its echo
+  lose();
+  on.data('yes');
+  enter();
+  const had = sockets.length;
+  await until(() => sockets.length > had);
+  screen = MENU;
+  join_();
+  await sleep(300);
+  check('back at a menu, it is not sent: its Enter would answer it', !typed().length && /Not sent/.test(waiting.textContent), JSON.stringify(typed()));
+  buttons('Edit')[0].click();
+  check('it can be taken back into the box', box().value === 'yes' && waiting.classList.contains('hidden'));
+  box().value = '';
+  screen = PROMPT;
+
+  tell({ type: 'pong' });
+  on.data('hel');
+  on.data('\x7flo');
+  const open = sockets.length;
+  await until(() => sockets.length > open);
+  check('no answer is a lost connection, though the browser says nothing', sockets.length > open);
+  check('what was typed and never answered is in the box, to look over', box().value === 'helo' && waiting.classList.contains('hidden'), box().value);
+  box().value = '';
+  join_();
+  tell({ type: 'pong' });
+  screen = ['[sudo] password for me:'];
+  on.data('hunter2');
+  const now_ = sockets.length;
+  await until(() => sockets.length > now_);
+  check('except away from Claude\'s prompt, where it may be a password', box().value === '', box().value);
+  check('no errors', errors.length === 0, errors.join('; '));
   w.close();
 }
 
