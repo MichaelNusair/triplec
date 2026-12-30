@@ -925,7 +925,8 @@ console.log('the wheel, ahead of the program');
   const ROWS = 30;
   Object.defineProperty(w.document.querySelector('.xterm-screen'), 'clientHeight', { value: ROWS * 10 });
   /** A program a round trip away that scrolls `history`, further when asked for more at once. */
-  const far = ({ history = 200, scrolls = true } = {}) => {
+  const far = ({ history = 200, scrolls = true, busy = 0, balks = false } = {}) => {
+    let went = -1;
     let top = history - 26;
     let lines = [];
     const on = {};
@@ -949,14 +950,24 @@ console.log('the wheel, ahead of the program');
       scroll: (n, id) => {
         asked.push(n);
         setTimeout(() => {
-          top = Math.max(0, Math.min(history - 26, top + (Math.abs(n) > 3 ? Math.round(n * 1.6) : n)));
-          draw();
+          const turned = balks && Math.sign(n) !== went;
+          went = Math.sign(n);
+          setTimeout(() => {
+            if (turned && Math.abs(n) <= 3) return;
+            top = Math.max(0, Math.min(history - 26, top + (Math.abs(n) > 3 ? Math.round(n * 1.6) : n)));
+            draw();
+          }, busy);
           setTimeout(() => g.done(id), 15);
         }, 60);
       },
     });
     const shown = () => el.querySelector('.term-glide');
-    return { g, asked, shown, top: () => top, stream: () => { history += 1; top += 1; draw(); } };
+    return { g, asked, shown, top: () => top, stream: () => {
+      const follows = top === history - 26;
+      history += 1;
+      if (follows) top += 1;
+      draw();
+    }, below: () => history - 26 - top };
   };
   const settled = async (f) => { for (let i = 0; i < 100 && f.g.state().on; i++) await sleep(30); };
 
@@ -967,13 +978,19 @@ console.log('the wheel, ahead of the program');
   check('the text moves before the program has answered', f.top() === from && f.shown() && f.g.state().view === -2.5
     && /translateY/.test(f.shown().firstChild.style.transform), JSON.stringify(f.g.state()));
   for (let i = 0; i < 40; i++) { f.g.wheel(-12); await sleep(8); }
-  const wanted = Math.round(f.g.state().view);
+  const wanted = Math.round(f.g.state().want);
   check('the program is driven ahead of it, for the rows to come', f.top() < from + f.g.state().view, `${f.top()} ${f.g.state().view}`);
   await settled(f);
   check('and is left on the row the wheel stopped at', !f.shown() && Math.abs(f.top() - from - wanted) <= 1, `${f.top() - from} ${wanted}`);
   for (let i = 0; i < 110; i++) { f.g.wheel(-60); await sleep(8); }
   await settled(f);
   check('at the start of the history it stops', f.top() === 0 && !f.shown(), String(f.top()));
+
+  f = far({ balks: true });
+  const high = f.top();
+  for (let i = 0; i < 30; i++) { f.g.wheel(-13); await sleep(8); }
+  await settled(f);
+  check('a program that ignores the first event of a turn is still left there', Math.abs(high - f.top() - 39) <= 1, `${high} ${f.top()}`);
 
   f = far();
   const began = f.top();
@@ -982,9 +999,30 @@ console.log('the wheel, ahead of the program');
     if (i % 8 === 0) f.stream();
     await sleep(8);
   }
-  const row = Math.round(f.g.state().view);
+  const row = Math.round(f.g.state().want);
   await settled(f);
   check('output coming in meanwhile does not lose the place', !f.shown() && Math.abs(f.top() - began - row) <= 1, `${f.top() - began} ${row}`);
+
+  // Claude, while it writes, draws well after the wheel event has been handed to it.
+  f = far({ busy: 150 });
+  const start = f.top();
+  for (let i = 0; i < 5; i++) { f.g.wheel(-6); await sleep(8); }
+  await settled(f);
+  const landed = f.top();
+  await sleep(400);
+  check('a program that draws late moves nothing once the layer is off', landed === f.top() && Math.abs(start - landed - 3) <= 1, `${start} ${landed} ${f.top()}`);
+  for (let i = 0; i < 30; i++) { f.g.wheel(-14); await sleep(8); }
+  await settled(f);
+  check('…nor is it taken for the start of the history', Math.abs(landed - f.top() - 42) <= 1, `${landed} ${f.top()}`);
+  const read = f.top();
+  for (let i = 0; i < 10; i++) { f.stream(); await sleep(10); }
+  check('…and what is being read stays put while more is written', f.top() === read, `${read} ${f.top()}`);
+  const writing = setInterval(f.stream, 60);
+  for (let i = 0; i < 40; i++) { f.g.wheel(60); await sleep(8); }
+  await settled(f);
+  await sleep(200);
+  clearInterval(writing);
+  check('a flick to the bottom gets there, and stays with the newest line', !f.shown() && f.below() === 0, String(f.below()));
 
   f = far();
   f.g.wheel(-60);

@@ -18,6 +18,8 @@ window.createGlide = ({ term, scroll, now = () => performance.now(), frame = (f)
   const BURST = 8;      // wheel events in one request; more at once and Claude skips rows
   const STILL = 140;    // ms without a wheel event: the hand has stopped
   const LATE = 700;     // ms after which a request is taken to have moved nothing
+  const BUSY = 300;     // ms a carried-out request may still take to show: Claude, writing, draws late
+  const REST = 60;      // and to show the rest of it, once some has shown
   const RULE = /^\s*[─━╭╰]{8,}/;
   const PROMPT = /^[\s│┃|]*[❯›>](\s|$)/;
   const KEEP = 4000;    // rows in the strip
@@ -26,6 +28,7 @@ window.createGlide = ({ term, scroll, now = () => performance.now(), frame = (f)
   let real = 0;          // the row number at the top of the real region
   let bottom = 0;        // the region is rows TOP to bottom
   let view = 0;          // the row number at the top of what is shown, with a fraction
+  let want = 0;          // where the wheel has asked for: the view, once the rows are here
   let on = false;
   let layer = null;
   let sheet = null;
@@ -35,6 +38,7 @@ window.createGlide = ({ term, scroll, now = () => performance.now(), frame = (f)
   let ids = 0;
   let end = { up: -Infinity, down: Infinity };
   let tries = 0;
+  let nothing = 0;       // requests in a row that moved nothing
   let gain = 1.7;        // rows one wheel event of a burst goes, about
   let trip = 200;        // ms from asking to seeing it
   let speed = 0;         // rows a second, lately
@@ -166,7 +170,7 @@ window.createGlide = ({ term, scroll, now = () => performance.now(), frame = (f)
     const events = want <= 3 ? want : Math.max(3, Math.min(BURST, Math.floor(want / gain)));
     const to = Math.sign(rows);
     ids += 1;
-    asked.push({ id: ids, to, rows: events * (events > 1 ? gain : 1), events, went: 0, at: now(), from: real, done: false });
+    asked.push({ id: ids, to, rows: events * (events > 1 ? gain : 1), events, went: 0, at: now(), from: real, done: 0, moved: 0 });
     scroll(to * events, ids);
   }
 
@@ -180,15 +184,25 @@ window.createGlide = ({ term, scroll, now = () => performance.now(), frame = (f)
       const to = Math.sign(at - real);
       misses = 0;
       real = at;
-      const first = asked.find((a) => a.to === to);
+      if (real < end.up) end.up = -Infinity;
+      if (real > end.down) end.down = Infinity;
+      const first = asked.find((a) => a.to === to && a.rows > 0.5) || asked.find((a) => a.to === to);
       if (first) {
         if (!first.went) trip = trip * 0.8 + Math.min(1000, now() - first.at) * 0.2;
         first.went += moved;
+        first.moved = now();
         first.rows = Math.max(0, first.rows - moved);
       }
     }
     keep(rows);
     return true;
+  }
+
+  /** Whether all that comes of a request has been seen. Letting go sooner shows the rest as a jump. */
+  function spent(a, t) {
+    if (t - a.at > LATE && !a.done) return true;
+    if (a.done && a.went && asked.length > 1) return true; // the ones behind it are waited for
+    return Boolean(a.done) && t - Math.max(a.done, a.moved) > (a.went ? REST : BUSY);
   }
 
   let lost = 0; // since when the screen has been nowhere in the strip
@@ -208,32 +222,47 @@ window.createGlide = ({ term, scroll, now = () => performance.now(), frame = (f)
       return;
     }
     const still = t - last > STILL;
-    while (asked.length && !wrote && !dirty && (asked[0].done || t - asked[0].at > LATE)) {
+    while (asked.length && !wrote && !dirty && spent(asked[0], t)) {
       const first = asked.shift();
       if (first.events > 1 && first.went) gain = Math.min(5, Math.max(1, gain * 0.6 + (first.went / first.events) * 0.4));
-      // Nothing came of it: that way there is no more.
+      // Nothing came of it, twice: that way there is no more. Once proves nothing, as Claude
+      // may leave out the first wheel event after a turn.
+      if (first.went) nothing = 0;
       if (first.done && !lost && first.from === real && !first.went) {
+        nothing += 1;
+        if (nothing < 2) continue;
         if (first.to < 0) end.up = real;
-        else end.down = real;
+        else if (way > 0) end.down = real; // on the way up, only a correction that was left out
+      } else if (first.done && !lost && first.to > 0 && first.events > 3 && first.went < first.events) {
+        // An event goes a row at least. Fewer is the bottom, moving only as lines are written.
+        end.down = real;
       }
     }
     // Up, a few rows may be shown before they are here; past the end, none.
+    // What the wheel asked for beyond that is kept, and caught up with as the rows come.
+    if (still && way > 0 && want >= end.down && !lost) {
+      // The bottom: the newest line, wherever it has got to since.
+      stop();
+      return;
+    }
+    want = clampGoal(want);
+    view += (want - view) * 0.35;
+    if (Math.abs(want - view) < 0.02) view = want;
     view = Math.max(view, end.up, real - height() / 2);
     view = Math.min(view, end.down, edge());
     const ahead = Math.min(height() * 0.7, 2 + speed * (trip / 1000) * 1.4);
-    const goal = Math.round(still ? view : view + way * ahead);
+    const goal = Math.round(still ? want : want + way * ahead);
     const coming = asked.reduce((n, a) => n + a.to * a.rows, 0);
     const need = clampGoal(goal) - (real + coming);
     if (still) {
-      view += (goal - view) * 0.35;
-      if (Math.abs(goal - view) < 0.02) view = goal;
+      want = goal;
       if (!asked.length && !wrote && !dirty && !lost) {
         if (real === goal) {
           if (view === goal) {
             stop();
             return;
           }
-        } else if (tries < 12) {
+        } else if (tries < (way > 0 ? 12 : 6)) {
           tries += 1;
           ask(goal - real);
         } else {
@@ -281,9 +310,11 @@ window.createGlide = ({ term, scroll, now = () => performance.now(), frame = (f)
         }
         if (height() < 6) return false;
         view = real;
+        want = real;
         on = true;
         lost = 0;
         asked = [];
+        nothing = 0;
       }
       const t = now();
       const pace = Math.abs(pixels / h) / Math.max(0.008, Math.min(0.2, (t - last) / 1000));
@@ -291,20 +322,24 @@ window.createGlide = ({ term, scroll, now = () => performance.now(), frame = (f)
       last = t;
       tries = 0;
       const turn = Math.sign(pixels);
-      if (turn !== way) end.down = Infinity;
+      if (turn !== way) {
+        end.down = Infinity;
+        nothing = 0;
+      }
       way = turn;
       view += pixels / h;
+      want += pixels / h;
       again();
       return true;
     },
     /** The box has carried out request `id`. */
     done(id) {
       const one = asked.find((a) => a.id === id);
-      if (one) one.done = true;
+      if (one) one.done = now();
     },
     /** Something is typed, or clicked: the real screen, now. */
     stop() { if (on) stop(); },
     // For the tests.
-    state: () => ({ on, view, real, bottom, rows: strip.size, off: now() < offUntil }),
+    state: () => ({ on, view, want, real, bottom, rows: strip.size, off: now() < offUntil }),
   };
 };

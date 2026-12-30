@@ -1231,6 +1231,9 @@ pane is one more tmux client. What follows from that:
   `terminal.js` spaces them. A screen that cannot be placed drops the layer and shows itself;
   so does a key or a click. Rows seen near an edge give way to the same rows seen further
   in: Claude draws "Jump to bottom" over the last ones.
+  `scrolled` only says a wheel event was handed over: Claude, while writing, draws it up to
+  300ms later and may leave out the first after a turn, so no movement means an end only
+  the second time. Test changes to it against a Claude that is writing, not an idle one.
 - **Typing is drawn before its echo** (`public/predict.js`), on a layer over the
   emulator, never in its buffer, which has to stay exactly what tmux drew. Keys are sent
   as always. A guess shows only at a `❯`/`›` prompt or once a key has come back since the
