@@ -137,6 +137,7 @@ export const AWS_BOX_KEYS = {
   'mux.features.twice': 'MUX_FEATURE_TWICE',
   'mux.features.windows': 'MUX_FEATURE_WINDOWS',
   'mux.features.links': 'MUX_FEATURE_LINKS',
+  'mux.features.outbox': 'MUX_FEATURE_OUTBOX',
 };
 
 export function scopeOf(platform, p) {

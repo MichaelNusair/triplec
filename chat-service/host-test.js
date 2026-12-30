@@ -572,7 +572,7 @@ try {
   // --- C3: the Mux's optional parts, turned off -----------------------------------
   console.log('C3: mux.features.* off means off on the server too');
   {
-    const off = await startServer({ TRIPLEC_MUX_FEATURE_GROUPS: '0', TRIPLEC_MUX_FEATURE_SCREENS: '0', TRIPLEC_MUX_FEATURE_WINDOWS: '0', TRIPLEC_MUX_FEATURE_LINKS: '0' });
+    const off = await startServer({ TRIPLEC_MUX_FEATURE_GROUPS: '0', TRIPLEC_MUX_FEATURE_SCREENS: '0', TRIPLEC_MUX_FEATURE_WINDOWS: '0', TRIPLEC_MUX_FEATURE_LINKS: '0', TRIPLEC_MUX_FEATURE_OUTBOX: '0' });
     const { cookie: offCookie } = await login(off.base);
     const as = { Cookie: offCookie };
     const groupsFile = join(configDir, 'groups.json');
@@ -590,7 +590,8 @@ try {
     const tab = await fetch(`${off.base}/api/tasks/window`, { method: 'POST', headers: { ...as, 'Content-Type': 'application/json' }, body: JSON.stringify({ session: 'x', window: '@1' }) });
     check('C3: windows off: no window is switched', tab.status === 404 && /mux\.features\.windows/.test((await tab.json()).error || ''), String(tab.status));
     const page = await (await fetch(`${off.base}/chat/mux`, { headers: as })).text();
-    check('C3: and the Mux page is told which are off', /features\.screens=0 features\.groups=0/.test(page) && /features\.keep=1/.test(page) && /features\.windows=0/.test(page) && /features\.links=0/.test(page));
+    check('C3: and the Mux page is told which are off', /features\.screens=0 features\.groups=0/.test(page) && /features\.keep=1/.test(page) && /features\.windows=0/.test(page) && /features\.links=0/.test(page)
+      && /features\.outbox=0/.test(await (await fetch(`${off.base}/chat/term`, { headers: as })).text()));
     await stopServer(off);
   }
 

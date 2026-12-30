@@ -137,7 +137,9 @@ console.log('what bootstrap.sh is handed');
     && shellAssignments(resolved, withChanges(resolved, emptyStore(), { 'mux.features.windows': false }, { platform: 'aws' }))
       === "MUX_FEATURE_WINDOWS='false'"
     && shellAssignments(resolved, withChanges(resolved, emptyStore(), { 'mux.features.links': false }, { platform: 'aws' }))
-      === "MUX_FEATURE_LINKS='false'");
+      === "MUX_FEATURE_LINKS='false'"
+    && shellAssignments(resolved, withChanges(resolved, emptyStore(), { 'mux.features.outbox': false }, { platform: 'aws' }))
+      === "MUX_FEATURE_OUTBOX='false'");
   check('B8: and the box page changes them as box keys, no stack deploy',
     ['mux.slots', 'mux.panes', 'mux.workspaces'].every((p) => scopeOf('aws', p) === 'box')
     && shellAssignments(resolved, withChanges(resolved, emptyStore(), { 'mux.slots': 16, 'mux.panes': 12 }, { platform: 'aws' }))

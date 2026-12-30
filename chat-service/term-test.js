@@ -1042,6 +1042,72 @@ console.log('the wheel, ahead of the program');
   w.close();
 }
 
+console.log('mux.features.outbox off: typing with no connection is not kept');
+{
+  const { applyLimits, DEFAULTS } = await import('./limits.js');
+  const html = applyLimits(readFileSync(join(here, 'public', 'term.html'), 'utf8'), { ...DEFAULTS, features: { ...DEFAULTS.features, outbox: false } });
+  const dom = new JSDOM(html, { pretendToBeVisual: true, runScripts: 'outside-only', url: 'https://claude.example.com/chat/term?embed=1&session=work' });
+  const w = dom.window;
+  Object.defineProperty(w, 'parent', { get: () => ({ postMessage() {} }) });
+  const RULE = '─'.repeat(40);
+  const screen = ['● Done.', '', RULE, '❯ ', RULE];
+  const on = {};
+  w.Terminal = function Terminal() {
+    Object.assign(this, {
+      cols: 80, rows: 12, loadAddon() {}, open() {}, focus() {}, reset() {}, write() {}, paste(text) { on.data(text); },
+      onData(f) { on.data = f; }, onBinary() {}, onBell() {}, onResize() {}, registerLinkProvider() {}, attachCustomKeyEventHandler() {},
+      hasSelection: () => false, parser: { registerOscHandler() {} },
+      buffer: { active: { baseY: 0, viewportY: 0, getLine: (y) => (screen[y] === undefined ? undefined : { translateToString: () => screen[y] }) } },
+    });
+  };
+  w.FitAddon = { FitAddon: function FitAddon() { this.fit = () => {}; } };
+  w.ResizeObserver = function ResizeObserver() { this.observe = () => {}; };
+  w.matchMedia = () => ({ matches: false, addEventListener() {} });
+  const slow = w.setTimeout.bind(w);
+  w.setTimeout = (f, ms = 0) => slow(f, ms / 40);
+  const sockets = [];
+  w.WebSocket = function FakeSocket() {
+    Object.assign(this, { readyState: 1, sent: [], listeners: {} });
+    this.addEventListener = (type, f) => { (this.listeners[type] ||= []).push(f); };
+    this.send = (m) => this.sent.push(JSON.parse(m));
+    this.fire = (type, event = {}) => (this.listeners[type] || []).forEach((f) => f(event));
+    this.close = () => { this.readyState = 2; };
+    sockets.push(this);
+  };
+  Object.assign(w.WebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+  w.fetch = () => Promise.reject(new Error('offline'));
+  const errors = [];
+  w.addEventListener('error', (e) => errors.push(e.message));
+  w.eval(readFileSync(join(here, 'public', 'term.js'), 'utf8'));
+  const join_ = () => {
+    sockets.at(-1).fire('message', { data: JSON.stringify({ type: 'attached', session: 'work', existed: true }) });
+    sockets.at(-1).fire('message', { data: new Uint8Array([104]).buffer });
+  };
+  const typed = () => sockets.flatMap((s) => s.sent).filter((m) => m.type === 'input').map((m) => m.data);
+  const box = w.document.querySelector('#term-line');
+  const waiting = w.document.querySelector('#term-outbox');
+  join_();
+  await sleep(100);
+  on.data('hel');
+  sockets.at(-1).readyState = 3;
+  sockets.at(-1).fire('close');
+  on.data('fix it');
+  check('outbox off: what is typed offline does not go in the box', box.value === '' && !w.document.documentElement.classList.contains('composing'), box.value);
+  check('…nor does what was typed and never answered', !/hel/.test(box.value));
+  box.value = 'later';
+  box.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  check('…and Send keeps the text in the box, waiting for nothing', box.value === 'later' && waiting.classList.contains('hidden')
+    && /Not connected/.test(w.document.querySelector('#term-toast')?.textContent || ''), w.document.querySelector('#term-toast')?.textContent);
+  const before = typed().length;
+  const had = sockets.length;
+  for (let i = 0; i < 100 && sockets.length === had; i++) await sleep(10);
+  join_();
+  await sleep(300);
+  check('…so nothing is sent when the session is back', typed().length === before, JSON.stringify(typed()));
+  check('no errors', errors.length === 0, errors.join('; '));
+  w.close();
+}
+
 console.log('terminal page, with no connection');
 {
   const js = readFileSync(join(here, 'public', 'term.js'), 'utf8');

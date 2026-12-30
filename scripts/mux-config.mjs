@@ -48,6 +48,8 @@
  *                    under its pane's header; off, only tmux's own keys switch
  *     links          /chat/mux?tmux=<name> opens that running tmux session in a
  *                    pane, for other pages; off, the address is ignored
+ *     outbox         what is typed with no connection waits, and is sent when the
+ *                    session is back (by itself only to Claude's prompt); off, dropped
  *
  * Each number is a ceiling, not a quota to fill: slots are made on first use and a
  * workspace only when asked for. Lowering one hides what is above it and deletes
@@ -67,7 +69,7 @@ export const MUX_DEFAULTS = {
   syncLayout: true,
   workspaceWord: 'epic',
   show: { lag: true, progress: true, notes: true, details: true, account: true },
-  features: { keep: true, screens: true, groups: true, minimize: true, twice: true, windows: true, links: true },
+  features: { keep: true, screens: true, groups: true, minimize: true, twice: true, windows: true, links: true, outbox: true },
 };
 
 /** The range each may be set to. Above these a box runs out of memory, not features. */

@@ -1134,7 +1134,7 @@ console.log('the deployment decides how much of the Mux there is');
   check('…and it is said as a sentence needs it', JSON.stringify(workspaceWords('epic')) === JSON.stringify({ one: 'epic', many: 'epics', One: 'Epic', an: 'an epic', An: 'An epic' })
     && workspaceWords('feature').An === 'A feature');
   check('every optional part of the Mux is on unless turned off', Object.values(DEFAULTS.features).every((on) => on === true)
-    && JSON.stringify(Object.keys(DEFAULTS.features)) === JSON.stringify(['keep', 'screens', 'groups', 'minimize', 'twice', 'windows', 'links']));
+    && JSON.stringify(Object.keys(DEFAULTS.features)) === JSON.stringify(['keep', 'screens', 'groups', 'minimize', 'twice', 'windows', 'links', 'outbox']));
   const off = read({ TRIPLEC_MUX_FEATURE_KEEP: '0', TRIPLEC_MUX_FEATURE_GROUPS: 'false' });
   check('…and each is turned off by its own variable', !off.features.keep && !off.features.groups && off.features.screens && off.features.minimize,
     JSON.stringify(off.features));

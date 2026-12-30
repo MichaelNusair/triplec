@@ -38,6 +38,8 @@
   // A bare shell in the same place, in a tmux session of its own — see terminal.js.
   const kind = params.get('kind') === 'shell' || SESSION.startsWith('shell-') ? 'shell' : 'claude';
   const SHELL = kind === 'shell';
+  // mux.features.outbox, written into <meta name="limits"> by limits.js: on unless it says 0.
+  const OUTBOX = !/(^|\s)features\.outbox=0(\s|$)/.test(document.querySelector('meta[name="limits"]')?.content || '');
   // Which agent a fresh session starts: Claude Code or Codex. A session already
   // running is rejoined as whatever it is, and the server says which.
   const AGENT_NAMES = { claude: 'Claude', codex: 'Codex' };
@@ -557,7 +559,7 @@
     const text = unheard;
     unheard = '';
     // Only from Claude's prompt: elsewhere it may have been a password.
-    if (text.trim() && atPrompt()) intoBox(text);
+    if (OUTBOX && text.trim() && atPrompt()) intoBox(text);
   }
   function typedOffline(data) {
     const line = $('#term-line');
@@ -654,7 +656,8 @@
   // Ctrl or Alt held on the phone's key bar changes the next thing typed; see below.
   let modifyTyped = (data) => data;
   term.onData((data) => {
-    if (offline()) typedOffline(data);
+    // With mux.features.outbox off, what is typed offline is dropped, as send() does.
+    if (offline() && OUTBOX) typedOffline(data);
     else if (!picture) send({ type: 'input', data: modifyTyped(data) });
   });
   // Mouse reports and the like: bytes, not text, so they go as a binary frame.
@@ -1217,6 +1220,10 @@
     const text = line.value;
     // send() drops what it cannot deliver, so a message waits for the connection.
     if (offline() || state.ws?.readyState !== WebSocket.OPEN) {
+      if (!OUTBOX) {
+        toast('Not connected — your text is still here.');
+        return;
+      }
       if (!text.trim()) return;
       outbox.push(text);
       line.value = '';

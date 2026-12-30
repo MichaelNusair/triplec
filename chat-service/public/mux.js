@@ -58,7 +58,7 @@
       slots: 10, panes: 8, workspaces: 5, lagSeconds: 4,
       slotTerminals: true,
       show: { lag: true, progress: true, notes: true, details: true, account: true },
-      features: { keep: true, screens: true, groups: true, minimize: true, twice: true, windows: true, links: true },
+      features: { keep: true, screens: true, groups: true, minimize: true, twice: true, windows: true, links: true, outbox: true },
     };
     const raw = document.querySelector('meta[name="limits"]')?.content || '';
     for (const [, key, n] of raw.matchAll(/(slots|panes|workspaces|lagSeconds)=(\d+)/g)) {

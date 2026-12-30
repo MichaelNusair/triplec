@@ -22,7 +22,7 @@ export const DEFAULTS = {
   syncLayout: true,
   workspaceWord: 'epic',
   show: { lag: true, progress: true, notes: true, details: true, account: true },
-  features: { keep: true, screens: true, groups: true, minimize: true, twice: true, windows: true, links: true },
+  features: { keep: true, screens: true, groups: true, minimize: true, twice: true, windows: true, links: true, outbox: true },
 };
 // What a workspace is called where people read it. One plain word: it travels in a
 // systemd unit, a shell assignment and an HTML attribute, and is quoted in none.
