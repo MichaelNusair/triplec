@@ -461,17 +461,20 @@
   }
 
   /**
-   * Once this page shows the layout the box has, for something that is about to pick
-   * a pane. At once for a device with its own layout, and not for long otherwise: an
-   * answer that does not come must not hold up a tap.
+   * The box's layout as it is now, for something that is about to pick a pane: what a
+   * page heard before it slept says nothing of now, and the held request answers only
+   * on a change, so it is asked afresh. At once for a device with its own layout, and
+   * not for long otherwise: an answer that does not come must not hold up a tap.
    */
   const layoutWaiting = [];
-  function layoutKnown() {
-    if (!syncing() || layoutHeard) return Promise.resolve();
-    return new Promise((resolve) => {
+  function layoutFresh() {
+    if (!syncing()) return Promise.resolve();
+    const heard = new Promise((resolve) => {
       layoutWaiting.push(resolve);
       setTimeout(resolve, 3000);
     });
+    followLayout();
+    return heard;
   }
 
   /** Send what this device changed. One at a time; a change made meanwhile goes next. */
@@ -3329,11 +3332,29 @@
    *
    * A conversation in a worktree that is no slot is one Claude made for itself, from
    * the terminal in the project's own checkout, so that terminal's pane is its pane.
+   *
+   * A pane that is already there is shown first, from the address alone. Everything
+   * else here is a request, and reading a project's slots is a `git status` in each:
+   * seconds on a busy box, all of them spent looking at the pane from last time.
    */
+  let arrivals = 0;
   async function arrive({ project, slot, tmux }) {
+    const round = ++arrivals;
+    let went = tmux ? null : showPlace(project, slot);
+    // The panes may be another device's by now, and a phone that slept has the ones
+    // from before: look again in the layout as the box has it.
+    await layoutFresh();
+    if (round !== arrivals) return; // a later tap has its own place to go
+    if (went) {
+      // Still on screen; or gone, and somebody has since chosen another pane.
+      const at = state.panes.indexOf(went);
+      const still = at >= 0 && samePlace(went, project, slot);
+      if (still ? onScreen(at) : state.focus !== went.arrivedAt) return;
+    }
+    went = tmux ? null : showPlace(project, slot);
+    if (went) return;
     await ready;
-    // The panes may be another device's by now: find the pane in the layout as it is.
-    await layoutKnown();
+    if (round !== arrivals) return;
     if (tmux) {
       await openSession(tmux);
       return;
@@ -3341,18 +3362,12 @@
     if (!project || !projectByName(project)) return;
     state.expanded.add(project);
     await loadSlots(project);
+    if (round !== arrivals) return;
     const place = placesOf(project).find((p) => p.n === (slot ?? 0)) || null;
     const where = place && slot !== null ? `${project} · ${slotLabel(place.n)}` : project;
     if (place) {
-      // On screen if it is; otherwise wherever it is, and that page is shown.
-      const shown = shownIndex((p) => p.cwd === place.cwd);
-      const held = shown >= 0 ? shown : state.panes.findIndex((p) => p.cwd === place.cwd);
-      if (held >= 0) {
-        closeSide();
-        if (!onScreen(held)) showPanes(state.layout, held);
-        focusPane(held, { input: !phone() });
-        return;
-      }
+      // Opened while the slots were being read.
+      if (showPlace(project, slot)) return;
       if (place.terminal) {
         closeSide();
         const empty = shownIndex((p) => !p.cwd);
@@ -3366,6 +3381,29 @@
     const row = place && [...document.querySelectorAll('.mux-slot')].find((el) => el.dataset.cwd === place.cwd);
     row?.scrollIntoView?.({ block: 'nearest' });
     toast(`${where}: no terminal to join here — that conversation is in the editor or another terminal.`, 6000);
+  }
+
+  /** Is this pane on that place? Its terminal or its shell; no slot is the main checkout. */
+  const samePlace = (pane, project, slot) => Boolean(pane.cwd) && isTerm(pane.kind)
+    && pane.project === project && (pane.slot || 0) === (slot ?? 0);
+
+  /**
+   * Show the pane that is on a place, and answer it; null when none is. The terminal
+   * before a shell in the same checkout, since a conversation is in the terminal; then
+   * one on screen before one on another page of panes, whose page is shown.
+   */
+  function showPlace(project, slot) {
+    const on = (p) => samePlace(p, project, slot);
+    const talks = (p) => on(p) && p.kind === 'terminal';
+    const index = [shownIndex(talks), state.panes.findIndex(talks), shownIndex(on), state.panes.findIndex(on)]
+      .find((i) => i >= 0);
+    if (index === undefined) return null;
+    closeSide();
+    if (!onScreen(index)) showPanes(state.layout, index);
+    focusPane(index, { input: !phone() });
+    const pane = state.panes[index];
+    pane.arrivedAt = index;
+    return pane;
   }
 
   /** The place an address names, or null when it names none. A notification's `session` is a conversation's id, not a tmux session. */

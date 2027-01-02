@@ -1500,6 +1500,63 @@ console.log('mux.features.links: a link to a tmux session, turned off');
   }
 }
 
+console.log('a notification tapped on a phone: the pane, without waiting for the box');
+{
+  const { applyLimits, DEFAULTS } = await import('./limits.js');
+  const html = applyLimits(readFileSync(join(here, 'public', 'mux.html'), 'utf8'),
+    { ...DEFAULTS, syncLayout: true, features: { ...DEFAULTS.features, screens: false } });
+  const on = (project, kind = 'terminal') => ({ kind, project, slot: 0, cwd: `/p/${project}`, title: '', agent: 'claude' });
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://claude.example.com/chat/mux?project=c&slot=0&session=S' });
+  const w = dom.window;
+  w.matchMedia = () => ({ matches: true, addEventListener() {} });
+  const worker = new w.EventTarget();
+  Object.defineProperty(w.navigator, 'serviceWorker', { value: worker, configurable: true });
+  let answer = null; // the box's layout, null while it is not answering
+  w.fetch = (url, { signal } = {}) => {
+    const path = String(url);
+    // Slots are a `git status` in each, and on a busy box they do not come back.
+    if (!path.startsWith('/api/mux/layout')) {
+      return path.startsWith('/api/projects')
+        ? Promise.resolve({ ok: true, status: 200, json: async () => ({ projects: ['a', 'b', 'c'].map((name) => ({ name, path: `/p/${name}`, sessions: [] })) }) })
+        : new Promise(() => {});
+    }
+    if (answer && !path.includes('?')) return Promise.resolve({ ok: true, status: 200, json: async () => answer });
+    return new Promise((_, reject) => { signal?.addEventListener('abort', () => reject(new Error('aborted'))); });
+  };
+  const before = { layout: 4, panes: [on('a'), on('c', 'shell'), on('b'), on('c')] };
+  w.localStorage.setItem('triplec-mux', JSON.stringify(before));
+  w.eval(readFileSync(join(here, 'public', 'mux.js'), 'utf8'));
+  const mux = w.__muxForTest;
+  const shown = () => mux.state.panes[mux.state.focus];
+  const tap = (project) => worker.dispatchEvent(new w.MessageEvent('message', {
+    data: { type: 'cw-notification-click', url: `/chat/mux?project=${project}&slot=0&session=S` },
+  }));
+  check('a cold open is on the pane before anything has answered, its terminal and not a shell beside it',
+    mux.state.focus === 3, String(mux.state.focus));
+
+  answer = { id: 'L', rev: 1, state: before };
+  tap('a');
+  check('an open Mux goes there at the tap', shown().project === 'a', shown().project);
+  await new Promise((r) => setTimeout(r, 50));
+  tap('b');
+  await new Promise((r) => setTimeout(r, 50));
+  // Another device rearranged the panes while this phone slept.
+  answer = { id: 'L', rev: 2, state: { layout: 4, panes: [on('b'), on('a'), on('c'), null] } };
+  tap('b');
+  await new Promise((r) => setTimeout(r, 50));
+  check('a pane that moved while the phone slept is followed to where it is now',
+    mux.state.focus === 0 && shown().project === 'b', JSON.stringify({ focus: mux.state.focus, project: shown().project }));
+  tap('a');
+  tap('c');
+  await new Promise((r) => setTimeout(r, 50));
+  check('of two taps, the later one wins', shown().project === 'c', shown().project);
+  tap('a');
+  mux.focusPane(2);
+  await new Promise((r) => setTimeout(r, 50));
+  check('a tab chosen after the tap is not taken back', mux.state.focus === 2, String(mux.state.focus));
+  w.close();
+}
+
 console.log('a link to a tmux session');
 for (const [name, there] of [['two words & more', true], ['gone', false]]) {
   const dom = new JSDOM(readFileSync(join(here, 'public', 'mux.html'), 'utf8'), {
